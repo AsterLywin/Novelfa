@@ -447,6 +447,7 @@
     <string name="quote_card_failed">Could not create the card</string>
     <string name="quote_card_speaker">Who said it? (optional)</string>
     <string name="quote_card_speaker_hint">e.g. Subaru Natsuki</string>
+    <string name="quote_card_book">Book name (editable, clear to hide)</string>
     <string name="translate_no_app">No translator found</string>
     <string name="comic_capture">Save page</string>
     <string name="comic_page_saved">Page saved: %1$s</string>

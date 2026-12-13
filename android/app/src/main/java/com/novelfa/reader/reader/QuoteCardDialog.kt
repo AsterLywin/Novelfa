@@ -56,11 +56,18 @@ fun QuoteCardDialog(
     var style by remember { mutableStateOf(QuoteCardStyle.MIDNIGHT) }
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var speaker by remember { mutableStateOf(data.speaker) }
+    // Book title is shown prefilled and fully editable: change it
+    // or clear it to leave it off the card (Aster 2026-12-13).
+    var bookTitle by remember { mutableStateOf(data.bookTitle) }
 
-    LaunchedEffect(style, data, speaker) {
+    LaunchedEffect(style, data, speaker, bookTitle) {
         bitmap = withContext(Dispatchers.Default) {
             runCatching {
-                QuoteCard.render(context, data.copy(speaker = speaker), style)
+                QuoteCard.render(
+                    context,
+                    data.copy(speaker = speaker, bookTitle = bookTitle),
+                    style
+                )
             }.getOrNull()
         }
     }
@@ -90,6 +97,13 @@ fun QuoteCardDialog(
                         CircularProgressIndicator()
                     }
                 }
+                OutlinedTextField(
+                    value = bookTitle,
+                    onValueChange = { bookTitle = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.quote_card_book)) }
+                )
                 OutlinedTextField(
                     value = speaker,
                     onValueChange = { speaker = it },
