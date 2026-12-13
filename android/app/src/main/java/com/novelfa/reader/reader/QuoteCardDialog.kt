@@ -56,6 +56,12 @@ fun QuoteCardDialog(
     var style by remember { mutableStateOf(QuoteCardStyle.MIDNIGHT) }
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var speaker by remember { mutableStateOf(data.speaker) }
+    // In-dialog save feedback: a snackbar would render behind
+    // this Dialog window and never be seen (phone report
+    // 2026-12-13: tapping Save showed nothing at all).
+    var feedback by remember { mutableStateOf<String?>(null) }
+    val savedMsg = stringResource(R.string.quote_card_saved)
+    val failedMsg = stringResource(R.string.quote_card_failed)
     // Book title is shown prefilled and fully editable: change it
     // or clear it to leave it off the card (Aster 2026-12-13).
     var bookTitle by remember { mutableStateOf(data.bookTitle) }
@@ -133,6 +139,13 @@ fun QuoteCardDialog(
                         }
                     }
                 }
+                feedback?.let { msg ->
+                    Text(
+                        text = msg,
+                        style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.primary
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -150,6 +163,7 @@ fun QuoteCardDialog(
                                 val uri = withContext(Dispatchers.IO) {
                                     QuoteCard.saveToGallery(context, bmp)
                                 }
+                                feedback = if (uri != null) savedMsg else failedMsg
                                 if (uri != null) onSaved() else onFailed()
                             }
                         }
@@ -171,6 +185,7 @@ fun QuoteCardDialog(
                                         )
                                     }
                                 } else {
+                                    feedback = failedMsg
                                     onFailed()
                                 }
                             }
