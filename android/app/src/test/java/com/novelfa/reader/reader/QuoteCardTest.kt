@@ -24,7 +24,8 @@ class QuoteCardTest {
     @Test
     fun formatSpeakerLine_markers() {
         assertEquals("— مادارا", formatSpeakerLine("—", "مادارا"))
-        assertEquals("✦ مادارا", formatSpeakerLine("✦", " مادارا "))
+        assertEquals("✦ مادارا ✦", formatSpeakerLine("✦", " مادارا "))
+        assertEquals("• مادارا •", formatSpeakerLine("•", "مادارا"))
         assertEquals("«مادارا»", formatSpeakerLine("«»", "مادارا"))
         assertEquals("مادارا", formatSpeakerLine("", "مادارا"))
         assertEquals("", formatSpeakerLine("—", "  "))
