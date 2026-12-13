@@ -84,6 +84,44 @@ class BookPageCountTest {
     }
 
     @Test
+    fun verticalHeights_sumFractionally_notCeilPerChapter() {
+        // 100 chapters of 2.1 screens each (viewport 1000px):
+        // real total 210 screens. The old per-chapter ceil model
+        // showed 300.
+        val heights = (0 until 100).associateWith { 2100 }
+        val weights = List(100) { 10_000L }
+        val nums = verticalBookPageNumbers(heights, weights, 0, 0f, 1000f)
+        assertEquals(BookPageNumbers(page = 1, total = 210, exact = true), nums)
+        // Half-way through chapter 50: 50*2.1 + 1.05 = 106.05 screens.
+        val mid = verticalBookPageNumbers(heights, weights, 50, 0.5f, 1000f)
+        assertEquals(BookPageNumbers(page = 107, total = 210, exact = true), mid)
+        // Last chapter, near its end: last page, never past total.
+        val end = verticalBookPageNumbers(heights, weights, 99, 0.999f, 1000f)
+        assertEquals(BookPageNumbers(page = 210, total = 210, exact = true), end)
+    }
+
+    @Test
+    fun verticalHeights_estimateUnmeasuredFromTextWeight() {
+        // Chapter 0 measured: 5000px for 10_000 chars.
+        // Chapter 1 (20_000 chars) estimates to 10_000px.
+        // Total height 15_000px / 1000 = 15 screens, not exact.
+        val nums = verticalBookPageNumbers(
+            mapOf(0 to 5000), listOf(10_000L, 20_000L), 1, 0f, 1000f
+        )
+        assertEquals(BookPageNumbers(page = 6, total = 15, exact = false), nums)
+    }
+
+    @Test
+    fun verticalHeights_noCalibration_noNumbers() {
+        assertNull(verticalBookPageNumbers(emptyMap(), bytes, 0, 0f, 1000f))
+        // Only front matter measured (below calibration floor).
+        assertNull(
+            verticalBookPageNumbers(mapOf(0 to 900), listOf(100L, 20_000L), 0, 0f, 1000f)
+        )
+        assertNull(verticalBookPageNumbers(mapOf(0 to 5000), bytes, 0, 0f, 0f))
+    }
+
+    @Test
     fun ratio_ignoresTinyChapters() {
         // Chapter 0 is tiny (100 bytes, 1 page): it must not drag
         // the ratio down; only chapter 1 calibrates (20/20_000).
