@@ -40,13 +40,54 @@ enum class QuoteCardStyle { MIDNIGHT, PAPER, CRIMSON, COVER }
 
 data class QuoteCardData(
     val text: String,
+    /**
+     * First line under the quote, prefilled with the book title but
+     * fully editable — the user may put anything there, or clear it.
+     */
     val bookTitle: String,
-    /** Who said it, typed by the user in the preview (optional). */
+    /**
+     * Second line under the quote (optional): typically who said
+     * it, but equally free-form.
+     */
     val speaker: String = "",
+    /** Marker decorating the second line; "" means none. */
+    val speakerMarker: String = "—",
     val badgeLabel: String,
     val wordmark: String,
     val coverPath: String? = null
 )
+
+/** Markers the user can pick for the second footer line. */
+val QUOTE_SPEAKER_MARKERS: List<String> = listOf("—", "✦", "❝", "«»", "•", "")
+
+/** Applies [marker] to the second footer line's [text]. */
+fun formatSpeakerLine(marker: String, text: String): String {
+    val t = text.trim()
+    if (t.isEmpty()) return ""
+    return when (marker) {
+        "" -> t
+        "«»" -> "«$t»"
+        else -> "$marker $t"
+    }
+}
+
+/**
+ * Vertical layout of the footer lines under the ornament, as top
+ * offsets from the ornament's y. The zone between ornament and
+ * wordmark fits two lines; with only one line filled it is
+ * centred in the zone instead of leaving the other line's slot
+ * visibly empty (user report 2026-12-13), and with none the
+ * ornament itself drops to the zone's centre (handled by caller
+ * via [quoteOrnamentOffsetY]).
+ */
+fun quoteFooterLineOffsets(lineCount: Int): List<Float> = when (lineCount) {
+    0 -> emptyList()
+    1 -> listOf(83f)
+    else -> listOf(44f, 122f)
+}
+
+/** Ornament y offset from its two-line position, by line count. */
+fun quoteOrnamentOffsetY(lineCount: Int): Float = if (lineCount == 0) 70f else 0f
 
 /** First strong-directional character decides; digits/punct are neutral. */
 fun isRtlText(text: String): Boolean {
@@ -108,8 +149,9 @@ object QuoteCard {
         drawPanel(canvas, p)
         drawBadge(canvas, p, bold, data.badgeLabel, style)
         drawQuote(canvas, p, bold, data.text)
-        drawOrnament(canvas, p)
-        drawFooter(canvas, p, bold, regular, data)
+        val footerLines = footerLines(data)
+        drawOrnament(canvas, p, quoteOrnamentOffsetY(footerLines.size))
+        drawFooter(canvas, p, bold, regular, data, footerLines)
         return bmp
     }
 
@@ -338,12 +380,22 @@ object QuoteCard {
             .build()
     }
 
-    private fun drawOrnament(canvas: Canvas, p: Palette) {
+    /**
+     * The non-blank footer lines in order, second line already
+     * decorated with its marker. Either field may hold anything
+     * (book name, speaker, …) or be left empty.
+     */
+    private fun footerLines(data: QuoteCardData): List<String> = listOf(
+        data.bookTitle.trim(),
+        formatSpeakerLine(data.speakerMarker, data.speaker)
+    ).filter { it.isNotEmpty() }
+
+    private fun drawOrnament(canvas: Canvas, p: Palette, offsetY: Float) {
         // Layered center diamond (outline + solid core), straight
         // rules, and graduated diamonds at both ends, large to
         // small (Aster's pick 2026-12-13: the dots variant, but
         // with diamonds instead of dots).
-        val oy = 1006f
+        val oy = 1006f + offsetY
         val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = argb(230, p.accent)
             strokeWidth = 3f
@@ -398,17 +450,21 @@ object QuoteCard {
     }
 
     private fun drawFooter(
-        canvas: Canvas, p: Palette, bold: Typeface, regular: Typeface, data: QuoteCardData
+        canvas: Canvas, p: Palette, bold: Typeface, regular: Typeface,
+        data: QuoteCardData, lines: List<String>
     ) {
+        // Lines are laid out by how many are actually filled: a
+        // single line centres in the zone and takes the prominent
+        // style, whichever field it came from; two lines keep the
+        // bold-first / muted-second hierarchy.
         val oy = 1006f
-        centeredLine(canvas, data.bookTitle, bold, 46f, p.text, oy + 44, WIDTH - 240)
-        // Speaker line replaces the old auto section line
-        // (Aster 2026-12-13): the user writes who said it.
-        if (data.speaker.isNotBlank()) {
-            centeredLine(
-                canvas, "— " + data.speaker.trim(), regular, 35f, p.muted,
-                oy + 122, WIDTH - 240
-            )
+        val offsets = quoteFooterLineOffsets(lines.size)
+        lines.forEachIndexed { i, line ->
+            if (i == 0) {
+                centeredLine(canvas, line, bold, 46f, p.text, oy + offsets[i], WIDTH - 240)
+            } else {
+                centeredLine(canvas, line, regular, 35f, p.muted, oy + offsets[i], WIDTH - 240)
+            }
         }
 
         // Wordmark flanked by lines + diamonds.

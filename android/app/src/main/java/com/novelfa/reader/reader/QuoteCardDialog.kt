@@ -2,6 +2,8 @@ package com.novelfa.reader.reader
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,13 +67,18 @@ fun QuoteCardDialog(
     // Book title is shown prefilled and fully editable: change it
     // or clear it to leave it off the card (Aster 2026-12-13).
     var bookTitle by remember { mutableStateOf(data.bookTitle) }
+    // Marker decorating the second line (dash by default).
+    var marker by remember { mutableStateOf(data.speakerMarker) }
 
-    LaunchedEffect(style, data, speaker, bookTitle) {
+    LaunchedEffect(style, data, speaker, bookTitle, marker) {
         bitmap = withContext(Dispatchers.Default) {
             runCatching {
                 QuoteCard.render(
                     context,
-                    data.copy(speaker = speaker, bookTitle = bookTitle),
+                    data.copy(
+                        speaker = speaker, bookTitle = bookTitle,
+                        speakerMarker = marker
+                    ),
                     style
                 )
             }.getOrNull()
@@ -81,7 +88,9 @@ fun QuoteCardDialog(
     Dialog(onDismissRequest = onDismiss) {
         Card(shape = RoundedCornerShape(20.dp)) {
             Column(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Box(
@@ -108,7 +117,10 @@ fun QuoteCardDialog(
                     onValueChange = { bookTitle = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text(stringResource(R.string.quote_card_book)) }
+                    label = { Text(stringResource(R.string.quote_card_book)) },
+                    placeholder = {
+                        Text(stringResource(R.string.quote_card_book_hint))
+                    }
                 )
                 OutlinedTextField(
                     value = speaker,
@@ -120,6 +132,32 @@ fun QuoteCardDialog(
                         Text(stringResource(R.string.quote_card_speaker_hint))
                     }
                 )
+                // Marker for the second line: dash, sparkle, quote
+                // mark, guillemets, bullet, or none.
+                Text(
+                    text = stringResource(R.string.quote_card_marker),
+                    style = androidx.compose.material3.MaterialTheme.typography.labelLarge
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    for (m in QUOTE_SPEAKER_MARKERS) {
+                        FilterChip(
+                            selected = marker == m,
+                            onClick = { marker = m },
+                            label = {
+                                Text(
+                                    if (m.isEmpty()) {
+                                        stringResource(R.string.quote_card_marker_none)
+                                    } else {
+                                        m
+                                    }
+                                )
+                            }
+                        )
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
