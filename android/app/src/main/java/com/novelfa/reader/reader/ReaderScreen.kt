@@ -815,6 +815,29 @@ fun ReaderScreen(
         selectedHighlightId = ""
     }
 
+    val highlightNoneMsg = stringResource(R.string.highlight_none_selected)
+
+    /**
+     * Highlight-bar delete: ask the document which mark the live
+     * selection overlaps right now (rdrSelectionHighlightId),
+     * falling back to the last reported id.
+     */
+    fun removeSelectedHighlight() {
+        val wv = webView ?: return
+        wv.evaluateJavascript(
+            "(function(){try{return window.rdrSelectionHighlightId" +
+                "?window.rdrSelectionHighlightId():'';}catch(e){return '';}})();"
+        ) { raw ->
+            val id = raw?.trim()?.trim { it == '"' } ?: ""
+            val target = id.ifEmpty { selectedHighlightId }
+            if (target.isEmpty()) {
+                scope.launch { snackbar.showSnackbar(highlightNoneMsg) }
+            } else {
+                removeHighlight(target)
+            }
+        }
+    }
+
     /**
      * Clears the live text selection. The WebView ends its
      * floating ActionMode on its own when the selection
@@ -3553,19 +3576,25 @@ fun ReaderScreen(
                                     .clickable { createHighlight(color) }
                             )
                         }
-                        if (selectedHighlightId.isNotEmpty()) {
-                            IconButton(
-                                onClick = { removeHighlight(selectedHighlightId) },
-                                modifier = Modifier.semantics {
-                                    contentDescription = highlightRemoveMsg
-                                }
-                            ) {
-                                AppIcon(
-                                    AppIconKind.Trash,
-                                    tint = MaterialTheme.colorScheme.error,
-                                    size = 20.dp
-                                )
+                        // Delete is ALWAYS in the bar (phone report
+                        // 2026-12-13: re-selecting highlighted text
+                        // offered no way to remove it — the button
+                        // only appeared when the selectionchange
+                        // report had identified the mark, which
+                        // evidently does not always happen). The
+                        // target is queried from the live selection
+                        // at tap time; no overlap = a notice.
+                        IconButton(
+                            onClick = { removeSelectedHighlight() },
+                            modifier = Modifier.semantics {
+                                contentDescription = highlightRemoveMsg
                             }
+                        ) {
+                            AppIcon(
+                                AppIconKind.Trash,
+                                tint = MaterialTheme.colorScheme.error,
+                                size = 20.dp
+                            )
                         }
                     }
                 }

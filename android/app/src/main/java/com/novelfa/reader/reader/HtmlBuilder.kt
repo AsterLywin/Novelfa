@@ -2607,6 +2607,19 @@ object HtmlBuilder {
             if (!sel || sel.rangeCount === 0) return '';
             var m = markOf(sel.anchorNode) || markOf(sel.focusNode);
             if (!m) m = markOf(sel.getRangeAt(0).commonAncestorContainer);
+            if (!m) {
+                // Selection spanning INTO a mark from outside:
+                // neither endpoint is inside it, but the range
+                // intersects it — that still counts as selecting
+                // highlighted text.
+                var range = sel.getRangeAt(0);
+                var marks = document.querySelectorAll('mark.rdr-hl');
+                for (var i = 0; i < marks.length; i++) {
+                    try {
+                        if (range.intersectsNode(marks[i])) { m = marks[i]; break; }
+                    } catch (e) { }
+                }
+            }
             return m ? (m.getAttribute('data-hl') || '') : '';
         } catch (e) { return ''; }
     }
@@ -2625,6 +2638,9 @@ object HtmlBuilder {
             }
         } catch (e) { }
     }
+    // Native delete button queries this at tap time instead of
+    // trusting the last selectionchange report.
+    window.rdrSelectionHighlightId = selectionHighlightId;
     document.addEventListener('selectionchange', reportSel);
     document.addEventListener('click', function (ev) {
         var t = ev.target;

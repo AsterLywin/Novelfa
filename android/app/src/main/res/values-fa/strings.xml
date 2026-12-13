@@ -469,6 +469,7 @@
     <string name="highlight_label">هایلایت:</string>
     <string name="highlight_title">هایلایت</string>
     <string name="highlight_change_color">تغییر رنگ</string>
+    <string name="highlight_none_selected">متن انتخاب‌شده هایلایتی ندارد</string>
     <string name="highlight_remove">حذف</string>
     <string name="page_jump_title">پرش به صفحه</string>
     <string name="page_jump_go">برو</string>
