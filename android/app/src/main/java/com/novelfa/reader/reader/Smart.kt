@@ -75,6 +75,49 @@ internal class AutoScrollRuntime {
 }
 
 /**
+ * In-page smooth auto-scroll engine (vertical mode). The previous
+ * engine ticked from Kotlin every 100 ms and issued an integer
+ * `window.scrollBy` per tick: at 45 px/s that is a 4-5 px jump ten
+ * times a second — visible jitter (user report 2026-12-13). This
+ * engine runs on requestAnimationFrame inside the page, moving a
+ * fractional distance per frame from real frame timestamps, so
+ * motion is per-frame smooth at any speed. Kotlin only starts /
+ * stops it and watches for the chapter bottom and the
+ * pause-on-interact deadline.
+ */
+internal fun autoScrollSmoothStartJs(speedPxPerSec: Int): String {
+    val speed = speedPxPerSec.coerceIn(10, 240)
+    return """
+        (function(){
+          var e = window.__nvAutoScroll;
+          if (!e) {
+            e = window.__nvAutoScroll = { raf: 0, last: 0, speed: 0, carry: 0 };
+            e.frame = function(ts) {
+              if (!e.raf) return;
+              if (e.last) {
+                var dt = Math.min(0.05, (ts - e.last) / 1000);
+                e.carry += e.speed * dt;
+                if (e.carry >= 0.01) {
+                  window.scrollBy(0, e.carry);
+                  e.carry = 0;
+                }
+              }
+              e.last = ts;
+              e.raf = requestAnimationFrame(e.frame);
+            };
+          }
+          e.speed = $speed;
+          if (!e.raf) { e.last = 0; e.carry = 0; e.raf = requestAnimationFrame(e.frame); }
+        })();
+    """.trimIndent()
+}
+
+/** Stops the in-page smooth auto-scroll engine, if running. */
+internal const val AUTO_SCROLL_SMOOTH_STOP_JS: String =
+    "(function(){var e=window.__nvAutoScroll;" +
+        "if(e&&e.raf){cancelAnimationFrame(e.raf);e.raf=0;e.last=0;}})();"
+
+/**
  * Eye-care overlay over the reader WebView (upstream
  * `__smartEyeCare`): a warm tint over a dim, stacked like the CSS
  * layers — warm first, black under it. A plain Box with no click

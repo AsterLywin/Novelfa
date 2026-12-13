@@ -2275,7 +2275,11 @@ fun ReaderScreen(
         }
         val delta = autoScrollStepDelta(rt.lastClient, smartAutoScrollStep)
         rt.programmaticUntilMs = android.os.SystemClock.uptimeMillis() + 500
-        webView?.evaluateJavascript("window.scrollBy(0, $delta);", null)
+        // Animated step (compositor-driven) instead of an instant
+        // jump, so step mode glides to the next position.
+        webView?.evaluateJavascript(
+            "window.scrollBy({top: $delta, behavior: 'smooth'});", null
+        )
         return true
     }
 
@@ -2297,15 +2301,13 @@ fun ReaderScreen(
             turnPage(v, forward = true)
             return true
         }
+        // Vertical: the in-page rAF engine does the moving (see
+        // autoScrollSmoothStartJs); this tick only watches the
+        // chapter bottom. The old per-100ms integer scrollBy from
+        // here stepped 4-5 px ten times a second — visible jitter.
         if (rt.lastHeight > 0 && rt.lastTop + rt.lastClient >= rt.lastHeight - 10) {
+            webView?.evaluateJavascript(AUTO_SCROLL_SMOOTH_STOP_JS, null)
             return autoScrollNextChapter(v)
-        }
-        rt.smoothCarryPx += smartAutoScrollSpeed * dtSec
-        val move = rt.smoothCarryPx.toInt()
-        if (move >= 1) {
-            rt.smoothCarryPx -= move
-            rt.programmaticUntilMs = android.os.SystemClock.uptimeMillis() + 500
-            webView?.evaluateJavascript("window.scrollBy(0, $move);", null)
         }
         return true
     }
@@ -2599,7 +2601,10 @@ fun ReaderScreen(
         // started it, and the page is loaded. A chapter jump restarts
         // it via the index key; the pause deadline is honored inside
         // the loop, so a user grab only delays the next step.
-        LaunchedEffect(smartAutoScrollMode, autoScrollRunning, pageLoaded, vm?.index, modeNow) {
+        LaunchedEffect(
+            smartAutoScrollMode, autoScrollRunning, pageLoaded, vm?.index, modeNow,
+            smartAutoScrollSpeed
+        ) {
             if (smartAutoScrollMode == "off" || !autoScrollRunning || !pageLoaded) return@LaunchedEffect
             val v = vm ?: return@LaunchedEffect
             if (smartAutoScrollMode == "step") {
@@ -2613,18 +2618,49 @@ fun ReaderScreen(
                     }
                 }
             } else {
-                var lastTick = android.os.SystemClock.uptimeMillis()
-                while (autoScrollRunning) {
-                    delay(100)
-                    if (!autoScrollRunning) break
-                    val now = android.os.SystemClock.uptimeMillis()
-                    val dtSec = (now - lastTick) / 1000.0
-                    lastTick = now
-                    if (now < autoScrollRuntime.pauseUntilMs) continue
-                    if (!autoScrollSmoothTick(v, dtSec)) {
-                        autoScrollRunning = false
-                        break
+                // Smooth: vertical motion runs in-page on
+                // requestAnimationFrame (per-frame fractional
+                // scroll, no 100 ms stepping jitter); this loop
+                // only starts/stops that engine around the
+                // pause-on-interact deadline and watches the
+                // chapter bottom. Paged mode still turns pages
+                // from here on the same tick.
+                var jsRunning = false
+                try {
+                    var lastTick = android.os.SystemClock.uptimeMillis()
+                    while (autoScrollRunning) {
+                        delay(100)
+                        if (!autoScrollRunning) break
+                        val now = android.os.SystemClock.uptimeMillis()
+                        val dtSec = (now - lastTick) / 1000.0
+                        lastTick = now
+                        if (now < autoScrollRuntime.pauseUntilMs) {
+                            if (jsRunning) {
+                                webView?.evaluateJavascript(
+                                    AUTO_SCROLL_SMOOTH_STOP_JS, null
+                                )
+                                jsRunning = false
+                            }
+                            continue
+                        }
+                        if (modeNow != ReadingMode.PAGED_HORIZONTAL && !jsRunning) {
+                            webView?.evaluateJavascript(
+                                autoScrollSmoothStartJs(smartAutoScrollSpeed), null
+                            )
+                            jsRunning = true
+                        }
+                        if (jsRunning) {
+                            // The reporter must not read the engine's
+                            // own motion as the user grabbing the page.
+                            autoScrollRuntime.programmaticUntilMs = now + 500
+                        }
+                        if (!autoScrollSmoothTick(v, dtSec)) {
+                            autoScrollRunning = false
+                            break
+                        }
                     }
+                } finally {
+                    webView?.evaluateJavascript(AUTO_SCROLL_SMOOTH_STOP_JS, null)
                 }
             }
         }
