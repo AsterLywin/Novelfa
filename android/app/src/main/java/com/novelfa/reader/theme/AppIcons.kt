@@ -39,6 +39,7 @@ enum class AppIconKind(val data: String, val duo: Boolean = false) {
     Edit("M10.5,2.5 L13.5,5.5 L5.5,13.5 H2.5 V10.5 Z M9,4 L12,7", duo = true),
     ExitFullscreen("M6,2 V6 H2 M14,6 H10 V2 M10,14 V10 H14 M2,10 H6 V14"),
     File("M4,1.5 H9.5 L13,5 V14.5 H4 Z M9.5,1.5 V5 H13 M6.5,10 H10.5 M8.5,8 V12", duo = true),
+    Folder("M1.5,4.5 H6 L7.5,6.5 H14.5 V13.5 H1.5 Z M1.5,4.5 V13.5", duo = true),
     Font("M1.5,13 L5.5,3 L9.5,13 M3,9.5 H8 M11.2,13 V7.8 M12.9,8.7 A2.15,2.15 0 1 1 12.89,8.7 Z", duo = true),
     Fullscreen("M2,6 V2 H6 M10,2 H14 V6 M14,10 V14 H10 M6,14 H2 V10"),
     Grid("M2.5,2.5 H7 V7 H2.5 Z M9,2.5 H13.5 V7 H9 Z M2.5,9 H7 V13.5 H2.5 Z M9,9 H13.5 V13.5 H9 Z", duo = true),
