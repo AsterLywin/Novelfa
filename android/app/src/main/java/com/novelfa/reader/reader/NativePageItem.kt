@@ -921,12 +921,25 @@ internal fun NativePageItem(
     // a cropped page's ratio is only known after the crop,
     // so a cropped page still jumps once — crop is opt-in,
     // and the uncropped ratio is still closer than 200dp.
-    var knownRatio by remember(page) { mutableStateOf<Float?>(null) }
-    LaunchedEffect(page) {
-        knownRatio = withContext(Dispatchers.IO) {
-            runCatching { source.nativePageSize(page) }.getOrNull()
+    // Seeded synchronously from the source's size cache
+    // (2026-12-13): a prefetched or revisited page lays out
+    // at its real height in the first frame, with no 200dp
+    // placeholder flash while an IO probe runs. Only a cache
+    // miss pays the async probe below.
+    var knownRatio by remember(page, source) {
+        mutableStateOf(
+            source.cachedPageSize(page)
                 ?.takeIf { it.first > 0 && it.second > 0 }
                 ?.let { it.first.toFloat() / it.second.toFloat() }
+        )
+    }
+    LaunchedEffect(page, source) {
+        if (knownRatio == null) {
+            knownRatio = withContext(Dispatchers.IO) {
+                runCatching { source.nativePageSize(page) }.getOrNull()
+                    ?.takeIf { it.first > 0 && it.second > 0 }
+                    ?.let { it.first.toFloat() / it.second.toFloat() }
+            }
         }
     }
 

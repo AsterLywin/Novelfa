@@ -28,6 +28,7 @@ import com.novelfa.reader.parser.RarNative
 import com.novelfa.reader.parser.engine.RarEngine
 import java.io.Closeable
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import net.lingala.zip4j.ZipFile
 import kotlinx.coroutines.Dispatchers
 
@@ -151,6 +152,32 @@ internal interface NativePageSource : Closeable {
     fun nativePageSize(index: Int): Pair<Int, Int>? = null
 
     /**
+     * The already-known size of one page, from the source's
+     * page-size cache, or null when it has not been probed yet.
+     * Never probes: this is the synchronous read a page item
+     * makes on first composition so a prefetched (or revisited)
+     * page lays out at its real height in the FIRST frame,
+     * with no 200dp placeholder flash. Default null (no cache).
+     */
+    fun cachedPageSize(index: Int): Pair<Int, Int>? = null
+
+    /**
+     * Whether probing one page's size ahead of need is cheap
+     * enough for the viewer's prefetch window. A ZIP entry's
+     * bounds decode reads only the image header and a PDFium
+     * size query only parses the page, so both are cheap. A
+     * RAR entry, an AVIF page and a nested-container page are
+     * NOT: their size probe extracts the whole entry (or
+     * materializes the inner archive), so prefetching them
+     * would extract pages the user may never reach and hold
+     * the source lock against real renders. Those pages are
+     * still probed on demand by their own item and cached
+     * then. Default false: a source opts in only where the
+     * probe is header-only.
+     */
+    fun pageSizeProbeCheap(index: Int): Boolean = false
+
+    /**
      * A small thumbnail of one page (about [targetWidthPx]
      * wide, height capped at 1200px), for the scrub preview and
      * the page-overview grid. Cheap by construction: a sampled
@@ -168,6 +195,62 @@ internal interface NativePageSource : Closeable {
      * FPDFText bridge when the native library is present.
      */
     fun pageWords(index: Int): Int = 0
+}
+
+/**
+ * Per-source cache of probed page sizes (2026-12-13, after
+ * Koma's dimension prefetch). A page's native size never
+ * changes while its book is open, so a successful probe is
+ * kept for the source's whole life: scrolling back to a page,
+ * the dual-pair builder and the scrub/overview paths then
+ * read the size instead of re-opening the entry — for RAR
+ * and AVIF pages that re-open extracted the whole entry
+ * again on every revisit. Failures are NOT cached: a null
+ * probe can be transient (a nested archive not yet
+ * materialized, a locked entry), and caching it would pin
+ * the page to the 200dp placeholder for the whole session.
+ * Bounded by the book's page count, two ints per page.
+ */
+internal class PageSizeCache {
+    private val sizes = ConcurrentHashMap<Int, Pair<Int, Int>>()
+
+    fun get(index: Int): Pair<Int, Int>? = sizes[index]
+
+    fun put(index: Int, size: Pair<Int, Int>) {
+        if (size.first > 0 && size.second > 0) sizes[index] = size
+    }
+
+    val size: Int get() = sizes.size
+}
+
+/**
+ * The viewer's page-size prefetch window around [center]:
+ * up to [ahead] pages forward and [behind] pages back,
+ * nearest first with the forward page winning each distance
+ * (reading direction is where the next placeholder would
+ * flash). The center itself is excluded — its own item
+ * probes it on demand. Pure and clamped to the book, so it
+ * is unit-testable without a source.
+ */
+internal fun pageSizePrefetchWindow(
+    center: Int,
+    pageCount: Int,
+    ahead: Int = 12,
+    behind: Int = 4
+): List<Int> {
+    if (pageCount <= 0) return emptyList()
+    val window = ArrayList<Int>(ahead + behind)
+    for (distance in 1..maxOf(ahead, behind)) {
+        if (distance <= ahead) {
+            val page = center + distance
+            if (page in 0 until pageCount) window.add(page)
+        }
+        if (distance <= behind) {
+            val page = center - distance
+            if (page in 0 until pageCount) window.add(page)
+        }
+    }
+    return window
 }
 
 internal class PdfNativeRenderer(pdfFile: File) : NativePageSource {
@@ -395,6 +478,12 @@ internal class CbzNativeSource(
 
     private val lock = Any()
 
+    // Probed page sizes, kept for the source's life (see
+    // PageSizeCache): a revisit reads the size from here
+    // instead of re-opening the entry — on RAR/AVIF that
+    // re-open was a full entry extraction per revisit.
+    private val pageSizeCache = PageSizeCache()
+
     // AVIF pages (native libavif engine, see AvifDecoder): the
     // BitmapFactory path cannot decode them on any API level —
     // platform AVIF exists only from API 31 and the app's minSdk
@@ -445,30 +534,60 @@ internal class CbzNativeSource(
     override val chapters: List<CbzChapter> =
         CbzBook.chaptersForEntries(entries)
 
+    override fun cachedPageSize(index: Int): Pair<Int, Int>? =
+        pageSizeCache.get(index)
+
+    override fun pageSizeProbeCheap(index: Int): Boolean {
+        if (index < 0 || index >= entries.size) return false
+        // Header-only probes only (see the interface doc): a
+        // RAR store extracts the whole entry per probe, an
+        // AVIF probe reads the whole entry bytes, and a
+        // nested-container page materializes its inner
+        // archive on first open. A plain ZIP entry's bounds
+        // decode stops at the image header, so it prefetches.
+        if (store is RarEntryStore) return false
+        val name = entries[index]
+        return !isAvifEntry(name) &&
+            !NestedArchive.isVirtualPath(name) &&
+            !NestedArchive.isContainerPath(name)
+    }
+
     override fun nativePageSize(index: Int): Pair<Int, Int>? {
+        pageSizeCache.get(index)?.let { return it }
         synchronized(lock) {
+            // Re-check under the lock: a concurrent probe of
+            // the same page (item + prefetch) serialized on
+            // this lock, and the loser must not probe again.
+            pageSizeCache.get(index)?.let { return it }
             if (index < 0 || index >= entries.size) return null
-            if (isAvifEntry(entries[index])) {
+            val size = if (isAvifEntry(entries[index])) {
                 val bytes = avifBytes(entries[index]) ?: return null
-                return AvifDecoder.decodeBounds(bytes)
-            }
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            runCatching {
-                store.openEntry(entries[index])?.use { stream ->
-                    BitmapFactory.decodeStream(stream, null, bounds)
+                AvifDecoder.decodeBounds(bytes)
+            } else {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                runCatching {
+                    store.openEntry(entries[index])?.use { stream ->
+                        BitmapFactory.decodeStream(stream, null, bounds)
+                    }
+                }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                    null
+                } else {
+                    // Display size, not file size: a 90/270 EXIF
+                    // rotation swaps width and height, and the
+                    // dual-page split decision (landscape or
+                    // not) must see the rotated shape, not the
+                    // stored one.
+                    val degrees = exifDegrees(entries[index])
+                    if (degrees == 90 || degrees == 270) {
+                        bounds.outHeight to bounds.outWidth
+                    } else {
+                        bounds.outWidth to bounds.outHeight
+                    }
                 }
             }
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-            // Display size, not file size: a 90/270 EXIF rotation
-            // swaps width and height, and the dual-page split
-            // decision (landscape or not) must see the rotated
-            // shape, not the stored one.
-            val degrees = exifDegrees(entries[index])
-            return if (degrees == 90 || degrees == 270) {
-                bounds.outHeight to bounds.outWidth
-            } else {
-                bounds.outWidth to bounds.outHeight
-            }
+            if (size != null) pageSizeCache.put(index, size)
+            return size
         }
     }
 
@@ -923,6 +1042,15 @@ internal class RarNativeSource(
 
     override fun nativePageSize(index: Int): Pair<Int, Int>? =
         delegate.nativePageSize(index)
+
+    override fun cachedPageSize(index: Int): Pair<Int, Int>? =
+        delegate.cachedPageSize(index)
+
+    // The delegate answers false for every page (RAR store:
+    // a probe extracts the whole entry), so RAR pages are
+    // probed on demand and cached, never prefetched.
+    override fun pageSizeProbeCheap(index: Int): Boolean =
+        delegate.pageSizeProbeCheap(index)
 
     override fun thumbnail(index: Int, targetWidthPx: Int): Bitmap? =
         delegate.thumbnail(index, targetWidthPx)

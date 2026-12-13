@@ -552,14 +552,25 @@ internal sealed interface DualPair {
  * that fails for a page treats it as portrait: the page still
  * pairs, it just never splits on its own.
  */
-internal fun buildDualPairs(source: NativePageSource, pageCount: Int): List<DualPair> {
+internal fun buildDualPairs(
+    source: NativePageSource,
+    pageCount: Int,
+    soloCover: Boolean = true
+): List<DualPair> {
     val pairs = mutableListOf<DualPair>()
     var i = 0
     while (i < pageCount) {
         val size = runCatching { source.nativePageSize(i) }.getOrNull()
         val split = size != null && size.first > size.second &&
             !runCatching { source.isAnimatedPage(i) }.getOrDefault(false)
-        if (split) {
+        if (soloCover && i == 0 && pageCount > 1 && !split) {
+            // Solo cover: page 1 alone, pairing from page 2
+            // (print convention). A landscape cover still
+            // splits across the pair below — halving it is
+            // the spread itself, solo or not.
+            pairs += DualPair.Single(0)
+            i += 1
+        } else if (split) {
             pairs += DualPair.Split(i)
             i += 1
         } else if (i + 1 < pageCount) {

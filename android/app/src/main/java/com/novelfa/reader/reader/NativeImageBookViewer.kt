@@ -143,6 +143,7 @@ import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -833,18 +834,23 @@ internal fun NativeImageBookViewer(
     // decode), cached per source, and only when the switch is on
     // — a dual-off book never pays for them.
     val dualPage by prefs.comicDualPage.collectAsState(initial = false)
+    val dualSoloCover by prefs.comicDualSoloCover.collectAsState(initial = true)
     var dualPairs by remember { mutableStateOf<List<DualPair>?>(null) }
     var dualPairsFor by remember { mutableStateOf<NativePageSource?>(null) }
-    LaunchedEffect(source, dualPage, pageCount) {
+    var dualPairsSolo by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(source, dualPage, dualSoloCover, pageCount) {
         val src = source ?: return@LaunchedEffect
         if (!dualPage || pageCount <= 0) return@LaunchedEffect
-        if (dualPairsFor === src && dualPairs != null) return@LaunchedEffect
+        if (dualPairsFor === src && dualPairsSolo == dualSoloCover &&
+            dualPairs != null
+        ) return@LaunchedEffect
         val pairs = withContext(Dispatchers.IO) {
-            runCatching { buildDualPairs(src, pageCount) }.getOrNull()
+            runCatching { buildDualPairs(src, pageCount, dualSoloCover) }.getOrNull()
         }
         if (pairs != null) {
             dualPairs = pairs
             dualPairsFor = src
+            dualPairsSolo = dualSoloCover
         }
     }
     val pagerPageCount =
@@ -868,6 +874,34 @@ internal fun NativeImageBookViewer(
         pageCount = { pagerPageCount }
     )
     var currentPage by remember { mutableIntStateOf(initialPage) }
+
+    // Page-size prefetch (2026-12-13, Koma's dimension
+    // prefetch in Novelfa's form): probe the sizes of the
+    // pages around the current one into the source's cache
+    // before their items compose, so a fast fling lands on
+    // placeholders already at real height instead of the
+    // fixed 200dp box that jumps when the probe returns.
+    // Only cheap probes run (header-only ZIP bounds, PDFium
+    // page parse — see NativePageSource.pageSizeProbeCheap);
+    // RAR/AVIF/nested pages extract on probe, so they stay
+    // on-demand and are cached by their own item. The effect
+    // restarts as currentPage moves and the window is
+    // nearest-first, so a fling keeps filling the pages it
+    // is about to reach; ensureActive stops the old window
+    // between pages. Cached pages are skipped, so a settled
+    // reader pays nothing here.
+    LaunchedEffect(source, currentPage, pageCount) {
+        val src = source ?: return@LaunchedEffect
+        if (pageCount <= 0) return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            for (page in pageSizePrefetchWindow(currentPage, pageCount)) {
+                ensureActive()
+                if (src.cachedPageSize(page) != null) continue
+                if (!src.pageSizeProbeCheap(page)) continue
+                runCatching { src.nativePageSize(page) }
+            }
+        }
+    }
 
     // Page-return bitmap park — ComicScreen's pager trick
     // (fx1's drawable map), in Novelfa's own form. Today a page
@@ -2859,6 +2893,32 @@ internal fun NativeImageBookViewer(
                         enabled = isPaged,
                         onCheckedChange = { checked ->
                             scope.launch { prefs.setComicDualPage(checked) }
+                        }
+                    )
+                }
+                // Solo cover: pairing starts from page 2, the
+                // cover sits alone (print convention). Only
+                // meaningful with dual page on in paged mode,
+                // dimmed otherwise like the dual switch itself.
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.comic_dual_solo_cover),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (isPaged && dualPage) {
+                            LocalContentColor.current
+                        } else {
+                            LocalContentColor.current.copy(alpha = 0.38f)
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = dualSoloCover,
+                        enabled = isPaged && dualPage,
+                        onCheckedChange = { checked ->
+                            scope.launch { prefs.setComicDualSoloCover(checked) }
                         }
                     )
                 }

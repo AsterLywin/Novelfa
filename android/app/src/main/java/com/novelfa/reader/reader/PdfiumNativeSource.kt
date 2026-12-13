@@ -99,6 +99,12 @@ internal class PdfiumNativeSource(
     @Volatile
     private var closed = false
 
+    // Probed page sizes, kept for the source's life (see
+    // PageSizeCache in PdfNativeReader.kt): a revisit reads
+    // the size from here instead of re-opening the page
+    // under PdfiumLock, where it queued behind renders.
+    private val pageSizeCache = PageSizeCache()
+
     override val pageCount: Int
     override val chapters: List<CbzChapter>
 
@@ -233,18 +239,33 @@ internal class PdfiumNativeSource(
      * parsing, not rendering, so it stays cheap — the same
      * lazy rule as renderPage, just without the bitmap.
      */
+    override fun cachedPageSize(index: Int): Pair<Int, Int>? =
+        pageSizeCache.get(index)
+
+    // A size query only parses the page (no render), so the
+    // viewer's prefetch window may probe PDF pages ahead.
+    override fun pageSizeProbeCheap(index: Int): Boolean =
+        !closed && index in 0 until pageCount
+
     override fun nativePageSize(index: Int): Pair<Int, Int>? {
+        pageSizeCache.get(index)?.let { return it }
         if (closed || index < 0 || index >= pageCount) return null
         return synchronized(PdfiumLock) {
+            // Re-check under the lock: a concurrent probe of
+            // the same page (item + prefetch) serialized on
+            // PdfiumLock, and the loser must not probe again.
+            pageSizeCache.get(index)?.let { return@synchronized it }
             if (closed) return@synchronized null
             val document = doc ?: return@synchronized null
-            runCatching {
+            val size = runCatching {
                 ensurePageOpen(document, index)
                 val widthPt = core.getPageWidthPoint(document, index)
                 val heightPt = core.getPageHeightPoint(document, index)
                 if (widthPt <= 0 || heightPt <= 0) null
                 else widthPt to heightPt
             }.getOrNull()
+            if (size != null) pageSizeCache.put(index, size)
+            size
         }
     }
 
