@@ -3612,7 +3612,7 @@ fun ReaderScreen(
                 // instead of clicking, so the tap dialog never
                 // opened for it.
                 if (selectionActive && vm != null) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
@@ -3620,7 +3620,36 @@ fun ReaderScreen(
                             // let dark-theme text ghost through.
                             .shadow(8.dp)
                             .background(MaterialTheme.colorScheme.surface)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                    // Quote-card action above the highlight colors
+                    // (2026-12-13: burying it in the floating
+                    // ActionMode overflow made it hard to find; the
+                    // selection bar is where the hand already is).
+                    // The ActionMode item stays for those who use it.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            onClick = {
+                                handleSelectionAction(SelectionMenuAction.QUOTE_CARD)
+                            }
+                        ) {
+                            AppIcon(
+                                AppIconKind.Quote,
+                                tint = MaterialTheme.colorScheme.primary,
+                                size = 18.dp
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.selection_quote_card))
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -3658,6 +3687,7 @@ fun ReaderScreen(
                                 size = 20.dp
                             )
                         }
+                    }
                     }
                 }
             }
