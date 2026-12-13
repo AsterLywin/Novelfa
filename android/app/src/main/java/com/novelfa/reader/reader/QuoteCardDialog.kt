@@ -15,6 +15,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,10 +55,13 @@ fun QuoteCardDialog(
     val scope = rememberCoroutineScope()
     var style by remember { mutableStateOf(QuoteCardStyle.MIDNIGHT) }
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var speaker by remember { mutableStateOf(data.speaker) }
 
-    LaunchedEffect(style, data) {
+    LaunchedEffect(style, data, speaker) {
         bitmap = withContext(Dispatchers.Default) {
-            runCatching { QuoteCard.render(context, data, style) }.getOrNull()
+            runCatching {
+                QuoteCard.render(context, data.copy(speaker = speaker), style)
+            }.getOrNull()
         }
     }
 
@@ -86,6 +90,16 @@ fun QuoteCardDialog(
                         CircularProgressIndicator()
                     }
                 }
+                OutlinedTextField(
+                    value = speaker,
+                    onValueChange = { speaker = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.quote_card_speaker)) },
+                    placeholder = {
+                        Text(stringResource(R.string.quote_card_speaker_hint))
+                    }
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)

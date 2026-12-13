@@ -834,21 +834,16 @@ fun ReaderScreen(
     val quoteCardSavedMsg = stringResource(R.string.quote_card_saved)
     val quoteCardFailedMsg = stringResource(R.string.quote_card_failed)
 
-    /** Opens the quote-card preview for a passage in [chapter]. */
-    fun openQuoteCard(text: String, chapter: Int) {
+    /** Opens the quote-card preview; the speaker is typed there. */
+    fun openQuoteCard(text: String) {
         val t = text.trim()
         if (t.isEmpty()) return
-        val v = vm
-        val chapterTitle = v?.chapters?.getOrNull(chapter)?.title
-            ?.takeIf { it.isNotBlank() }
-            ?: context.getString(R.string.chapter_fallback, chapter + 1)
         quoteCardData = QuoteCardData(
             text = t,
-            bookTitle = v?.bookTitle ?: "",
-            chapterTitle = chapterTitle,
+            bookTitle = vm?.bookTitle ?: "",
             badgeLabel = quoteCardBadge,
             wordmark = quoteCardWordmark,
-            coverPath = v?.bookCoverPath
+            coverPath = vm?.bookCoverPath
         )
     }
 
@@ -931,10 +926,8 @@ fun ReaderScreen(
             when (action) {
                 SelectionMenuAction.QUOTE -> saveQuote(info)
                 SelectionMenuAction.QUOTE_CARD -> {
-                    val chap = info.range.substringBefore(':').toIntOrNull()
-                        ?: vm?.index ?: 0
                     clearSelection()
-                    openQuoteCard(info.text, chap)
+                    openQuoteCard(info.text)
                 }
                 SelectionMenuAction.TRANSLATE -> translateSelection(info.text)
             }
@@ -3757,7 +3750,7 @@ fun ReaderScreen(
                                     R.string.quote_card_title
                                 )
                                 IconButton(
-                                    onClick = { openQuoteCard(q.text, q.chapter) },
+                                    onClick = { openQuoteCard(q.text) },
                                     modifier = Modifier.semantics {
                                         contentDescription = quoteCardDesc
                                     }

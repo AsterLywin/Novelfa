@@ -33,7 +33,7 @@ import kotlin.math.min
  * background, diamond lattice, double frame with corner flourishes,
  * glass panel, a generic «نقل‌قول» text badge on the panel edge
  * (a quote glyph was tried and rejected), auto-sized Vazirmatn
- * quote, book + section, wordmark. Rendered with plain Canvas so
+ * quote, book + user-typed speaker, wordmark. Rendered with plain Canvas so
  * the preview and the shared file are the same bitmap.
  */
 enum class QuoteCardStyle { MIDNIGHT, PAPER, CRIMSON, COVER }
@@ -41,7 +41,8 @@ enum class QuoteCardStyle { MIDNIGHT, PAPER, CRIMSON, COVER }
 data class QuoteCardData(
     val text: String,
     val bookTitle: String,
-    val chapterTitle: String,
+    /** Who said it, typed by the user in the preview (optional). */
+    val speaker: String = "",
     val badgeLabel: String,
     val wordmark: String,
     val coverPath: String? = null
@@ -401,7 +402,14 @@ object QuoteCard {
     ) {
         val oy = 1006f
         centeredLine(canvas, data.bookTitle, bold, 46f, p.text, oy + 44, WIDTH - 240)
-        centeredLine(canvas, data.chapterTitle, regular, 35f, p.muted, oy + 122, WIDTH - 240)
+        // Speaker line replaces the old auto section line
+        // (Aster 2026-12-13): the user writes who said it.
+        if (data.speaker.isNotBlank()) {
+            centeredLine(
+                canvas, "— " + data.speaker.trim(), regular, 35f, p.muted,
+                oy + 122, WIDTH - 240
+            )
+        }
 
         // Wordmark flanked by lines + diamonds.
         val wy = HEIGHT - 150f
