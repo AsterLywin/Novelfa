@@ -445,6 +445,11 @@ class LibraryViewModel(
         uris: List<Uri>,
         overwriteDuplicates: Boolean = false,
         passwordProvider: PdfPasswordProvider? = null,
+        // Series-folder import: every file registers in
+        // place under the folder's tree grant, whatever the
+        // in-place toggle says — copying a whole series the
+        // user pointed at in place would defeat the pick.
+        forceInPlace: Boolean = false,
         onStage: ((String?) -> Unit)? = null,
         // Progress for the shared import dialog: (1-based file index,
         // original file name). Fired before the duplicate checks for
@@ -616,7 +621,8 @@ class LibraryViewModel(
                                 uri,
                                 overwrite = overwriteDuplicates,
                                 passwordProvider = passwordProvider,
-                                onStage = onStage
+                                onStage = onStage,
+                                forceInPlace = forceInPlace
                             )
                             val rec = imp.applyReadingRecord(newId)
                             Log.d(

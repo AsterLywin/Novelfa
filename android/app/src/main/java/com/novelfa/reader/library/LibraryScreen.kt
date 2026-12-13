@@ -3,6 +3,8 @@ package com.novelfa.reader.library
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.novelfa.reader.data.DiagLog
+import com.novelfa.reader.data.FolderScanner
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -57,6 +59,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -318,7 +322,7 @@ fun LibraryScreen(
     // which has its own prompt.
     val pdfPasswordPrompt = rememberPdfPasswordPrompt()
 
-    suspend fun importUris(uris: List<Uri>) {
+    suspend fun importUris(uris: List<Uri>, forceInPlace: Boolean = false) {
         // List separator follows the UI language — never a hardcoded «، ».
         val sep = if (java.util.Locale.getDefault().language.startsWith("en")) ", " else "، "
         // Batch failures used to show only a count ("1 failed"), so a
@@ -350,6 +354,7 @@ fun LibraryScreen(
             val summary = viewModel.importMultiple(
                 uris,
                 passwordProvider = pdfPasswordPrompt.provider,
+                forceInPlace = forceInPlace,
                 onStage = { importStage = it },
                 onFile = { index, name ->
                     importFileIndex = index
@@ -408,6 +413,38 @@ fun LibraryScreen(
         if (uris.isNotEmpty()) {
             scope.launch {
                 importUris(uris)
+            }
+        }
+    }
+    // Series-folder picker (2026-12-13): one folder pick
+    // registers every supported book under it in place, in
+    // natural order — a series of chapter archives without
+    // picking each file and without copying any of them.
+    // The persistable TREE grant is taken first; it is what
+    // lets the child documents stay readable across reboots
+    // (Importer.hasPersistedTreeGrant). Duplicates ride the
+    // normal batch flow, so re-picking the same folder after
+    // adding chapters only imports the new ones (the known
+    // ones land in the duplicate summary).
+    val folderEmptyMsg = stringResource(R.string.folder_no_books)
+    val folderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            scope.launch {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
+                val found = withContext(Dispatchers.IO) {
+                    FolderScanner.scan(context, treeUri)
+                }
+                if (found.isEmpty()) {
+                    snackbar.showSnackbar(folderEmptyMsg)
+                } else {
+                    importUris(found.map { it.uri }, forceInPlace = true)
+                }
             }
         }
     }
@@ -783,6 +820,13 @@ fun LibraryScreen(
                 actions = {
                     TextButton(onClick = onOpenCollections) {
                         Text(stringResource(R.string.library_collections))
+                    }
+                    val addFolderLabel = stringResource(R.string.add_folder)
+                    IconButton(
+                        onClick = { folderPicker.launch(null) },
+                        modifier = Modifier.semantics { contentDescription = addFolderLabel }
+                    ) {
+                        AppIcon(AppIconKind.Folder, tint = MaterialTheme.colorScheme.onSurface, size = 19.dp)
                     }
                     IconButton(onClick = { aboutOpen = true }) {
                         AppIcon(AppIconKind.Info, tint = MaterialTheme.colorScheme.onSurface, size = 19.dp)
