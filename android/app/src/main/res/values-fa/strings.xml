@@ -40,6 +40,8 @@
     <string name="dark_mode">حالت تیره</string>
     <string name="light_mode">حالت روشن</string>
     <string name="add_book">افزودن کتاب</string>
+    <string name="add_folder">افزودن پوشه‌ی سری</string>
+    <string name="folder_no_books">در این پوشه کتاب پشتیبانی‌شده‌ای پیدا نشد.</string>
     <string name="start_over">شروع دوباره؟</string>
     <string name="couldn_t_open_the_book">"خطا در باز کردن کتاب:
 "</string>
@@ -371,6 +373,18 @@
     <string name="library_section">کتابخانه</string>
     <string name="library_file_name_title">نمایش اسم فایل به‌جای عنوان کتاب</string>
     <string name="library_file_name_title_desc">در کتابخانه به‌جای عنوان ذخیره‌شده در فایل، اسم تمیزشده‌ی فایل نشان داده می‌شود. با خاموش‌کردن، عنوان ذخیره‌شده برمی‌گردد.</string>
+    <string name="storage_section">حافظه</string>
+    <string name="storage_cache_total">کش برنامه</string>
+    <string name="storage_cache_covers">جلدها</string>
+    <string name="storage_cache_nested">آرشیوهای تو‌در‌تو</string>
+    <string name="storage_cache_in_place">نسخه‌های کاری کتاب‌های درجا</string>
+    <string name="storage_cache_temp">فایل‌های موقت</string>
+    <string name="storage_cache_other">سایر</string>
+    <string name="storage_clear_cache">پاک‌کردن کش</string>
+    <string name="storage_clear_desc">کش فقط داده‌های قابل‌بازسازی را نگه می‌دارد (جلدها، آرشیوهای استخراج‌شده، نسخه‌های کاری). پاک‌کردنش هیچ کتاب یا پیشرفتی را حذف نمی‌کند؛ هرچه لازم باشد در بازکردن بعدی دوباره ساخته می‌شود.</string>
+    <string name="storage_clear_confirm_title">کش برنامه پاک شود؟</string>
+    <string name="storage_clear_confirm_body">کتاب‌ها و پیشرفت خواندن دست نمی‌خورند. جلدها و نسخه‌های کاری هنگام نیاز خودکار دوباره ساخته می‌شوند.</string>
+    <string name="storage_cleared">کش پاک شد: %1$s آزاد شد</string>
     <string name="fast_import">ایمپورت سریع</string>
     <string name="fast_import_desc">ایمپورت زودتر تمام می‌شود: هر کتاب فقط یک بار خوانده می‌شود و جلد کتاب‌هایی که جلد ندارند بعداً در پس‌زمینه ساخته می‌شود. با خاموش‌کردن، ایمپورت تا ساخته‌شدن جلد صبر می‌کند.</string>
     <string name="import_in_place">خواندن در جای خود (بدون کپی)</string>
@@ -403,6 +417,7 @@
     <string name="comic_sharpen_desc">خط‌ها و جزئیات تصویر تیزتر و واضح‌تر می‌شوند.</string>
     <string name="comic_zoom">بزرگ‌نمایی</string>
     <string name="comic_dual_page">دو صفحه‌ای</string>
+    <string name="comic_dual_solo_cover">جلد جدا</string>
     <string name="comic_filter_gray">خاکستری</string>
     <string name="comic_filter_contrast">کنتراست</string>
     <string name="comic_filter_invert">نگاتیو</string>
