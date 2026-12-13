@@ -186,14 +186,14 @@ fun detectContentRect(src: Bitmap, padHPercent: Int, padVPercent: Int): Rect? {
         val ny1 = min(dh - 1, maxY + padY)
         if (nx1 - nx0 + 1 < dw / 10 || ny1 - ny0 + 1 < dh / 10) return null
         if (nx0 == 0 && ny0 == 0 && nx1 == dw - 1 && ny1 == dh - 1) return null
-        // Scale back to the original bitmap's coordinates.
+        // Scale back to the original bitmap's coordinates (exclusive right/bottom for Rect).
         val inv = 1f / scale
-        return Rect(
-            (nx0 * inv).toInt().coerceIn(0, w - 1),
-            (ny0 * inv).toInt().coerceIn(0, h - 1),
-            (nx1 * inv).toInt().coerceIn(0, w - 1),
-            (ny1 * inv).toInt().coerceIn(0, h - 1)
-        )
+        val left = (nx0 * inv).toInt().coerceIn(0, w - 1)
+        val top = (ny0 * inv).toInt().coerceIn(0, h - 1)
+        val right = ((nx1 + 1) * inv).toInt().coerceIn(1, w)
+        val bottom = ((ny1 + 1) * inv).toInt().coerceIn(1, h)
+        if (right <= left || bottom <= top) return null
+        return Rect(left, top, right, bottom)
     } finally {
         if (small !== src) small.recycle()
     }

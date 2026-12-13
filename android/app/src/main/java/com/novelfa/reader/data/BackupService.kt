@@ -253,8 +253,14 @@ class BackupService(
         for (book in books) {
             if (!book.isPrivate) continue
             book.contentHash?.takeIf { it.isNotBlank() }?.let { hashes += it }
-            val f = File(book.filePath)
-            if (f.isFile) {
+            val direct = File(book.filePath)
+            val f = when {
+                direct.isFile -> direct
+                book.isInPlace() -> runCatching { InPlaceSource.resolve(context, book) }
+                    .getOrNull()?.takeIf { it.isFile }
+                else -> null
+            }
+            if (f != null) {
                 runCatching { sha256Of(f) }.getOrNull()?.let { hashes += it }
                 runCatching { readEpubIdentifier(f) }.getOrNull()?.let { epubIds += it }
             }
@@ -323,12 +329,16 @@ class BackupService(
         data class Payload(val zipPath: String, val src: File, val sha: String)
         val payloads = mutableListOf<Payload>()
         val pathHashes = mutableMapOf<String, String>()
+        var avatarIncluded = false
         if (avatarFile != null) {
             val ext = avatarFile.extension.lowercase().ifBlank { "jpg" }
             val zp = "avatar.$ext"
-            val sha = sha256Of(avatarFile)
-            payloads += Payload(zp, avatarFile, sha)
-            pathHashes[zp] = sha
+            if (AVATAR_NAME.matches(zp)) {
+                val sha = sha256Of(avatarFile)
+                payloads += Payload(zp, avatarFile, sha)
+                pathHashes[zp] = sha
+                avatarIncluded = true
+            }
         }
         var fontIndex = 0
         val fontMeta = mutableListOf<JSONObject>()
@@ -362,9 +372,20 @@ class BackupService(
             dao.allBooks().first()
                 .filter { !it.isPrivate }
                 .mapNotNull { book ->
-                    val f = File(book.filePath)
-                    if (!f.isFile) null
-                    else readingRecordFor(book, sha256Of(f), readEpubIdentifier(f))
+                    val direct = File(book.filePath)
+                    val f = when {
+                        direct.isFile -> direct
+                        book.isInPlace() -> runCatching {
+                            InPlaceSource.resolve(context, book)
+                        }.getOrNull()?.takeIf { it.isFile }
+                        else -> null
+                    }
+                    when {
+                        f != null -> readingRecordFor(book, sha256Of(f), readEpubIdentifier(f))
+                        !book.contentHash.isNullOrBlank() ->
+                            readingRecordFor(book, book.contentHash, null)
+                        else -> null
+                    }
                 }
         } catch (e: Exception) {
             emptyList()
@@ -421,7 +442,7 @@ class BackupService(
         val xpLedger = XpStore(rankPrefs).contentLedgerSerialized(privateKeys.hashes)
         val profileName = prefs.profileName.first()
 
-        val avatarPayload = payloads.firstOrNull()
+        val avatarPayload = if (avatarIncluded) payloads.firstOrNull() else null
         val manifest = JSONObject()
             .put("format", FORMAT_ID)
             .put("formatVersion", FORMAT_VERSION)
@@ -472,17 +493,20 @@ class BackupService(
             )
 
         // --- write the zip ---
-        ZipOutputStream(out.buffered()).use { zip ->
-            zip.putNextEntry(ZipEntry("manifest.json"))
-            zip.write(manifest.toString(2).toByteArray(Charsets.UTF_8))
-            zip.closeEntry()
-            for (p in payloads) {
-                zip.putNextEntry(ZipEntry(p.zipPath))
-                p.src.inputStream().use { it.copyTo(zip) }
+        try {
+            ZipOutputStream(out.buffered()).use { zip ->
+                zip.putNextEntry(ZipEntry("manifest.json"))
+                zip.write(manifest.toString(2).toByteArray(Charsets.UTF_8))
                 zip.closeEntry()
+                for (p in payloads) {
+                    zip.putNextEntry(ZipEntry(p.zipPath))
+                    p.src.inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
             }
+        } finally {
+            recordsPayload?.src?.delete()
         }
-        recordsPayload?.src?.delete()
     }
 
     // ------------------------------------------------------------------
@@ -512,30 +536,31 @@ class BackupService(
         // zip can be read with random access: manifest first, payload next.
         val tmpZip = File(context.cacheDir, "novelfa_backup_incoming.zip")
         try {
-            var copied = 0L
-            tmpZip.outputStream().use { o ->
-                val buf = ByteArray(64 * 1024)
-                while (true) {
-                    val n = input.read(buf)
-                    if (n < 0) break
-                    copied += n
-                    if (copied > MAX_TOTAL_BYTES + MAX_MANIFEST_BYTES) {
-                        return@withContext fail(BackupError.TOO_LARGE)
+            try {
+                var copied = 0L
+                tmpZip.outputStream().use { o ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        copied += n
+                        if (copied > MAX_TOTAL_BYTES + MAX_MANIFEST_BYTES) {
+                            return@withContext fail(BackupError.TOO_LARGE)
+                        }
+                        o.write(buf, 0, n)
                     }
-                    o.write(buf, 0, n)
                 }
+            } catch (e: Exception) {
+                return@withContext fail(BackupError.UNREADABLE)
             }
-        } catch (e: Exception) {
-            return@withContext fail(BackupError.UNREADABLE)
-        }
 
-        val zip = try {
-            ZipFile(tmpZip)
-        } catch (e: Exception) {
-            return@withContext fail(BackupError.NOT_A_BACKUP)
-        }
+            val zip = try {
+                ZipFile(tmpZip)
+            } catch (e: Exception) {
+                return@withContext fail(BackupError.NOT_A_BACKUP)
+            }
 
-        zip.use {
+            zip.use {
             // --- manifest ---
             val manifestEntry = zip.getEntry("manifest.json")
                 ?: return@withContext fail(BackupError.NOT_A_BACKUP)
@@ -758,23 +783,26 @@ class BackupService(
             } else {
                 emptyList()
             }
-            InspectResult.Ok(
-                BackupPreview(
-                    createdAt = manifest.optString("createdAt", ""),
-                    platform = manifest.optString("platform", ""),
-                    appVersion = manifest.optString("appVersion", ""),
-                    profileName = profileName,
-                    maxRank = maxRank,
-                    finishedBooks = finishedBooks,
-                    totalXp = totalXp,
-                    xpLedger = xpLedger,
-                    secretThemes = secrets,
-                    avatar = avatarFile,
-                    fonts = fonts,
-                    records = records,
-                    payloadDir = dir
+                InspectResult.Ok(
+                    BackupPreview(
+                        createdAt = manifest.optString("createdAt", ""),
+                        platform = manifest.optString("platform", ""),
+                        appVersion = manifest.optString("appVersion", ""),
+                        profileName = profileName,
+                        maxRank = maxRank,
+                        finishedBooks = finishedBooks,
+                        totalXp = totalXp,
+                        xpLedger = xpLedger,
+                        secretThemes = secrets,
+                        avatar = avatarFile,
+                        fonts = fonts,
+                        records = records,
+                        payloadDir = dir
+                    )
                 )
-            )
+            }
+        } finally {
+            tmpZip.delete()
         }
     }
 

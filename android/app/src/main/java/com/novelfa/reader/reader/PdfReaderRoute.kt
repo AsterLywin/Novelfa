@@ -63,6 +63,7 @@ fun PdfReaderRoute(
     var book by remember { mutableStateOf<Book?>(null) }
     var missing by remember { mutableStateOf(false) }
     var resolvedFile by remember { mutableStateOf<File?>(null) }
+    var resolvedFormat by remember { mutableStateOf<BookFormat?>(null) }
     var resolveFailed by remember { mutableStateOf(false) }
     // Direct (no-working-copy) route, step 5: for in-place
     // `content://` PDFs and comics, the viewer opens the
@@ -102,6 +103,7 @@ fun PdfReaderRoute(
         directPdf = false
         directCbz = null
         resolvedFile = null
+        resolvedFormat = null
         resolveFailed = false
         if (found.importMode == "IN_PLACE" &&
             InPlaceSource.sourceScheme(found.sourceUri) == "content"
@@ -125,9 +127,11 @@ fun PdfReaderRoute(
                         // retries need one each), so this
                         // descriptor is not kept.
                         withContext(Dispatchers.IO) {
-                            runCatching {
-                                PdfiumNativeSource(pfd, context, null).close()
-                            }
+                            val src = runCatching {
+                                PdfiumNativeSource(pfd, context, null)
+                            }.getOrNull()
+                            if (src != null) runCatching { src.close() }
+                            else runCatching { pfd.close() }
                         }
                         directPdf = true
                         routeReady = true
@@ -155,33 +159,38 @@ fun PdfReaderRoute(
                     ) {
                         val nestedCache = File(context.cacheDir, "nested-archives")
                         val sourceKey = uriStr
-                        val direct = withContext(Dispatchers.IO) {
-                            if (seekable.hasNestedUnservableImages(nestedCache, sourceKey)) {
-                                return@withContext false
+                        val direct = try {
+                            withContext(Dispatchers.IO) {
+                                if (seekable.hasNestedUnservableImages(nestedCache, sourceKey)) {
+                                    return@withContext false
+                                }
+                                val images = seekable.nestedImageEntryNames(nestedCache, sourceKey)
+                                if (images.isEmpty()) return@withContext false
+                                if (ext == "cbz") return@withContext true
+                                // ZIP: only image-only archives go
+                                // direct — a ZIP carrying a book must
+                                // still resolve, so the archive engine
+                                // can open the book inside it. The
+                                // book may hide inside a nested
+                                // archive too.
+                                val names = seekable.entries
+                                    .filter { !it.isDirectory }
+                                    .map { it.name }
+                                    .filter { !it.startsWith("__MACOSX/") }
+                                    .filter { !it.substringAfterLast('/').startsWith(".") }
+                                val hasBook = names.any {
+                                    it.substringAfterLast('.', "").lowercase() in
+                                        setOf(
+                                            "epub", "docx", "pdf", "txt", "text",
+                                            "md", "markdown", "mdown",
+                                            "fb2", "fbz", "rtf"
+                                        )
+                                } || seekable.hasNestedBook(nestedCache, sourceKey)
+                                !hasBook
                             }
-                            val images = seekable.nestedImageEntryNames(nestedCache, sourceKey)
-                            if (images.isEmpty()) return@withContext false
-                            if (ext == "cbz") return@withContext true
-                            // ZIP: only image-only archives go
-                            // direct — a ZIP carrying a book must
-                            // still resolve, so the archive engine
-                            // can open the book inside it. The
-                            // book may hide inside a nested
-                            // archive too.
-                            val names = seekable.entries
-                                .filter { !it.isDirectory }
-                                .map { it.name }
-                                .filter { !it.startsWith("__MACOSX/") }
-                                .filter { !it.substringAfterLast('/').startsWith(".") }
-                            val hasBook = names.any {
-                                it.substringAfterLast('.', "").lowercase() in
-                                    setOf(
-                                        "epub", "docx", "pdf", "txt", "text",
-                                        "md", "markdown", "mdown",
-                                        "fb2", "fbz", "rtf"
-                                    )
-                            } || seekable.hasNestedBook(nestedCache, sourceKey)
-                            !hasBook
+                        } catch (t: Throwable) {
+                            runCatching { seekable.close() }
+                            throw t
                         }
                         if (direct) {
                             directCbz = seekable
@@ -189,16 +198,18 @@ fun PdfReaderRoute(
                             return@LaunchedEffect
                         }
                     }
-                    seekable?.close()
+                    runCatching { seekable?.close() }
                 }
             }
         }
-        resolvedFile = withContext(Dispatchers.IO) {
-            runCatching {
-                repo.resolveBookFile(context, found)
-            }.getOrNull()
+        val (file, format) = withContext(Dispatchers.IO) {
+            val f = runCatching { repo.resolveBookFile(context, found) }.getOrNull()
+            val fmt = f?.let { runCatching { BookFormat.detect(it) }.getOrNull() }
+            f to fmt
         }
-        if (resolvedFile == null) resolveFailed = true
+        resolvedFile = file
+        resolvedFormat = format
+        if (file == null) resolveFailed = true
         routeReady = true
     }
     // First-open cover backfill for native books (PDF, CBZ and
@@ -209,11 +220,11 @@ fun PdfReaderRoute(
     // native formats here so text books are not backfilled twice
     // (the reader does those); the helper itself is idempotent,
     // so a ZIP that also reaches the reader is still safe.
-    LaunchedEffect(book, resolvedFile) {
+    LaunchedEffect(book, resolvedFile, resolvedFormat) {
         val found = book ?: return@LaunchedEffect
         val file = resolvedFile ?: return@LaunchedEffect
         if (found.importMode != "IN_PLACE") return@LaunchedEffect
-        val format = BookFormat.detect(file) ?: return@LaunchedEffect
+        val format = resolvedFormat ?: return@LaunchedEffect
         if (format != BookFormat.PDF && format != BookFormat.CBZ &&
             format != BookFormat.CBR && format != BookFormat.RAR &&
             format != BookFormat.ZIP
@@ -281,7 +292,12 @@ fun PdfReaderRoute(
                     val pfd = context.contentResolver.openFileDescriptor(
                         Uri.parse(book!!.sourceUri!!), "r"
                     ) ?: throw IOException("Cannot open in-place source")
-                    PdfiumNativeSource(pfd, context, pw)
+                    try {
+                        PdfiumNativeSource(pfd, context, pw)
+                    } catch (e: Throwable) {
+                        runCatching { pfd.close() }
+                        throw e
+                    }
                 },
                 loadingRes = R.string.pdf_native_loading,
                 errorRes = R.string.pdf_native_error,
@@ -324,7 +340,7 @@ fun PdfReaderRoute(
         // converted path. A ZIP carrying a book is NOT a comic:
         // it is classified below and routed to ReaderScreen,
         // where the archive engine opens the book inside it.
-        BookFormat.detect(resolvedFile!!) == BookFormat.PDF -> {
+        resolvedFormat == BookFormat.PDF -> {
             val bookFile = resolvedFile!!
             NativeImageBookViewer(
                 book = book!!,
@@ -337,7 +353,7 @@ fun PdfReaderRoute(
                 resolvedFile = bookFile
             )
         }
-        BookFormat.detect(resolvedFile!!) == BookFormat.CBZ -> {
+        resolvedFormat == BookFormat.CBZ -> {
             val bookFile = resolvedFile!!
             NativeImageBookViewer(
                 book = book!!,
@@ -357,8 +373,8 @@ fun PdfReaderRoute(
                 resolvedFile = bookFile
             )
         }
-        BookFormat.detect(resolvedFile!!) == BookFormat.CBR ||
-            BookFormat.detect(resolvedFile!!) == BookFormat.RAR -> {
+        resolvedFormat == BookFormat.CBR ||
+            resolvedFormat == BookFormat.RAR -> {
             val bookFile = resolvedFile!!
             NativeImageBookViewer(
                 book = book!!,
@@ -378,7 +394,7 @@ fun PdfReaderRoute(
                 resolvedFile = bookFile
             )
         }
-        BookFormat.detect(resolvedFile!!) == BookFormat.ZIP -> {
+        resolvedFormat == BookFormat.ZIP -> {
             ZipReaderRoute(
                 book = book!!, resolvedFile = resolvedFile!!,
                 repo = repo, onClose = onClose, support = support

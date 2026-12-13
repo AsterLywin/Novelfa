@@ -40,6 +40,19 @@ object HtmlText {
             .replace(html, "")
         out = Regex("<noscript[\\s\\S]*?</noscript\\s*>", RegexOption.IGNORE_CASE)
             .replace(out, "")
+        // iframe/object are paired elements: strip through their
+        // close (or self-close). embed is a VOID element — it has
+        // no close tag, so pairing it above would swallow chapter
+        // content up to some later </embed> or />; strip only the
+        // single tag (quoted attribute values may contain '>').
+        out = Regex("<(?:iframe|object)\\b[\\s\\S]*?(?:</(?:iframe|object)\\s*>|/>)", RegexOption.IGNORE_CASE)
+            .replace(out, "")
+        out = Regex(
+            "<embed\\b(?:[^>\"']|\"[^\"]*\"|'[^']*')*>|</embed\\s*>",
+            RegexOption.IGNORE_CASE
+        ).replace(out, "")
+        out = Regex("<meta\\b[^>]*?\\bhttp-equiv\\s*=\\s*[\"']?refresh[\"']?[^>]*>", RegexOption.IGNORE_CASE)
+            .replace(out, "")
         // Inline event handlers (onclick=..., onload=..., ...) cannot run offline
         // and are a classic XSS vector in imported books.
         out = Regex(
@@ -149,15 +162,26 @@ object HtmlText {
             lower.startsWith("about:")
 
     fun makeImageSourcesAbsolute(html: String, folder: File): String {
-        val base = try {
-            File(folder.path + File.separatorChar).toURI()
-        } catch (e: Exception) {
-            return html
-        }
+        val canonicalFolder = runCatching { folder.canonicalFile }.getOrNull() ?: folder
         fun absolutize(src: String): String? {
             if (isAbsoluteRef(src.lowercase(Locale.ROOT))) return null
             return try {
-                base.resolve(decodePath(src)).toASCIIString()
+                // Keep the #fragment: image.svg#icon addresses a
+                // symbol inside the file, and dropping it breaks
+                // the reference. The ?query is still dropped — it
+                // is not part of a file path (cache-busters and
+                // the like), and keeping it would make the file
+                // lookup miss. Note this absolutizes only; it does
+                // not confine the result to [folder] (../ and
+                // absolute paths resolve as written).
+                val hashAt = src.indexOf('#')
+                val fragment = if (hashAt >= 0) src.substring(hashAt) else ""
+                val pathOnly = decodePath(
+                    src.substringBefore('#').substringBefore('?')
+                )
+                if (pathOnly.isBlank()) return null
+                File(canonicalFolder, pathOnly).canonicalFile
+                    .toURI().toASCIIString() + fragment
             } catch (e: Exception) {
                 null
             }
@@ -430,11 +454,23 @@ object HtmlText {
             ?.takeIf { it.range.first == nameStart }?.value ?: return null
         val contentStart = html.indexOf('>', idAt.range.last)
         if (contentStart < 0) return null
-        val closeAt = Regex(
-            "</" + Regex.escape(tagName) + "\\s*>",
-            RegexOption.IGNORE_CASE
-        ).find(html, contentStart + 1) ?: return null
-        return html.substring(contentStart + 1, closeAt.range.first)
+        if (contentStart > tagStart && html[contentStart - 1] == '/') return null
+        val escaped = Regex.escape(tagName)
+        val tagRegex = Regex("<(/?)" + escaped + "(?=[\\s/>])[^>]*>", RegexOption.IGNORE_CASE)
+        var depth = 1
+        var m = tagRegex.find(html, contentStart + 1)
+        while (m != null) {
+            val closing = m.groupValues[1] == "/"
+            val selfClosing = !closing && m.value.endsWith("/>")
+            if (!selfClosing) {
+                depth += if (closing) -1 else 1
+                if (depth == 0) {
+                    return html.substring(contentStart + 1, m.range.first)
+                }
+            }
+            m = m.next()
+        }
+        return null
     }
 
     /**

@@ -10,9 +10,11 @@ import android.widget.FrameLayout
 import com.novelfa.reader.data.ReaderExtrasStore
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
@@ -144,15 +146,15 @@ class BackgroundPaginator(
 
     /** Builds, loads and measures one chapter's standalone document; null on any failure/timeout. */
     private suspend fun measureOne(wv: WebView, chapter: Int, paged: Boolean): Int? {
-        val (html, base) = runCatching {
-            vm.buildStandaloneChapterHtml(chapter, paged)
-        }.getOrNull() ?: return null
+        val (html, base) = withContext(Dispatchers.IO) {
+            runCatching { vm.buildStandaloneChapterHtml(chapter, paged) }.getOrNull()
+        } ?: return null
 
         return withTimeoutOrNull(PER_CHAPTER_TIMEOUT_MS) {
             suspendCancellableCoroutine<Int?> { cont ->
                 wv.webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
-                        pollUntilReady(wv, paged, cont)
+                        pollUntilReady(wv, chapter, paged, cont)
                     }
                 }
                 wv.loadDataWithBaseURL(base, html, "text/html", "utf-8", null)
@@ -163,6 +165,7 @@ class BackgroundPaginator(
     /** Polls the JS side every 150ms until the chapter's count is final, or gives up on cancellation. */
     private fun pollUntilReady(
         wv: WebView,
+        chapter: Int,
         paged: Boolean,
         cont: CancellableContinuation<Int?>
     ) {
@@ -171,25 +174,24 @@ class BackgroundPaginator(
             "(function(){try{return window.rdrPagerState?window.rdrPagerState():'';}catch(e){return '';}})();"
         } else {
             // Flow document: HtmlBuilder's own r()/setInterval(r,200) keeps
-            // window.__rdrScreens[0] current for this doc's single chapter
-            // (data-idx is always 0 here — buildStandaloneChapterHtml wraps
-            // exactly one chapter per document, whatever its real book
-            // index is) once content has settled and has real height.
+            // window.__rdrScreens[chapter] current for this doc's chapter
+            // (data-idx equals chapter here — buildStandaloneChapterHtml wraps
+            // each chapter with its real book index) once content settles.
             "(function(){try{var c=document.documentElement.clientHeight||document.body.clientHeight||0;" +
                 "var h=document.body.scrollHeight||document.documentElement.scrollHeight||0;" +
                 "if(c<=0||h<=0)return 'building';" +
-                "return (window.__rdrScreens&&window.__rdrScreens[0]!=null)?'ready':'building';" +
+                "return (window.__rdrScreens&&window.__rdrScreens[$chapter]!=null)?'ready':'building';" +
                 "}catch(e){return 'building';}})();"
         }
         wv.evaluateJavascript(js) { raw ->
             if (cancelled || !cont.isActive) return@evaluateJavascript
             val state = raw?.trim('"')
             when (state) {
-                "ready" -> readCount(wv, paged, cont)
+                "ready" -> readCount(wv, chapter, paged, cont)
                 "torn" -> cont.resume(null)
                 else -> {
                     // Still building (or JS not ready yet) — try again shortly.
-                    wv.postDelayed({ pollUntilReady(wv, paged, cont) }, 150L)
+                    wv.postDelayed({ pollUntilReady(wv, chapter, paged, cont) }, 150L)
                 }
             }
         }
@@ -197,13 +199,14 @@ class BackgroundPaginator(
 
     private fun readCount(
         wv: WebView,
+        chapter: Int,
         paged: Boolean,
         cont: CancellableContinuation<Int?>
     ) {
         val js = if (paged) {
             "(function(){try{return window.rdrPageCount?window.rdrPageCount():0;}catch(e){return 0;}})();"
         } else {
-            "(function(){try{return (window.__rdrScreens&&window.__rdrScreens[0])||0;}catch(e){return 0;}})();"
+            "(function(){try{return (window.__rdrScreens&&window.__rdrScreens[$chapter])||0;}catch(e){return 0;}})();"
         }
         wv.evaluateJavascript(js) { raw ->
             val count = raw?.toIntOrNull() ?: 0

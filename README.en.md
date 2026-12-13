@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/Platform-Android-3DDC84?logo=android&logoColor=white" alt="Platform"/>
   <img src="https://img.shields.io/badge/Android-Kotlin%202.0.20%20%7C%20Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white" alt="Android stack"/>
   <img src="https://img.shields.io/badge/Android-Min%20SDK%2029%20%7C%20Target%2035-3DDC84?logo=android&logoColor=white" alt="Android SDK"/>
-  <img src="https://img.shields.io/badge/Version-1.0.0-4C8DFF" alt="Version"/>
+  <img src="https://img.shields.io/badge/Version-1.0.1-4C8DFF" alt="Version"/>
   <img src="https://img.shields.io/badge/Status-In%20Development-F48C06" alt="Status"/>
   <img src="https://img.shields.io/badge/UI-FA%20%7C%20EN-2EA043" alt="UI languages"/>
   <img src="https://img.shields.io/badge/License-GPL--3.0-4C8DFF" alt="License"/>
@@ -49,7 +49,7 @@ This repository holds the **Android version** of Novelfa, developed by **[AsterL
 | 🌐 **UI languages** | Persian (RTL) · English (LTR) |
 | 💾 **Backup file** | ‎`.novelfabak` — portable between devices |
 | ⭐ **Progression** | XP and 12 rank titles + eternity marks |
-| 🚧 **Status** | In development — version 1.0.0 |
+| 🚧 **Status** | In development — version 1.0.1 |
 
 ### Contents
 
@@ -245,7 +245,7 @@ cd android
 gradlew.bat assembleDebug
 ```
 
-> 📦 Package: `com.novelfa.reader` · ‎`minSdk 29` · ‎`targetSdk 35` · version 1.0.0
+> 📦 Package: `com.novelfa.reader` · ‎`minSdk 29` · ‎`targetSdk 35` · version 1.0.1
 
 > ⚠️ Release outputs are **unsigned** unless a keystore is configured; never upload an unsigned APK to Play (guide: [`docs/PLAY-RELEASE.md`](docs/PLAY-RELEASE.md)).
 

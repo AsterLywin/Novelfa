@@ -244,26 +244,31 @@ Java_com_novelfa_reader_reader_PdfiumText_nFindAll(JNIEnv* env, jclass,
     std::vector<jint> hits;
     const jsize query_len = env->GetStringLength(query);
     const jchar* query_chars = env->GetStringChars(query, nullptr);
-    if (query_chars != nullptr && query_len > 0) {
-        unsigned long flags = 0;
-        if (match_case == JNI_TRUE) flags |= 0x00000001;   // FPDF_MATCHCASE
-        if (whole_word == JNI_TRUE) flags |= 0x00000002;  // FPDF_MATCHWHOLEWORD
-        FPDF_SCHHANDLE search = FPDFText_FindStart(
-            text, reinterpret_cast<const unsigned short*>(query_chars),
-            flags, 0);
-        if (search != nullptr) {
-            while (hits.size() < 20000) {
-                int index = -1;
-                int match_count = 0;
-                if (FPDFText_GetSchResultIndex(search, &index,
-                                               &match_count) == 0) {
-                    break;
-                }
-                hits.push_back(index);
-                hits.push_back(match_count);
-                if (FPDFText_FindNext(search) == 0) break;
+    if (query_chars != nullptr) {
+        if (query_len > 0) {
+            std::vector<unsigned short> wide(static_cast<size_t>(query_len) + 1, 0);
+            for (jsize i = 0; i < query_len; i++) {
+                wide[static_cast<size_t>(i)] = static_cast<unsigned short>(query_chars[i]);
             }
-            FPDFText_FindClose(search);
+            unsigned long flags = 0;
+            if (match_case == JNI_TRUE) flags |= 0x00000001;   // FPDF_MATCHCASE
+            if (whole_word == JNI_TRUE) flags |= 0x00000002;  // FPDF_MATCHWHOLEWORD
+            FPDF_SCHHANDLE search = FPDFText_FindStart(
+                text, wide.data(), flags, 0);
+            if (search != nullptr) {
+                while (hits.size() < 20000) {
+                    int index = -1;
+                    int match_count = 0;
+                    if (FPDFText_GetSchResultIndex(search, &index,
+                                                   &match_count) == 0) {
+                        break;
+                    }
+                    hits.push_back(index);
+                    hits.push_back(match_count);
+                    if (FPDFText_FindNext(search) == 0) break;
+                }
+                FPDFText_FindClose(search);
+            }
         }
         env->ReleaseStringChars(query, query_chars);
     }

@@ -62,13 +62,14 @@ object DiagLog {
         val file = File(File(context.filesDir, "diagnostics"), "novelfa-diag.log")
         synchronized(lock) {
             appContext = context.applicationContext
-            val fresh = !file.isFile
             logFile = file
-            runCatching {
-                file.parentFile?.mkdirs()
-                if (fresh) {
-                    file.createNewFile()
-                    appendLocked(headerLine(context))
+            if (fileEnabled) {
+                runCatching {
+                    file.parentFile?.mkdirs()
+                    if (!file.isFile) {
+                        file.createNewFile()
+                        appendLocked(headerLine(context))
+                    }
                 }
             }
         }
@@ -190,12 +191,14 @@ object DiagLog {
             entry.append(e.stackTraceToString().lines().take(MAX_TRACE_LINES).joinToString("\n"))
             if (!entry.endsWith("\n")) entry.append('\n')
         }
+        val entryText = entry.toString()
+        val entryBytes = entryText.toByteArray(Charsets.UTF_8).size
         synchronized(lock) {
             if (!fileEnabled) return
             runCatching {
                 val f = logFile ?: return
-                trimIfNeededLocked(f, entry.length)
-                f.appendText(entry.toString())
+                trimIfNeededLocked(f, entryBytes)
+                f.appendText(entryText)
             }
         }
     }
@@ -213,13 +216,16 @@ object DiagLog {
         val lines = f.readLines()
         if (lines.size <= 1) return
         var bytes = f.length() + incomingBytes
-        var drop = if (lines[0].startsWith("===")) 1 else 0
+        val hasHeader = lines[0].startsWith("===")
+        val start = if (hasHeader) 1 else 0
+        var drop = start
         while (drop < lines.size - 1 && bytes > TRIM_TO_BYTES) {
             bytes -= lines[drop].toByteArray(Charsets.UTF_8).size + 1
             drop++
         }
-        if (drop > 0) {
-            f.writeText(lines.drop(drop).joinToString("\n", postfix = "\n"))
+        if (drop > start) {
+            val kept = if (hasHeader) listOf(lines[0]) + lines.drop(drop) else lines.drop(drop)
+            f.writeText(kept.joinToString("\n", postfix = "\n"))
         }
     }
 }

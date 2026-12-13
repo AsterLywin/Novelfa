@@ -1,5 +1,8 @@
 package com.novelfa.reader.reader
 
+/** Shared monitor serializing all PDFium native calls (render + text bridge are not thread-safe). */
+internal object PdfiumLock
+
 /**
  * Kotlin side of the PDFium text bridge (src/main/cpp/pdftext.cpp).
  *
@@ -95,7 +98,9 @@ object PdfiumText {
         wholeWord: Boolean = false
     ): List<TextHit> {
         if (!available || doc == 0L || query.isEmpty()) return emptyList()
-        val raw = nFindAll(doc, page, query, matchCase, wholeWord)
+        // Null-terminate on Kotlin side as well so even prebuilt .so without the C++ vector fix is safe.
+        val terminated = if (query.endsWith('\u0000')) query else "$query\u0000"
+        val raw = nFindAll(doc, page, terminated, matchCase, wholeWord)
         val out = ArrayList<TextHit>(raw.size / 2)
         var i = 0
         while (i + 1 < raw.size) {

@@ -220,7 +220,7 @@ class SelectionWebView(context: Context) : WebView(context) {
 private class SelectionActionModeCallback(
     private val original: ActionMode.Callback,
     private val onAction: ((SelectionMenuAction) -> Unit)?
-) : ActionMode.Callback {
+) : ActionMode.Callback2() {
     override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
         val created = original.onCreateActionMode(mode, menu)
         addItems(menu)
@@ -248,6 +248,19 @@ private class SelectionActionModeCallback(
     }
 
     override fun onDestroyActionMode(mode: ActionMode) = original.onDestroyActionMode(mode)
+
+    override fun onGetContentRect(
+        mode: ActionMode?,
+        view: android.view.View?,
+        outRect: android.graphics.Rect?
+    ) {
+        val cb2 = original as? ActionMode.Callback2
+        if (cb2 != null) {
+            cb2.onGetContentRect(mode, view, outRect)
+        } else {
+            super.onGetContentRect(mode, view, outRect)
+        }
+    }
 
     private fun addItems(menu: Menu) {
         if (menu.findItem(MENU_QUOTE) == null) {
@@ -326,12 +339,18 @@ fun ReaderWebView(
     selectionActive: Boolean = false
 ) {
     val loaded = remember { mutableStateOf<String?>(null) }
-    // The WebView factory runs once; the mode can change afterwards.
+    // The WebView factory runs once; the mode and callbacks can change afterwards.
     val pagedNow = rememberUpdatedState(paged)
     val onImageTapNow = rememberUpdatedState(onImageTap)
     val onHighlightTapNow = rememberUpdatedState(onHighlightTap)
     val onSelectionActionNow = rememberUpdatedState(onSelectionAction)
     val onTapMiddleNow = rememberUpdatedState(onTapMiddle)
+    val onSwipeLeftNow = rememberUpdatedState(onSwipeLeft)
+    val onSwipeRightNow = rememberUpdatedState(onSwipeRight)
+    val onTapLeftEdgeNow = rememberUpdatedState(onTapLeftEdge)
+    val onTapRightEdgeNow = rememberUpdatedState(onTapRightEdge)
+    val onPageFinishedNow = rememberUpdatedState(onPageFinished)
+    val onErrorNow = rememberUpdatedState(onError)
     val selectionActiveNow = rememberUpdatedState(selectionActive)
     // Tracks the mode the WebView settings below were last applied for.
     // These settings only take full effect on page load / when changed,
@@ -422,7 +441,7 @@ fun ReaderWebView(
                                 "fling dx=$dx dy=$dy vx=$velocityX qualified=$qualified paged=${pagedNow.value}"
                             )
                             if (qualified) {
-                                if (dx < 0) onSwipeLeft() else onSwipeRight()
+                                if (dx < 0) onSwipeLeftNow.value() else onSwipeRightNow.value()
                                 turnedThisGesture = true
                                 return true
                             }
@@ -438,7 +457,7 @@ fun ReaderWebView(
                             val dy = e2.y - e1.y
                             if (abs(dx) > abs(dy) * 1.5f && abs(dx) > 140f) {
                                 Log.d("NovelfaTouch", "drag-turn dx=$dx dy=$dy")
-                                if (dx < 0) onSwipeLeft() else onSwipeRight()
+                                if (dx < 0) onSwipeLeftNow.value() else onSwipeRightNow.value()
                                 turnedThisGesture = true
                                 return true
                             }
@@ -575,9 +594,9 @@ fun ReaderWebView(
                                         null
                                     )
                                 } else if (zone == "left") {
-                                    onTapLeftEdge()
+                                    onTapLeftEdgeNow.value()
                                 } else if (zone == "right") {
-                                    onTapRightEdge()
+                                    onTapRightEdgeNow.value()
                                 } else if (zone == "middle") {
                                     onTapMiddleNow.value()
                                 }
@@ -617,7 +636,7 @@ fun ReaderWebView(
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
-                        onPageFinished()
+                        onPageFinishedNow.value()
                     }
 
                     /**
@@ -651,7 +670,7 @@ fun ReaderWebView(
                         error: WebResourceError
                     ) {
                         if (request.isForMainFrame) {
-                            onError(error.description?.toString() ?: "")
+                            onErrorNow.value(error.description?.toString() ?: "")
                         } else {
                             android.util.Log.w(
                                 "ReaderWebView",
@@ -699,6 +718,12 @@ fun ReaderWebView(
         },
         // A WebView holds its Activity and native renderer resources: destroy
         // it when the composable leaves the composition instead of leaking it.
-        onRelease = { wv -> wv.destroy() }
+        onRelease = { wv ->
+            wv.stopLoading()
+            wv.removeJavascriptInterface("Android")
+            wv.webViewClient = WebViewClient()
+            wv.webChromeClient = null
+            wv.destroy()
+        }
     )
 }

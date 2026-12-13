@@ -241,6 +241,7 @@ private fun AuraBackground(aura1: Color, aura2: Color) {
     Canvas(modifier = Modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
+        if (w <= 0f || h <= 0f) return@Canvas
         // Top aura (0.85 radius, 0.22 alpha like Windows)
         drawRect(
             brush = Brush.radialGradient(

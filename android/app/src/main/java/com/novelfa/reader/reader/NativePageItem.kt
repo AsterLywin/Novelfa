@@ -75,6 +75,7 @@ import com.novelfa.reader.R
 import com.novelfa.reader.theme.AppIcon
 import com.novelfa.reader.theme.AppIconKind
 import com.novelfa.reader.data.CropRect
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -101,22 +102,43 @@ internal fun CropEditorDialog(
 ) {
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(source, page, viewRotation) {
-        val decoded = withContext(Dispatchers.IO) {
-            runCatching {
-                val raw = source.renderPage(page, screenWidthPx)
-                if (viewRotation != 0) {
-                    val rotated = rotateBitmap(raw, viewRotation)
-                    if (rotated !== raw) raw.recycle()
-                    rotated
-                } else {
-                    raw
-                }
-            }.getOrNull()
+        val prev = bitmap
+        bitmap = null
+        prev?.recycle()
+        // Cancellation while decoding: withContext throws
+        // CancellationException and discards the IO block's
+        // result, so an isActive check after it can never see
+        // (or recycle) the decoded bitmap. Capture it inside
+        // the block instead — withContext only rethrows once
+        // the non-cancellable render has finished, so by the
+        // catch below [decoded] holds whatever was produced.
+        var decoded: Bitmap? = null
+        var handedOff = false
+        try {
+            decoded = withContext(Dispatchers.IO) {
+                runCatching {
+                    val raw = source.renderPage(page, screenWidthPx)
+                    if (viewRotation != 0) {
+                        val rotated = rotateBitmap(raw, viewRotation)
+                        if (rotated !== raw) raw.recycle()
+                        rotated
+                    } else {
+                        raw
+                    }
+                }.getOrNull().also { decoded = it }
+            }
+            bitmap = decoded
+            handedOff = true
+        } catch (e: CancellationException) {
+            if (!handedOff) decoded?.recycle()
+            throw e
         }
-        bitmap = decoded
     }
     DisposableEffect(Unit) {
-        onDispose { bitmap?.recycle() }
+        onDispose {
+            bitmap?.recycle()
+            bitmap = null
+        }
     }
     // Immutable data class: no copy needed, the drag code
     // replaces the state instead of mutating it.
@@ -145,7 +167,7 @@ internal fun CropEditorDialog(
                     contentAlignment = Alignment.TopCenter
                 ) {
                     val bmp = bitmap
-                    if (bmp != null && areaSize.width > 0 && areaSize.height > 0) {
+                    if (bmp != null && !bmp.isRecycled && areaSize.width > 0 && areaSize.height > 0) {
                         val ratio = bmp.width.toFloat() / bmp.height
                         val imageHeightPx =
                             0.8f * areaSize.width.toFloat() / ratio
@@ -416,15 +438,32 @@ internal fun PageThumbnail(
         thumb = null
         old?.recycle()
         if (source == null) return@LaunchedEffect
-        thumb = withContext(Dispatchers.IO) {
-            runCatching { source.thumbnail(page, 240) }.getOrNull()
+        // Same cancellation capture as CropEditor above:
+        // withContext discards its result on cancellation, so
+        // capture the decoded bitmap inside the block to be
+        // able to recycle it in the catch.
+        var decoded: Bitmap? = null
+        var handedOff = false
+        try {
+            decoded = withContext(Dispatchers.IO) {
+                runCatching { source.thumbnail(page, 240) }.getOrNull()
+                    .also { decoded = it }
+            }
+            thumb = decoded
+            handedOff = true
+        } catch (e: CancellationException) {
+            if (!handedOff) decoded?.recycle()
+            throw e
         }
     }
     DisposableEffect(Unit) {
-        onDispose { thumb?.recycle() }
+        onDispose {
+            thumb?.recycle()
+            thumb = null
+        }
     }
     val bmp = thumb
-    if (bmp != null) {
+    if (bmp != null && !bmp.isRecycled) {
         Image(
             bitmap = bmp.asImageBitmap(),
             contentDescription = null,
@@ -1031,15 +1070,15 @@ internal fun NativePageItem(
                 val resizeTarget: Pair<Int, Int>? = when {
                     !paged && displayWidthPx > 0 ->
                         displayWidthPx to
-                            (displayWidthPx * current.height / current.width)
-                                .coerceAtLeast(1)
+                            (displayWidthPx.toLong() * current.height / current.width)
+                                .toInt().coerceAtLeast(1)
                     paged && fitMode == "width" && displayWidthPx > 0 ->
                         displayWidthPx to
-                            (displayWidthPx * current.height / current.width)
-                                .coerceAtLeast(1)
+                            (displayWidthPx.toLong() * current.height / current.width)
+                                .toInt().coerceAtLeast(1)
                     paged && fitMode == "height" && screenHeightPx > 0 ->
-                        (screenHeightPx * current.width / current.height)
-                            .coerceAtLeast(1) to screenHeightPx
+                        (screenHeightPx.toLong() * current.width / current.height)
+                            .toInt().coerceAtLeast(1) to screenHeightPx
                     else -> null
                 }
                 if (resizeTarget != null) {

@@ -1,5 +1,8 @@
 package com.novelfa.reader
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
@@ -103,7 +106,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             NovelfaApp(
-                appearance = appearance,
+                appearance = appearance?.copy(charTheme = effectiveCharTheme),
                 openBookUri = viewUri,
                 onBookUriConsumed = { viewUri = null }
             )
@@ -135,4 +138,11 @@ class MainActivity : ComponentActivity() {
             else -> null
         }
     }
+}
+
+/** Unwraps nested [ContextWrapper]s to locate the hosting [Activity], if any. */
+tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

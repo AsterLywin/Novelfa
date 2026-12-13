@@ -121,6 +121,8 @@ class PinManager(private val prefs: PinPrefs) : PinGate {
 
     suspend fun clearPin() {
         prefs.setPinHash(null)
+        prefs.setThrottleState(0, 0L)
+        prefs.setThrottleLockStartedElapsed(0L)
     }
 
     /** Persisted throttle state (see PinThrottle). */

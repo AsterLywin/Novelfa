@@ -31,6 +31,38 @@ object EpubEngine : BookEngine {
      *  generated cover fills in instead. Covers are small; a huge
      *  "cover" entry is almost always a mislabelled page image. */
     private const val MAX_COVER_BYTES = 5L * 1024 * 1024
+    private const val MAX_XML_BYTES = 10L * 1024 * 1024
+
+    private fun readBounded(input: java.io.InputStream, maxBytes: Long): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(32 * 1024)
+        var total = 0L
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > maxBytes) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    private fun resolveZipEntryPath(opfDir: String, href: String): String {
+        val clean = href.substringBefore('#').substringBefore('?')
+        val decoded = runCatching {
+            java.net.URLDecoder.decode(clean.replace("+", "%2B"), "UTF-8")
+        }.getOrDefault(clean)
+        val combined = if (opfDir.isEmpty()) decoded else "$opfDir/$decoded"
+        val stack = ArrayList<String>()
+        for (seg in combined.replace('\\', '/').split('/')) {
+            when (seg) {
+                "", "." -> Unit
+                ".." -> if (stack.isNotEmpty()) stack.removeAt(stack.size - 1)
+                else -> stack.add(seg)
+            }
+        }
+        return stack.joinToString("/")
+    }
 
     override fun metadata(
         source: File,
@@ -44,7 +76,16 @@ object EpubEngine : BookEngine {
             val opfPath = findOpfPath(zf) ?: throw IllegalArgumentException(
                 "No OPF package document found in EPUB"
             )
-            val opfBytes = zf.getInputStream(zf.getEntry(opfPath)).use { it.readBytes() }
+            val opfEntry = zf.getEntry(opfPath) ?: throw IllegalArgumentException(
+                "OPF entry missing in EPUB: $opfPath"
+            )
+            if (opfEntry.size > MAX_XML_BYTES) {
+                throw IllegalArgumentException("OPF exceeds size limit: $opfPath")
+            }
+            val opfBytes = zf.getInputStream(opfEntry).use {
+                readBounded(it, MAX_XML_BYTES)
+                    ?: throw IllegalArgumentException("OPF exceeds size limit: $opfPath")
+            }
             val opf = parseXml(opfBytes)
             val title = firstText(opf, "title")?.takeIf { it.isNotBlank() } ?: fallbackTitle
             val spineCount = elements(opf, "itemref").length
@@ -74,20 +115,25 @@ object EpubEngine : BookEngine {
     }
 
     private fun findOpfPath(zf: ZipFile): String? {
-        val container = zf.getEntry("META-INF/container.xml") ?: return zf.entries().asSequence()
+        fun scanForOpf(): String? = zf.entries().asSequence()
             .firstOrNull { !it.isDirectory && it.name.endsWith(".opf", ignoreCase = true) }
             ?.name
-        val bytes = zf.getInputStream(container).use { it.readBytes() }
-        val doc = runCatching { parseXml(bytes) }.getOrNull() ?: return null
+        val container = zf.getEntry("META-INF/container.xml") ?: return scanForOpf()
+        // An oversized/unreadable container.xml must not fail the
+        // import outright: fall back to scanning for the .opf entry,
+        // the same fallback a missing container.xml gets.
+        if (container.size > MAX_XML_BYTES) return scanForOpf()
+        val bytes = runCatching {
+            zf.getInputStream(container).use { readBounded(it, MAX_XML_BYTES) }
+        }.getOrNull() ?: return scanForOpf()
+        val doc = runCatching { parseXml(bytes) }.getOrNull() ?: return scanForOpf()
         val rootfiles = elements(doc, "rootfile")
         for (i in 0 until rootfiles.length) {
             val path = (rootfiles.item(i) as? Element)?.getAttribute("full-path")
                 ?.takeIf { it.isNotBlank() } ?: continue
             if (zf.getEntry(path) != null) return path
         }
-        return zf.entries().asSequence()
-            .firstOrNull { !it.isDirectory && it.name.endsWith(".opf", ignoreCase = true) }
-            ?.name
+        return scanForOpf()
     }
 
     private fun extractCover(
@@ -107,7 +153,7 @@ object EpubEngine : BookEngine {
         //  4. the first image at all.
         // Every step still reads only one image entry out of the
         // whole archive.
-        val itemsById = mutableMapOf<String, String>()
+        val itemsById = mutableMapOf<String, Pair<String, String>>()
         var firstImageHref: String? = null
         var coverNameHref: String? = null
         var declaredHref: String? = null
@@ -117,11 +163,14 @@ object EpubEngine : BookEngine {
             val mediaType = el.getAttribute("media-type")
             val properties = el.getAttribute("properties")
             val id = el.getAttribute("id")
-            if (id.isNotBlank()) itemsById[id] = href
+            if (id.isNotBlank()) itemsById[id] = href to mediaType
             if (mediaType.startsWith("image/")) {
                 if (firstImageHref == null) firstImageHref = href
                 if (coverNameHref == null && "cover" in href.lowercase()) coverNameHref = href
-                if (declaredHref == null && "cover" in properties.split(' ')) declaredHref = href
+                val tokens = properties.trim().split(Regex("\\s+"))
+                if (declaredHref == null && ("cover-image" in tokens || "cover" in tokens)) {
+                    declaredHref = href
+                }
             }
         }
         var coverHref: String? = null
@@ -129,18 +178,30 @@ object EpubEngine : BookEngine {
         for (i in 0 until metas.length) {
             val el = metas.item(i) as? Element ?: continue
             if (el.getAttribute("name") == "cover") {
-                coverHref = itemsById[el.getAttribute("content")] ?: continue
-                break
+                val item = itemsById[el.getAttribute("content")] ?: continue
+                if (item.second.isBlank() || item.second.startsWith("image/")) {
+                    coverHref = item.first
+                    break
+                }
             }
         }
         val href = coverHref ?: declaredHref ?: coverNameHref ?: firstImageHref ?: return null
-        val entryName = if (opfDir.isEmpty()) href else "$opfDir/$href"
+        val entryName = resolveZipEntryPath(opfDir, href)
         val entry = zf.getEntry(entryName) ?: return null
         if (entry.size > MAX_COVER_BYTES) return null
         scratchDir.mkdirs()
         val dest = File(scratchDir, "cover." + entryName.substringAfterLast('.', "jpg"))
-        zf.getInputStream(entry).use { input ->
-            dest.outputStream().use { output -> input.copyTo(output) }
+        val ok = runCatching {
+            zf.getInputStream(entry).use { input ->
+                dest.outputStream().use { output ->
+                    ZipExtract.copyBounded(input, output, MAX_COVER_BYTES, null)
+                }
+            }
+            true
+        }.getOrDefault(false)
+        if (!ok) {
+            runCatching { dest.delete() }
+            return null
         }
         return dest.takeIf { it.exists() && it.length() > 0 }
     }

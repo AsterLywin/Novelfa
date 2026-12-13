@@ -160,13 +160,14 @@ class ShadowPdfiumText {
             return intArrayOf()
         }
         val text = texts.getOrNull(page) ?: return intArrayOf()
-        if (query.isEmpty()) return intArrayOf()
+        val cleanQuery = query.trimEnd('\u0000')
+        if (cleanQuery.isEmpty()) return intArrayOf()
         // Real substring search over the fake text, like
         // FPDFText_FindStart/FindNext — case-insensitive
         // unless matchCase, whole-word matching skipped
         // (no fake page has a word-boundary case for it).
         val hay = if (matchCase) text else text.lowercase()
-        val needle = if (matchCase) query else query.lowercase()
+        val needle = if (matchCase) cleanQuery else cleanQuery.lowercase()
         val out = ArrayList<Int>()
         var from = 0
         while (true) {

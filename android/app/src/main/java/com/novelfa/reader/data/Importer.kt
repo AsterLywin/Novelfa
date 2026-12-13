@@ -301,10 +301,12 @@ class Importer(
         val book = db.bookDao().getById(bookId) ?: return@withContext
         if (book.isPrivate) return@withContext
         val file = File(book.filePath)
-        if (!file.isFile) return@withContext
-        recordStore.upsert(
-            readingRecordFor(book, sha256OfFile(file), readEpubIdentifier(file))
-        )
+        val record = when {
+            file.isFile -> readingRecordFor(book, sha256OfFile(file), readEpubIdentifier(file))
+            !book.contentHash.isNullOrBlank() -> readingRecordFor(book, book.contentHash, null)
+            else -> null
+        } ?: return@withContext
+        recordStore.upsert(record)
     }
 
     /**
@@ -926,7 +928,7 @@ class Importer(
                     )
                 }
                 metadataChapterCount = meta.chapterCount
-                ParsedBook(title = meta.title, chapters = emptyList(), coverFile = null)
+                ParsedBook(title = meta.title, chapters = emptyList(), coverFile = meta.coverFile)
             } else if (format == BookFormat.FB2 || format == BookFormat.FBZ) {
                 // Engine metadata only, like EPUB/DOCX: title, an
                 // exact top-level section count and the coverpage
@@ -1103,12 +1105,14 @@ class Importer(
             // user's own file for file:// in-place imports, and a failed
             // import must never delete it. (tmpDest was never created
             // for those imports, so deleting it is a harmless no-op.)
+            importHashes.remove(id)
             openCacheDir.deleteRecursively()
             if (inPlaceFile == null) dest?.delete()
             tmpDest.delete()
             throw e
         } catch (e: ImportException) {
             timer.finish()
+            importHashes.remove(id)
             DiagLog.e("NovelfaImporter", "import failed: ${e.message}", e)
             openCacheDir.deleteRecursively()
             if (inPlaceFile == null) dest?.delete()
@@ -1116,6 +1120,7 @@ class Importer(
             throw e
         } catch (e: Exception) {
             timer.finish()
+            importHashes.remove(id)
             DiagLog.e("NovelfaImporter", "import failed: ${e.message}", e)
             openCacheDir.deleteRecursively()
             if (inPlaceFile == null) dest?.delete()

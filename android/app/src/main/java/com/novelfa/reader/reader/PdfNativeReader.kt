@@ -407,7 +407,7 @@ internal class CbzNativeSource(
 
     private fun avifBytes(name: String): ByteArray? =
         runCatching {
-            store.openEntry(name)?.use { it.readBytes() }
+            store.openEntry(name)?.use { readBounded(it, MAX_ENTRY_BYTES) }
         }.getOrNull()
 
     /**
@@ -422,9 +422,20 @@ internal class CbzNativeSource(
     fun probePassword(): Boolean {
         synchronized(lock) {
             val encrypted = store.firstEncryptedName() ?: return true
+            // Stream-discard, never store: the auth code sits at
+            // the end, so the whole entry must be read, but a
+            // legit first entry can exceed the 64 MB decode cap
+            // (MAX_ENTRY_BYTES) — bounding the probe by it made
+            // a CORRECT password fail and loop the prompt. No
+            // total byte cap here: memory stays at one buffer,
+            // and the read cost is inherent to validating (the
+            // pre-patch code read it all into RAM). Any cap
+            // would just move the prompt-loop threshold.
             return runCatching {
-                store.openEntry(encrypted)?.use { it.readBytes() }
-            }.isSuccess
+                val stream = store.openEntry(encrypted)
+                    ?: return@runCatching false
+                stream.use { drainFully(it) }
+            }.getOrDefault(false)
         }
     }
 
@@ -480,8 +491,9 @@ internal class CbzNativeSource(
             // crop/resize/sharpen intact).
             if (!isAnimatedPage(index)) return null
             return runCatching {
-                val bytes = store.openEntry(entries[index])?.use { it.readBytes() }
-                    ?: return@runCatching null
+                val bytes = store.openEntry(entries[index])?.use {
+                    readBounded(it, MAX_ENTRY_BYTES)
+                } ?: return@runCatching null
                 ImageDecoder.decodeDrawable(
                     ImageDecoder.createSource(ByteBuffer.wrap(bytes))
                 )
@@ -589,7 +601,7 @@ internal class CbzNativeSource(
         val entryName = entries[index]
         val bytes = synchronized(lock) {
             runCatching {
-                store.openEntry(entryName)?.use { it.readBytes() }
+                store.openEntry(entryName)?.use { readBounded(it, MAX_ENTRY_BYTES) }
             }.getOrNull()
         } ?: throw IllegalArgumentException("Cannot open comic image: $entryName")
         if (isAvifEntry(entryName)) {
@@ -748,6 +760,34 @@ internal class CbzNativeSource(
     companion object {
         private const val MAX_DECODE_HEIGHT = 16384
         private const val MAX_DECODE_WIDTH = 8192
+        private const val MAX_ENTRY_BYTES = 64L * 1024 * 1024
+
+        private fun readBounded(input: java.io.InputStream, maxBytes: Long): ByteArray? {
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(32 * 1024)
+            var total = 0L
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                total += n
+                if (total > maxBytes) return null
+                out.write(buf, 0, n)
+            }
+            return out.toByteArray()
+        }
+
+        /** Reads [input] to EOF discarding bytes; true on clean EOF. */
+        private fun drainFully(input: java.io.InputStream): Boolean {
+            val buf = ByteArray(32 * 1024)
+            var total = 0L
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                total += n
+            }
+            // total is counted, not capped: see probePassword.
+            return true
+        }
     }
 }
 
@@ -961,12 +1001,14 @@ class PdfTextSearcher(pdfFile: File, password: CharArray? = null) : Closeable {
 
     // Transient String for the bridge only, never stored — the
     // same contract as PdfiumNativeSource's password handling.
-    private val doc: Long = runCatching {
-        PdfiumText.openDocument(
-            pdfFile.absolutePath,
-            password?.let { String(it) }
-        )
-    }.getOrDefault(0L)
+    private var doc: Long = synchronized(PdfiumLock) {
+        runCatching {
+            PdfiumText.openDocument(
+                pdfFile.absolutePath,
+                password?.let { String(it) }
+            )
+        }.getOrDefault(0L)
+    }
 
     // Close is idempotent: the viewer closes the live searcher
     // from the source's dispose effect (the bridge doc must die
@@ -974,6 +1016,7 @@ class PdfTextSearcher(pdfFile: File, password: CharArray? = null) : Closeable {
     // library) and the searcher's own effect closes it again —
     // a second FPDF_CloseDocument on the same handle would be
     // a native double-free.
+    @Volatile
     private var closed = false
 
     /** False when the bridge is absent, the file would not open, or this searcher is closed. */
@@ -981,10 +1024,9 @@ class PdfTextSearcher(pdfFile: File, password: CharArray? = null) : Closeable {
 
     /** Page count, or 0 when unavailable. */
     val pageCount: Int
-        get() = if (doc != 0L) {
-            runCatching { PdfiumText.pageCount(doc) }.getOrDefault(0)
-        } else {
-            0
+        get() = synchronized(PdfiumLock) {
+            if (closed || doc == 0L) 0
+            else runCatching { PdfiumText.pageCount(doc) }.getOrDefault(0)
         }
 
     /**
@@ -995,14 +1037,28 @@ class PdfTextSearcher(pdfFile: File, password: CharArray? = null) : Closeable {
      * a whole-document search.
      */
     fun searchAll(query: String, maxHits: Int = PDF_SEARCH_MAX_HITS): List<PdfSearchHit> {
-        if (doc == 0L || query.isBlank()) return emptyList()
+        if (closed || query.isBlank()) return emptyList()
+        // Lock per page, NOT for the whole walk: close() runs
+        // from onDispose on the main thread, and holding
+        // PdfiumLock across every page would block it behind a
+        // whole-book search (ANR on exit-during-search). The
+        // handle is only touched under the lock and re-checked
+        // each page, so a close between pages just ends the
+        // walk with what was found; close-order (bridge doc
+        // before render doc) and idempotence are unchanged.
+        val count = synchronized(PdfiumLock) {
+            if (closed || doc == 0L) 0
+            else runCatching { PdfiumText.pageCount(doc) }.getOrDefault(0)
+        }
         val out = ArrayList<PdfSearchHit>()
-        val count = runCatching { PdfiumText.pageCount(doc) }.getOrDefault(0)
         for (page in 0 until count) {
-            if (out.size >= maxHits) break
-            val hits = runCatching {
-                PdfiumText.findAll(doc, page, query)
-            }.getOrDefault(emptyList())
+            if (closed || out.size >= maxHits) break
+            val hits = synchronized(PdfiumLock) {
+                if (closed || doc == 0L) emptyList()
+                else runCatching {
+                    PdfiumText.findAll(doc, page, query)
+                }.getOrDefault(emptyList())
+            }
             for (hit in hits) {
                 if (out.size >= maxHits) break
                 out += PdfSearchHit(page, hit.start, hit.count)
@@ -1022,26 +1078,36 @@ class PdfTextSearcher(pdfFile: File, password: CharArray? = null) : Closeable {
         bitmapWidth: Int,
         bitmapHeight: Int
     ): List<PdfiumText.MappedRect> {
-        if (doc == 0L) return emptyList()
-        val size = runCatching { PdfiumText.pageSize(doc, hit.page) }.getOrNull()
-            ?: return emptyList()
-        return runCatching {
-            PdfiumText.rangeRects(doc, hit.page, hit.start, hit.count)
-        }.getOrDefault(emptyList())
+        if (closed) return emptyList()
+        val (size, rects) = synchronized(PdfiumLock) {
+            if (closed || doc == 0L) return@synchronized null to emptyList()
+            val sz = runCatching { PdfiumText.pageSize(doc, hit.page) }.getOrNull()
+                ?: return@synchronized null to emptyList()
+            val r = runCatching {
+                PdfiumText.rangeRects(doc, hit.page, hit.start, hit.count)
+            }.getOrDefault(emptyList())
+            sz to r
+        }
+        val sz = size ?: return emptyList()
+        return rects
             .map { r ->
                 PdfiumText.mapRectToBitmap(
                     r.left, r.top, r.right, r.bottom,
-                    size.first, size.second, bitmapWidth, bitmapHeight
+                    sz.first, sz.second, bitmapWidth, bitmapHeight
                 )
             }
             .filter { it.right > it.left && it.bottom > it.top }
     }
 
     override fun close() {
-        if (closed) return
-        closed = true
-        if (doc != 0L) {
-            runCatching { PdfiumText.closeDocument(doc) }
+        synchronized(PdfiumLock) {
+            if (closed) return
+            closed = true
+            val handle = doc
+            doc = 0L
+            if (handle != 0L) {
+                runCatching { PdfiumText.closeDocument(handle) }
+            }
         }
     }
 }

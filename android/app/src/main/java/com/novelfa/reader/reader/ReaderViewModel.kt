@@ -191,6 +191,7 @@ class ReaderViewModel(
     private var fontFaceCacheKey: Triple<String, List<File>, List<File>>? = null
     private var fontFaceCacheValue: String = ""
 
+    @Synchronized
     private fun cachedFontFaceCss(): String {
         val key = Triple(fontFamily, fontFiles, fallbackFontFiles)
         if (key != fontFaceCacheKey) {
@@ -562,7 +563,12 @@ class ReaderViewModel(
                 val chunk = "<div class=\"rdr-chap\" data-idx=\"" + next + "\"" +
                     HtmlText.chapterDirAttr(body) + ">" +
                     ChapterDivider.divider(chapters[next].title, theme) + body + "</div>"
-                html = html.replace("</body>", chunk + "</body>")
+                val closeAt = html.lastIndexOf("</body>", ignoreCase = true)
+                html = if (closeAt >= 0) {
+                    html.substring(0, closeAt) + chunk + html.substring(closeAt)
+                } else {
+                    html + chunk
+                }
                 contLast = next
                 // NOTE: index/progress deliberately NOT touched here —
                 // index is the chapter being READ (reported by the page
@@ -610,7 +616,12 @@ class ReaderViewModel(
                 val chunk = "<div class=\"rdr-chap\" data-idx=\"" + prev + "\"" +
                     HtmlText.chapterDirAttr(body) + ">" + body + "</div>"
                 val divider = ChapterDivider.divider(chapters[contFirst].title, theme)
-                html = html.replace("<body>", "<body>" + chunk + divider)
+                val openAt = html.indexOf("<body>", ignoreCase = true)
+                html = if (openAt >= 0) {
+                    html.substring(0, openAt + 6) + chunk + divider + html.substring(openAt + 6)
+                } else {
+                    chunk + divider + html
+                }
                 contFirst = prev
                 // index/progress untouched — see appendNext.
                 lastChunk = chunk

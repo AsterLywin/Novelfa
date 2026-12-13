@@ -140,19 +140,15 @@ class PdfTextSearcherShadowTest {
     // fails → unavailable) through this shadow.
 
     @Test
-    fun searcher_searchAfterClose_touchesFreedHandle() {
-        // Sharp edge, documented not fixed: only `available`
-        // checks `closed` — searchAll/pageCount do not. A
-        // search after close calls FPDF on a freed handle,
-        // which faults natively. The viewer must never do
-        // this; the shadow proves the fault is detectable.
+    fun searcher_searchAfterClose_safelyReturnsEmptyWithoutFault() {
+        // PdfTextSearcher guards closed/doc under PdfiumLock so a
+        // search/pageCount/hitRects call after close() returns
+        // empty/0 cleanly instead of calling FPDF on a freed handle.
         val searcher = PdfTextSearcher(pdfFile)
         searcher.close()
         assertTrue(searcher.searchAll("hello").isEmpty())
-        assertEquals(1, ShadowPdfiumText.faults.size)
-        assertTrue(
-            ShadowPdfiumText.faults[0]
-                .startsWith("pageCount on closed handle")
-        )
+        assertEquals(0, searcher.pageCount)
+        assertTrue(searcher.hitRects(PdfSearchHit(0, 0, 5), 612, 792).isEmpty())
+        assertTrue(ShadowPdfiumText.faults.isEmpty())
     }
 }

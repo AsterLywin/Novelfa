@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.novelfa.reader.data.BookRepository
+import com.novelfa.reader.data.DiagLog
 import com.novelfa.reader.domain.Book
 import com.novelfa.reader.data.Importer
 import com.novelfa.reader.data.ImportException
@@ -239,7 +240,7 @@ class LibraryViewModel(
     val collectionNames: Flow<List<String>> =
         combine(books, prefs?.manualCollections ?: flowOf(emptySet())) { list, manual ->
             (list.mapNotNull { it.collectionName?.takeIf { n -> n.isNotBlank() } } + manual)
-                .distinct().sorted()
+                .distinct().sortedWith { a, b -> SortFa.compare(a, b) }
         }
 
     /** Task 8 collection/book ops (pure logic in CollectionManager). */
@@ -263,12 +264,26 @@ class LibraryViewModel(
         // current UI language; a preset the user deletes never
         // comes back (the flag stays set).
         viewModelScope.launch {
-            val p = prefs ?: return@launch
-            if (p.collectionPresetsSeeded.first()) return@launch
-            val english = p.lang.first().startsWith("en")
-            val names = CollectionManager.STATUS_PRESETS.map { if (english) it.second else it.first }
-            collections.ensureStatusPresets(names)
-            p.setCollectionPresetsSeeded()
+            try {
+                val p = prefs ?: return@launch
+                if (p.collectionPresetsSeeded.first()) return@launch
+                val english = p.lang.first().startsWith("en")
+                val names = CollectionManager.STATUS_PRESETS.map { if (english) it.second else it.first }
+                collections.ensureStatusPresets(names)
+                p.setCollectionPresetsSeeded()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Best-effort startup seeding must never crash the
+                // ViewModel. The seeded flag stays unset, so the
+                // next launch retries; log so a persistent failure
+                // is diagnosable instead of silent.
+                DiagLog.w(
+                    "NovelfaLibrary",
+                    "collection preset seeding failed; will retry next launch",
+                    e
+                )
+            }
         }
     }
 
@@ -362,8 +377,22 @@ class LibraryViewModel(
         val existingBooks = repo.books().first()
         val displayName = imp.displayNameOf(uri)
         val key = displayName?.lowercase()
-        suspend fun isSameContent(uri: Uri, book: Book): Boolean? {
-            val newHash = imp.sha256OfUri(uri) ?: return null
+        // Lazily hashed once, only when a candidate exists (same
+        // as importMultiple's hashOf): the name screen and the
+        // size screen below may both test several candidates,
+        // and re-hashing the incoming file per candidate would
+        // re-read the whole book each time.
+        var cachedUriHash: String? = null
+        var uriHashComputed = false
+        suspend fun uriHash(): String? {
+            if (!uriHashComputed) {
+                cachedUriHash = imp.sha256OfUri(uri)
+                uriHashComputed = true
+            }
+            return cachedUriHash
+        }
+        suspend fun isSameContent(book: Book): Boolean? {
+            val newHash = uriHash() ?: return null
             // A persisted content hash answers without re-reading
             // the stored book at all.
             book.contentHash?.let { return newHash == it }
@@ -374,15 +403,12 @@ class LibraryViewModel(
         }
         var duplicate: Book? = null
         if (key != null) {
-            val byName = existingBooks.firstOrNull {
-                it.originalFileName?.lowercase() == key
-            }
-            if (byName != null) {
-                when (isSameContent(uri, byName)) {
-                    true -> duplicate = byName
-                    false -> duplicate = null
+            for (byName in existingBooks.filter { it.originalFileName?.lowercase() == key }) {
+                when (isSameContent(byName)) {
+                    true -> { duplicate = byName; break }
+                    false -> Unit
                     // Unhashable: the name rule, as before.
-                    null -> duplicate = byName
+                    null -> { duplicate = byName; break }
                 }
             }
         }
@@ -390,7 +416,7 @@ class LibraryViewModel(
             val size = imp.displaySizeOf(uri)
             if (size != null) {
                 for (candidate in booksBySize(existingBooks)[size].orEmpty()) {
-                    when (isSameContent(uri, candidate)) {
+                    when (isSameContent(candidate)) {
                         true -> { duplicate = candidate; break }
                         false, null -> Unit
                     }
@@ -438,8 +464,8 @@ class LibraryViewModel(
         val imp = requireNotNull(importer) { "Importer not provided" }
         val existingBooks = repo.books().first()
         val knownByName = existingBooks
-            .mapNotNull { b -> b.originalFileName?.lowercase()?.let { it to b } }
-            .toMap()
+            .filter { !it.originalFileName.isNullOrBlank() }
+            .groupBy { it.originalFileName!!.lowercase() }
         val known = knownByName.keys.toMutableSet()
         // Size index for the duplicate screen (see booksBySize):
         // without it every new file scanned every stored book and
@@ -528,16 +554,17 @@ class LibraryViewModel(
                         } else {
                             var duplicate: Book? = null
                             if (key != null && key in known) {
-                                when (isSameContent(uri, knownByName.getValue(key))) {
-                                    true -> duplicate = knownByName.getValue(key)
-                                    false -> duplicate = null
-                                    null -> duplicate = knownByName.getValue(key)
+                                for (candidate in knownByName[key].orEmpty()) {
+                                    when (isSameContent(uri, candidate)) {
+                                        true -> { duplicate = candidate; break }
+                                        false -> Unit
+                                        null -> { duplicate = candidate; break }
+                                    }
                                 }
-                            } else {
-                                // No name match: nominate by declared
-                                // size, then hash. The size index
-                                // answers in O(1); the old code scanned
-                                // every stored book per file.
+                            }
+                            if (duplicate == null) {
+                                // No name match (or name match had different content):
+                                // nominate by declared size, then hash.
                                 val size = imp.displaySizeOf(uri)
                                 if (size != null) {
                                     for (candidate in bySize[size].orEmpty()) {
@@ -841,11 +868,12 @@ internal fun applyFilter(
             Tab.ALL, Tab.PRIVATE -> visible
         }
     }
+    val titles = displayTitleMap(all, useFileName)
     val q = query.trim()
     if (q.isNotEmpty()) {
         list = list.filter {
             it.title.contains(q, ignoreCase = true) ||
-                displayTitle(it, all, useFileName).contains(q, ignoreCase = true)
+                (titles[it.id] ?: it.title).contains(q, ignoreCase = true)
         }
     }
     // RECENT keeps lastOpenedDate-desc order (WPF default sort); other tabs
@@ -855,8 +883,8 @@ internal fun applyFilter(
     } else {
         list.sortedWith { a, b ->
             SortFa.compare(
-                displayTitle(a, all, useFileName),
-                displayTitle(b, all, useFileName)
+                titles[a.id] ?: a.title,
+                titles[b.id] ?: b.title
             )
         }
     }

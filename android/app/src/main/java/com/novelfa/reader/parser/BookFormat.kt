@@ -251,19 +251,53 @@ enum class BookFormat(val extension: String) {
         }
 
         private fun isProbablyText(sample: ByteArray, n: Int): Boolean {
-            var controls = 0
-            for (i in 0 until n) {
-                val b = sample[i].toInt() and 0xFF
-                if (b < 0x20 && b != 0x09 && b != 0x0A && b != 0x0D) controls++
+            return isProbablyTextSample(sample, n)
+        }
+
+        internal fun utf8CompleteLength(sample: ByteArray, n: Int): Int {
+            if (n <= 0) return 0
+            // Scan backwards up to 3 continuation bytes (10xxxxxx) to check if the
+            // trailing multi-byte UTF-8 sequence was cut across the sample cap.
+            var i = n - 1
+            var cont = 0
+            while (i >= 0 && cont < 3 && (sample[i].toInt() and 0xC0) == 0x80) {
+                cont++
+                i--
             }
-            if (controls * 100 > n) return false
+            if (i >= 0 && n - i <= 4) {
+                val lead = sample[i].toInt() and 0xFF
+                val expected = when {
+                    lead in 0xC2..0xDF -> 2
+                    lead in 0xE0..0xEF -> 3
+                    lead in 0xF0..0xF4 -> 4
+                    else -> 1
+                }
+                if (expected > 1 && n - i < expected && i > 0) {
+                    return i
+                }
+            }
+            return n
+        }
+
+        internal fun isProbablyTextSample(sample: ByteArray, n: Int): Boolean {
+            val checkLen = utf8CompleteLength(sample, n)
+            if (checkLen <= 0) return false
+            var controls = 0
+            for (i in 0 until checkLen) {
+                val b = sample[i].toInt() and 0xFF
+                if ((b < 0x20 && b != 0x09 && b != 0x0A && b != 0x0D) || b == 0x7F) controls++
+            }
+            if (controls * 100 > checkLen) return false
             return runCatching {
                 java.nio.charset.Charset.forName("UTF-8").newDecoder()
                     .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
                     .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
-                    .decode(java.nio.ByteBuffer.wrap(sample, 0, n))
+                    .decode(java.nio.ByteBuffer.wrap(sample, 0, checkLen))
                 true
             }.getOrDefault(false)
         }
+
+        internal fun isProbablyWindows1256Sample(sample: ByteArray, n: Int): Boolean =
+            n > 0 && isProbablyWindows1256Text(sample, n)
     }
 }

@@ -251,20 +251,21 @@ object NestedArchive {
         val dest = File(cacheDir, "$key.$ext")
         if (dest.isFile && dest.length() > 0) return dest
         pruneStale(cacheDir)
-        val tmp = File(cacheDir, "$key.tmp")
+        // Created inside the try: a cacheDir failure must return
+        // null like every other materialize failure, not throw.
+        var tmp: File? = null
         try {
-            if (write(tmp) != 0) {
-                runCatching { tmp.delete() }
+            val tmpFile = File.createTempFile("$key-", ".tmp", cacheDir)
+            tmp = tmpFile
+            if (write(tmpFile) != 0) {
                 return null
             }
-            if (!tmp.isFile || tmp.length() <= 0) {
-                runCatching { tmp.delete() }
+            if (!tmpFile.isFile || tmpFile.length() <= 0) {
                 return null
             }
             val head = ByteArray(4)
-            tmp.inputStream().use {
+            tmpFile.inputStream().use {
                 if (it.read(head) < 2) {
-                    runCatching { tmp.delete() }
                     return null
                 }
             }
@@ -272,10 +273,9 @@ object NestedArchive {
             val isRar = head[0] == 'R'.code.toByte() && head[1] == 'a'.code.toByte() &&
                 head[2] == 'r'.code.toByte() && head[3] == '!'.code.toByte()
             if (!isZip && !isRar) {
-                runCatching { tmp.delete() }
                 return null
             }
-            if (!tmp.renameTo(dest)) {
+            if (!tmpFile.renameTo(dest)) {
                 // Lost a race with another materialization of the
                 // same entry: the winner's file is the result.
                 if (dest.isFile && dest.length() > 0) return dest
@@ -284,8 +284,9 @@ object NestedArchive {
             return dest
         } catch (e: Exception) {
             DiagLog.w("NovelfaNestedArchive", "materializeFile failed", e)
-            runCatching { tmp.delete() }
             return null
+        } finally {
+            tmp?.let { if (it.exists()) runCatching { it.delete() } }
         }
     }
 

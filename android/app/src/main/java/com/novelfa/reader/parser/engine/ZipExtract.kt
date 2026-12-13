@@ -1,7 +1,10 @@
 package com.novelfa.reader.parser.engine
 
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.zip.ZipFile
 
 /**
@@ -47,10 +50,9 @@ object ZipExtract {
                     out.parentFile?.mkdirs()
                     zf.getInputStream(entry).use { input ->
                         out.outputStream().use { output ->
-                            totalBytes += input.copyTo(output)
-                            if (totalBytes > MAX_BYTES) {
-                                throw IOException("Zip uncompressed size exceeds limit")
-                            }
+                            totalBytes += copyBounded(
+                                input, output, MAX_BYTES - totalBytes, cancelCheck
+                            )
                         }
                     }
                 }
@@ -72,7 +74,7 @@ object ZipExtract {
             destFile.parentFile?.mkdirs()
             zf.getInputStream(entry).use { input ->
                 destFile.outputStream().use { output ->
-                    input.copyTo(output)
+                    copyBounded(input, output, MAX_BYTES, null)
                 }
             }
             return true
@@ -80,10 +82,36 @@ object ZipExtract {
     }
 
     /** Reads one entry fully, or null when it does not exist. */
-    fun readEntry(source: File, entryName: String): ByteArray? {
+    fun readEntry(source: File, entryName: String, maxBytes: Long = MAX_BYTES): ByteArray? {
         ZipFile(source).use { zf ->
             val entry = zf.getEntry(entryName) ?: return null
-            return zf.getInputStream(entry).use { it.readBytes() }
+            if (entry.size > maxBytes) throw IOException("Zip entry exceeds limit: $entryName")
+            val out = ByteArrayOutputStream()
+            zf.getInputStream(entry).use { input ->
+                copyBounded(input, out, maxBytes, null)
+            }
+            return out.toByteArray()
         }
+    }
+
+    internal fun copyBounded(
+        input: InputStream,
+        output: OutputStream,
+        remainingMaxBytes: Long,
+        cancelCheck: (() -> Unit)? = null
+    ): Long {
+        val buf = ByteArray(64 * 1024)
+        var copied = 0L
+        while (true) {
+            cancelCheck?.invoke()
+            val n = input.read(buf)
+            if (n < 0) break
+            copied += n
+            if (copied > remainingMaxBytes) {
+                throw IOException("Zip uncompressed size exceeds limit")
+            }
+            output.write(buf, 0, n)
+        }
+        return copied
     }
 }

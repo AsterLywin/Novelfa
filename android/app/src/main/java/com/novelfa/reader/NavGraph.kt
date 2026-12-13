@@ -250,7 +250,7 @@ fun NavGraph(
                 onClose = {
                     if (!navController.popBackStack()) {
                         navController.navigate(Routes.LIBRARY) {
-                            popUpTo(navController.graph.startDestinationId) {
+                            popUpTo(navController.graph.id) {
                                 inclusive = true
                             }
                         }

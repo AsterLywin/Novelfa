@@ -17,3 +17,9 @@
 -keep public class com.novelfa.reader.MainActivity
 -keep public class com.novelfa.reader.NovelfaApplication
 -keep public class com.novelfa.reader.BuildConfig { *; }
+
+# --- Native JNI classes & callbacks (RAR, AVIF, PDFium) ---
+-keep class com.novelfa.reader.parser.RarEntry { *; }
+-keep class com.novelfa.reader.parser.RarNative { *; }
+-keep class com.novelfa.reader.reader.AvifDecoder { *; }
+-keep class com.novelfa.reader.reader.PdfiumText { *; }

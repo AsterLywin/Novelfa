@@ -263,7 +263,7 @@ object CbzBook {
             }
             return when (entry.method) {
                 0 -> slice
-                else -> InflaterInputStream(slice, Inflater(true))
+                else -> OwnedInflaterInputStream(slice, Inflater(true))
             }
         } catch (e: Exception) {
             DiagLog.w("NovelfaCbzBook", "openEntryStream: entry read failed", e)
@@ -931,5 +931,18 @@ private class FileSliceInputStream(
         if (closed) return
         closed = true
         onClose()
+    }
+}
+
+private class OwnedInflaterInputStream(
+    input: InputStream,
+    private val ownedInflater: Inflater
+) : InflaterInputStream(input, ownedInflater) {
+    override fun close() {
+        try {
+            super.close()
+        } finally {
+            ownedInflater.end()
+        }
     }
 }

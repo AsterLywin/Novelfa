@@ -5,7 +5,7 @@
 <h1 align="center">ناول‌فا | Novelfa</h1>
 
 <p align="center">
-  <b>کتاب‌خوان برای اندروید — EPUB، PDF، کمیک (CBZ/ZIP)، TXT، Markdown و DOCX — با پشتیبانی  کامل از راست‌به‌چپ و چپ‌به‌راست</b><br/>
+  <b>کتاب‌خوان فارسی برای اندروید — EPUB، PDF، کمیک (CBZ/ZIP)، TXT، Markdown و DOCX — با پشتیبانی کامل از راست‌به‌چپ</b><br/>
   <i>A Persian EPUB reader with first-class RTL support — for Android.</i><br/>
   🇬🇧 <a href="README.en.md">English</a>
 </p>
@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/Platform-Android-3DDC84?logo=android&logoColor=white" alt="Platform"/>
   <img src="https://img.shields.io/badge/Android-Kotlin%202.0.20%20%7C%20Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white" alt="Android stack"/>
   <img src="https://img.shields.io/badge/Android-Min%20SDK%2029%20%7C%20Target%2035-3DDC84?logo=android&logoColor=white" alt="Android SDK"/>
-  <img src="https://img.shields.io/badge/Version-1.0.0-4C8DFF" alt="Version"/>
+  <img src="https://img.shields.io/badge/Version-1.0.1-4C8DFF" alt="Version"/>
   <img src="https://img.shields.io/badge/Status-In%20Development-F48C06" alt="Status"/>
   <img src="https://img.shields.io/badge/UI-FA%20%7C%20EN-2EA043" alt="UI languages"/>
   <img src="https://img.shields.io/badge/License-GPL--3.0-4C8DFF" alt="License"/>

@@ -96,6 +96,7 @@ internal class PdfiumNativeSource(
     private val core = PdfiumCore(appContext)
     private var doc: PdfDocument? = null
     private var bridgeDoc: Long = 0L
+    @Volatile
     private var closed = false
 
     override val pageCount: Int
@@ -121,19 +122,21 @@ internal class PdfiumNativeSource(
         // of scope when init returns and is never stored.
         val passwordString = password?.let { String(it) }
         try {
-            openedDoc = if (passwordString != null) {
-                core.newDocument(pfd, passwordString)
-            } else {
-                core.newDocument(pfd)
-            }
-            openedCount =
-                runCatching { core.getPageCount(openedDoc) }.getOrDefault(0)
-            openedChapters = if (openedCount > 0) {
-                runCatching {
-                    flattenBookmarks(core.getTableOfContents(openedDoc), openedCount)
-                }.getOrDefault(emptyList())
-            } else {
-                emptyList()
+            synchronized(PdfiumLock) {
+                openedDoc = if (passwordString != null) {
+                    core.newDocument(pfd, passwordString)
+                } else {
+                    core.newDocument(pfd)
+                }
+                openedCount =
+                    runCatching { core.getPageCount(openedDoc) }.getOrDefault(0)
+                openedChapters = if (openedCount > 0) {
+                    runCatching {
+                        flattenBookmarks(core.getTableOfContents(openedDoc), openedCount)
+                    }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
             }
         } catch (e: Exception) {
             // An open exception (not just 0 pages) still
@@ -176,39 +179,39 @@ internal class PdfiumNativeSource(
     }
 
     override fun renderPage(index: Int, targetWidthPx: Int): Bitmap {
-        val document = doc
-            ?: throw IllegalStateException("PDFium document is closed")
+        if (closed) throw IllegalStateException("PDFium document is closed")
         if (index < 0 || index >= pageCount) {
             throw IndexOutOfBoundsException("PDF page $index out of range")
         }
-        ensurePageOpen(document, index)
-        val widthPt = core.getPageWidthPoint(document, index)
-        val heightPt = core.getPageHeightPoint(document, index)
-        if (widthPt <= 0 || heightPt <= 0) {
-            // Never fall back to a square blank page again:
-            // a size of 0 after opening means the page is
-            // genuinely unreadable, and the viewer must show
-            // its failure placeholder, not a white page.
-            throw IllegalStateException(
-                "PDFium page $index has no size ($widthPt x $heightPt)"
-            )
+        return synchronized(PdfiumLock) {
+            if (closed) throw IllegalStateException("PDFium document is closed")
+            val document = doc
+                ?: throw IllegalStateException("PDFium document is closed")
+            ensurePageOpen(document, index)
+            val widthPt = core.getPageWidthPoint(document, index)
+            val heightPt = core.getPageHeightPoint(document, index)
+            if (widthPt <= 0 || heightPt <= 0) {
+                throw IllegalStateException(
+                    "PDFium page $index has no size ($widthPt x $heightPt)"
+                )
+            }
+            var width = targetWidthPx.coerceAtLeast(1)
+            var height = (heightPt.toFloat() * width / widthPt.toFloat())
+                .toInt().coerceAtLeast(1)
+            if (height > MAX_RENDER_HEIGHT) {
+                val shrink = MAX_RENDER_HEIGHT.toFloat() / height.toFloat()
+                height = MAX_RENDER_HEIGHT
+                width = (width * shrink).toInt().coerceAtLeast(1)
+            }
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            try {
+                core.renderPageBitmap(document, bitmap, index, 0, 0, width, height)
+            } catch (e: Exception) {
+                bitmap.recycle()
+                throw e
+            }
+            bitmap
         }
-        var width = targetWidthPx.coerceAtLeast(1)
-        var height = (heightPt.toFloat() * width / widthPt.toFloat())
-            .toInt().coerceAtLeast(1)
-        if (height > MAX_RENDER_HEIGHT) {
-            val shrink = MAX_RENDER_HEIGHT.toFloat() / height.toFloat()
-            height = MAX_RENDER_HEIGHT
-            width = (width * shrink).toInt().coerceAtLeast(1)
-        }
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        try {
-            core.renderPageBitmap(document, bitmap, index, 0, 0, width, height)
-        } catch (e: Exception) {
-            bitmap.recycle()
-            throw e
-        }
-        return bitmap
     }
 
     override fun thumbnail(index: Int, targetWidthPx: Int): Bitmap? {
@@ -231,84 +234,56 @@ internal class PdfiumNativeSource(
      * lazy rule as renderPage, just without the bitmap.
      */
     override fun nativePageSize(index: Int): Pair<Int, Int>? {
-        val document = doc ?: return null
         if (closed || index < 0 || index >= pageCount) return null
-        return runCatching {
-            ensurePageOpen(document, index)
-            val widthPt = core.getPageWidthPoint(document, index)
-            val heightPt = core.getPageHeightPoint(document, index)
-            if (widthPt <= 0 || heightPt <= 0) null
-            else widthPt to heightPt
-        }.getOrNull()
+        return synchronized(PdfiumLock) {
+            if (closed) return@synchronized null
+            val document = doc ?: return@synchronized null
+            runCatching {
+                ensurePageOpen(document, index)
+                val widthPt = core.getPageWidthPoint(document, index)
+                val heightPt = core.getPageHeightPoint(document, index)
+                if (widthPt <= 0 || heightPt <= 0) null
+                else widthPt to heightPt
+            }.getOrNull()
+        }
     }
 
-    /**
-     * Word count of one page for XP credit (see [PdfiumText]):
-     * 0 when the bridge is absent, which still earns the 1 XP
-     * floor. The bridge document is opened lazily on first use
-     * and closed with this source; it is a second FPDF document
-     * over the same file, independent of the render document.
-     */
     override fun pageWords(index: Int): Int {
         if (closed) return 0
         if (!PdfiumText.available) return 0
         if (index < 0 || index >= pageCount) return 0
-        // The bridge doc needs the same password as the
-        // render doc, or a password PDF would read 0 words
-        // and credit only the 1 XP floor. Transient String
-        // again, never stored — the bridge handle is what
-        // persists, not the password.
-        // Descriptor-backed documents have no path for the
-        // text bridge: words read 0 and XP uses its floor.
         val path = pdfFile?.absolutePath ?: return 0
-        // The bridge handle is shared with close(): a dispose
-        // flush can call pageWords after close() has run, and a
-        // doc opened after the destroy would never be closed by
-        // anyone (and would be opened after FPDF_DestroyLibrary).
-        // Take and publish the handle under one lock so exactly
-        // one side owns it.
-        val bridge = synchronized(this) { bridgeDoc }.takeIf { it != 0L } ?: runCatching {
-            PdfiumText.openDocument(
-                path,
-                password?.let { String(it) }
-            )
-        }.getOrNull()?.let { handle ->
-            synchronized(this) {
-                if (closed) {
-                    // close() already ran and could not see this
-                    // handle: it was opened after the destroy.
-                    // Close it here, now, and report 0 words.
-                    runCatching { PdfiumText.closeDocument(handle) }
-                    0L
-                } else {
-                    bridgeDoc = handle
-                    handle
-                }
-            }
-        }?.takeIf { it != 0L } ?: return 0
-        val text = runCatching { PdfiumText.pageText(bridge, index) }.getOrNull()
-            ?: return 0
+        val text = synchronized(PdfiumLock) {
+            if (closed) return@synchronized null
+            val bridge = bridgeDoc.takeIf { it != 0L } ?: runCatching {
+                PdfiumText.openDocument(
+                    path,
+                    password?.let { String(it) }
+                )
+            }.getOrNull()?.also { handle ->
+                if (handle != 0L) bridgeDoc = handle
+            }?.takeIf { it != 0L } ?: return@synchronized null
+            runCatching { PdfiumText.pageText(bridge, index) }.getOrNull()
+        } ?: return 0
         return text.splitToSequence(' ', '\n', '\r', '\t')
             .count { it.isNotEmpty() }
     }
 
     override fun close() {
-        if (closed) return
-        closed = true
-        // Take the handle under the same lock pageWords
-        // publishes it under, and clear it BEFORE closing:
-        // whoever takes it owns it, so the doc is closed
-        // exactly once even if pageWords is mid-open.
-        val bridge = synchronized(this) { bridgeDoc.also { bridgeDoc = 0L } }
-        if (bridge != 0L) {
-            runCatching { PdfiumText.closeDocument(bridge) }
+        synchronized(PdfiumLock) {
+            if (closed) return
+            closed = true
+            val bridge = bridgeDoc.also { bridgeDoc = 0L }
+            if (bridge != 0L) {
+                runCatching { PdfiumText.closeDocument(bridge) }
+            }
+            val document = doc
+            doc = null
+            if (document != null) {
+                runCatching { core.closeDocument(document) }
+            }
+            runCatching { pfd.close() }
         }
-        val document = doc
-        doc = null
-        if (document != null) {
-            runCatching { core.closeDocument(document) }
-        }
-        runCatching { pfd.close() }
     }
 
     companion object {

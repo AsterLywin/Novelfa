@@ -93,10 +93,11 @@ class SeekableZip private constructor(
             .sortedWith { a, b -> CbzBook.compareNatural(a, b) }
         for (arc in archives) {
             val entry = entries.firstOrNull { it.name == arc } ?: continue
-            val stream = openEntry(arc) ?: continue
-            val file = NestedArchive.materialize(
-                stream, "$sourceKey|$arc|${entry.compressedSize}", cacheDir
-            ) ?: continue
+            val file = openEntry(arc)?.use { stream ->
+                NestedArchive.materialize(
+                    stream, "$sourceKey|$arc|${entry.compressedSize}", cacheDir
+                )
+            } ?: continue
             out += NestedArchive.imageEntries(file, cacheDir)
                 .map { "$arc/$it" }
             if (out.size >= ZipExtract.MAX_ENTRIES) break
@@ -113,24 +114,31 @@ class SeekableZip private constructor(
     ): InputStream? {
         val parts = virtualPath.split('/')
         if (parts.size < 2) return openEntry(virtualPath)
-        val first = parts.first()
-        val entry = entries.firstOrNull { it.name == first } ?: return null
-        val stream = openEntry(first) ?: return null
-        val file = NestedArchive.materialize(
-            stream, "$sourceKey|$first|${entry.compressedSize}", cacheDir
-        ) ?: return null
-        val rest = parts.drop(1).joinToString("/")
-        return NestedArchive.openPage(file, rest, cacheDir)
+        // Walk path prefixes to support nested archives inside subfolders (e.g. dir/ch01.zip/001.jpg).
+        for (i in 0 until parts.size - 1) {
+            val candidateArc = parts.subList(0, i + 1).joinToString("/")
+            if (!NestedArchive.isContainerName(parts[i])) continue
+            val entry = entries.firstOrNull { it.name == candidateArc } ?: continue
+            val file = openEntry(candidateArc)?.use { stream ->
+                NestedArchive.materialize(
+                    stream, "$sourceKey|$candidateArc|${entry.compressedSize}", cacheDir
+                )
+            } ?: return null
+            val rest = parts.drop(i + 1).joinToString("/")
+            return NestedArchive.openPage(file, rest, cacheDir)
+        }
+        return null
     }
 
     /** True when a book file hides anywhere in the nested tree. */
     fun hasNestedBook(cacheDir: File, sourceKey: String): Boolean {
         for (arc in entries.map { it.name }.filter { NestedArchive.isArchiveName(it) }) {
             val entry = entries.firstOrNull { it.name == arc } ?: continue
-            val stream = openEntry(arc) ?: continue
-            val file = NestedArchive.materialize(
-                stream, "$sourceKey|$arc|${entry.compressedSize}", cacheDir
-            ) ?: continue
+            val file = openEntry(arc)?.use { stream ->
+                NestedArchive.materialize(
+                    stream, "$sourceKey|$arc|${entry.compressedSize}", cacheDir
+                )
+            } ?: continue
             if (NestedArchive.containsBook(file, cacheDir)) return true
         }
         return false
@@ -145,10 +153,11 @@ class SeekableZip private constructor(
     fun hasNestedUnservableImages(cacheDir: File, sourceKey: String): Boolean {
         for (arc in entries.map { it.name }.filter { NestedArchive.isArchiveName(it) }) {
             val entry = entries.firstOrNull { it.name == arc } ?: continue
-            val stream = openEntry(arc) ?: continue
-            val file = NestedArchive.materialize(
-                stream, "$sourceKey|$arc|${entry.compressedSize}", cacheDir
-            ) ?: continue
+            val file = openEntry(arc)?.use { stream ->
+                NestedArchive.materialize(
+                    stream, "$sourceKey|$arc|${entry.compressedSize}", cacheDir
+                )
+            } ?: continue
             if (NestedArchive.hasUnservableImages(file, cacheDir)) return true
         }
         return false
@@ -193,7 +202,7 @@ class SeekableZip private constructor(
         val slice = ChannelSliceInputStream(channel, dataStart, entry.compressedSize)
         return when (entry.method) {
             0 -> slice
-            8 -> InflaterInputStream(slice, Inflater(true))
+            8 -> OwnedInflaterInputStream(slice, Inflater(true))
             else -> null
         }
     }
@@ -237,12 +246,16 @@ class SeekableZip private constructor(
                     runCatching { pfd.close() }
                     return null
                 }
-                return open(channel, pfd)
+                val opened = open(channel, pfd)
+                if (opened == null) runCatching { pfd.close() }
+                return opened
             } catch (e: Exception) {
                 runCatching { pfd.close() }
                 return null
             }
         }
+
+        private const val MAX_CD_BYTES = 32L * 1024 * 1024
 
         /**
          * Parses the central directory of an already-open seekable
@@ -274,7 +287,7 @@ class SeekableZip private constructor(
                 // fall back rather than misparse.
                 if (count == 0xFFFF || cdSize == 0xFFFFFFFFL ||
                     cdOffset == 0xFFFFFFFFL || count <= 0 || cdSize <= 0L ||
-                    cdOffset < 0 || cdOffset + cdSize > size
+                    cdSize > MAX_CD_BYTES || cdOffset < 0 || cdOffset + cdSize > size
                 ) {
                     return null
                 }
@@ -371,4 +384,18 @@ private class ChannelSliceInputStream(
 
     override fun available(): Int =
         minOf(length - pos, Int.MAX_VALUE.toLong()).toInt()
+}
+
+/** Ensures custom [Inflater] instances passed to [InflaterInputStream] release native zlib memory. */
+private class OwnedInflaterInputStream(
+    input: InputStream,
+    private val ownedInflater: Inflater
+) : InflaterInputStream(input, ownedInflater) {
+    override fun close() {
+        try {
+            super.close()
+        } finally {
+            ownedInflater.end()
+        }
+    }
 }

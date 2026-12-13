@@ -51,6 +51,25 @@ object Fb2Parser {
     /** Base64 text longer than this cannot decode under the cap above. */
     private const val MAX_BASE64_CHARS = 14L * 1024 * 1024
 
+    /** Max FB2 document bytes read into memory (defends against .fbz bombs). */
+    private const val MAX_FB2_BYTES = 128L * 1024 * 1024
+
+    private fun readBounded(input: java.io.InputStream, maxBytes: Long): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(32 * 1024)
+        var total = 0L
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > maxBytes) {
+                throw IllegalArgumentException("FB2 document exceeds size limit")
+            }
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
     /**
      * Convenience entry: a plain .fb2 is read directly; a .fbz (or
      * any ZIP carrying a .fb2 entry) is opened and its first .fb2
@@ -81,15 +100,25 @@ object Fb2Parser {
      * plain read below then fails as invalid XML, not as a zip error.
      */
     fun fb2Bytes(source: File): ByteArray {
-        runCatching {
+        val zipBytes = runCatching {
             java.util.zip.ZipFile(source).use { zf ->
                 val entry = zf.entries().toList()
                     .firstOrNull { !it.isDirectory && it.name.lowercase().endsWith(".fb2") }
                     ?: return@runCatching null
-                return zf.getInputStream(entry).use { it.readBytes() }
+                if (entry.size > MAX_FB2_BYTES) {
+                    throw IllegalArgumentException("FB2 document exceeds size limit")
+                }
+                zf.getInputStream(entry).use { readBounded(it, MAX_FB2_BYTES) }
             }
+        }.getOrElse {
+            if (it is IllegalArgumentException) throw it
+            null
         }
-        return source.readBytes()
+        if (zipBytes != null) return zipBytes
+        if (source.length() > MAX_FB2_BYTES) {
+            throw IllegalArgumentException("FB2 document exceeds size limit")
+        }
+        return source.inputStream().use { readBounded(it, MAX_FB2_BYTES) }
     }
 
     /**
@@ -789,13 +818,23 @@ object Fb2Parser {
                 var entry = zis.nextEntry
                 while (entry != null) {
                     if (!entry.isDirectory && entry.name.lowercase().endsWith(".fb2")) {
-                        return zis.readBytes()
+                        if (entry.size > MAX_FB2_BYTES) {
+                            throw IllegalArgumentException(
+                                "FB2 document exceeds size limit"
+                            )
+                        }
+                        return zis.use { readBounded(it, MAX_FB2_BYTES) }
                     }
                     entry = zis.nextEntry
                 }
                 null
             }
-        }.getOrNull() ?: bytes
+        }.getOrElse {
+            // Oversize must surface as a size error (like fb2Bytes),
+            // not fall back to the raw ZIP bytes and fail as invalid FB2.
+            if (it is IllegalArgumentException) throw it
+            null
+        } ?: bytes
     }
 
     /** End of the tag starting at [lt]: the first '>' outside quotes. */

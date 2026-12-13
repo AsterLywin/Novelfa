@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import com.novelfa.reader.R
 import com.novelfa.reader.data.PdfPasswordProvider
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * One outstanding PDF password question, shared by the library and
@@ -30,8 +32,9 @@ import kotlinx.coroutines.CompletableDeferred
  * The importer runs on Dispatchers.IO and suspends in [ask] while the
  * dialog is up; Compose snapshot state is safe to write from any thread,
  * and the deferred is completed exactly once by the first answer
- * (further completes are no-ops). Batch imports ask sequentially, so
- * two questions can never be outstanding at once.
+ * (further completes are no-ops). Concurrent batch imports serialize
+ * through [askMutex] so a second question waits cleanly instead of
+ * overwriting the first.
  */
 class PdfPasswordPrompt {
     data class Request(
@@ -40,14 +43,22 @@ class PdfPasswordPrompt {
         val deferred: CompletableDeferred<String?>
     )
 
+    private val askMutex = Mutex()
+
     var request by mutableStateOf<Request?>(null)
         private set
 
     /** Shows the dialog and suspends until the user answers or cancels. */
-    suspend fun ask(fileName: String, retry: Boolean): String? {
+    suspend fun ask(fileName: String, retry: Boolean): String? = askMutex.withLock {
         val deferred = CompletableDeferred<String?>()
         request = Request(fileName, retry, deferred)
-        return deferred.await()
+        try {
+            deferred.await()
+        } finally {
+            if (request?.deferred === deferred) {
+                request = null
+            }
+        }
     }
 
     fun answer(value: String?) {

@@ -329,6 +329,28 @@ class ReaderExtrasStore(private val context: Context) {
         }
     }
 
+    /** Atomically inserts or replaces a highlight matching (chapter, start, end). */
+    suspend fun upsertHighlight(bookId: String, highlight: TextHighlight) {
+        context.readerExtrasDataStore.edit { prefs ->
+            val key = highlightsKey(bookId)
+            val filtered = parseHighlights(prefs[key]).filterNot {
+                it.chapter == highlight.chapter && it.start == highlight.start && it.end == highlight.end
+            }
+            prefs[key] = serializeHighlights(filtered + highlight)
+        }
+    }
+
+    /** Atomically removes any highlight matching (chapter, start, end). */
+    suspend fun removeHighlight(bookId: String, chapter: Int, start: Int, end: Int) {
+        context.readerExtrasDataStore.edit { prefs ->
+            val key = highlightsKey(bookId)
+            val filtered = parseHighlights(prefs[key]).filterNot {
+                it.chapter == chapter && it.start == start && it.end == end
+            }
+            prefs[key] = serializeHighlights(filtered)
+        }
+    }
+
     private fun quotesKey(bookId: String) = stringPreferencesKey("qt_$bookId")
 
     /** Saved quotes for [bookId], in (chapter, start) order. The `qt_` key is swept by [clearBook]. */
@@ -340,6 +362,29 @@ class ReaderExtrasStore(private val context: Context) {
     suspend fun setQuotes(bookId: String, quotes: List<TextQuote>) {
         context.readerExtrasDataStore.edit { prefs ->
             prefs[quotesKey(bookId)] = serializeQuotes(quotes)
+        }
+    }
+
+    /** Atomically appends [quote] if no quote for the same range is already saved. */
+    suspend fun addQuote(bookId: String, quote: TextQuote) {
+        context.readerExtrasDataStore.edit { prefs ->
+            val key = quotesKey(bookId)
+            val current = parseQuotes(prefs[key])
+            if (current.any { it.chapter == quote.chapter && it.start == quote.start && it.end == quote.end }) {
+                return@edit
+            }
+            prefs[key] = serializeQuotes(current + quote)
+        }
+    }
+
+    /** Atomically removes any quote matching [quote]'s range. */
+    suspend fun removeQuote(bookId: String, quote: TextQuote) {
+        context.readerExtrasDataStore.edit { prefs ->
+            val key = quotesKey(bookId)
+            val filtered = parseQuotes(prefs[key]).filterNot {
+                it.chapter == quote.chapter && it.start == quote.start && it.end == quote.end
+            }
+            prefs[key] = serializeQuotes(filtered)
         }
     }
 

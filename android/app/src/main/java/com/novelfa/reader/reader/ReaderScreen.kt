@@ -148,11 +148,14 @@ import com.novelfa.reader.theme.Themes
 import com.novelfa.reader.theme.hexToColor
 import com.novelfa.reader.theme.ThemePreviewCard
 import kotlin.math.roundToInt
+import com.novelfa.reader.findActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -649,18 +652,33 @@ fun ReaderScreen(
         pendingSearchChapter = -1
     }
 
+    var searchJob by remember { mutableStateOf<Job?>(null) }
+
     fun searchWholeBook() {
         val v = vm ?: return
         val q = searchQuery.trim()
         if (q.isEmpty()) return
         // Recorded on submit (like ReadEra), never on keystroke.
         scope.launch { extrasStore.addSearchHistory(bookId, q) }
+        searchJob?.cancel()
         searchBookBusy = true
         searchBookShown = true
-        scope.launch {
+        searchJob = scope.launch {
             val results = mutableListOf<SearchResult>()
             for (i in v.chapters.indices) {
-                val text = runCatching { v.plainText(i) }.getOrNull() ?: continue
+                // A cancelled (superseded) search must stop, not
+                // keep walking chapters and overwrite the newer
+                // search's results: runCatching would swallow
+                // the CancellationException from plainText, so
+                // rethrow it and check between chapters too.
+                ensureActive()
+                val text = try {
+                    v.plainText(i)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                } ?: continue
                 val occurrences = ReaderSearchText.findOccurrences(
                     text, q, ReaderSearchText.MAX_SEARCH_RESULTS - results.size
                 )
@@ -671,6 +689,7 @@ fun ReaderScreen(
                 }
                 if (results.size >= ReaderSearchText.MAX_SEARCH_RESULTS) break
             }
+            ensureActive()
             searchBookResults = results
             searchBookBusy = false
             // Mark + count + page the open chapter's hits (no jump:
@@ -747,9 +766,8 @@ fun ReaderScreen(
             if (range.size != 2) return@evaluateJavascript
             val s = range[0].toIntOrNull() ?: return@evaluateJavascript
             val e = range[1].toIntOrNull() ?: return@evaluateJavascript
-            val next = (highlights + TextHighlight(chap, s, e, color))
-                .distinctBy { Triple(it.chapter, it.start, it.end) }
-            scope.launch { extrasStore.setHighlights(bookId, next) }
+            val hl = TextHighlight(chap, s, e, color)
+            scope.launch { extrasStore.upsertHighlight(bookId, hl) }
             // The selection now belongs to the NEW mark, whose id
             // the JS reports only on the next selection change:
             // clear the bar's delete target instead of leaving a
@@ -779,10 +797,11 @@ fun ReaderScreen(
     fun removeHighlight(id: String) {
         val h = parseHighlightId(id)
         if (h != null) {
-            scope.launch { extrasStore.setHighlights(bookId, highlights - h) }
+            scope.launch { extrasStore.removeHighlight(bookId, h.chapter, h.start, h.end) }
         }
+        val safeId = HtmlText.escapeForJs(id)
         webView?.evaluateJavascript(
-            "try{window.rdrRemoveHighlight('$id');}catch(e){} " +
+            "try{window.rdrRemoveHighlight('$safeId');}catch(e){} " +
                 "try{window.getSelection().removeAllRanges();}catch(e){}",
             null
         )
@@ -822,7 +841,7 @@ fun ReaderScreen(
         if (text.isEmpty()) return
         if (quotes.none { it.chapter == chap && it.start == s && it.end == e }) {
             val q = TextQuote(chap, s, e, text, System.currentTimeMillis())
-            scope.launch { extrasStore.setQuotes(bookId, quotes + q) }
+            scope.launch { extrasStore.addQuote(bookId, q) }
         }
         clearSelection()
         scope.launch { snackbar.showSnackbar(quoteSavedMsg) }
@@ -932,7 +951,11 @@ fun ReaderScreen(
     // Reading layout mode (persisted globally): horizontal paging or
     // vertical-continuous. Replaces the old continuous toggle.
     val savedModeKey by prefs.readingMode.collectAsState(initial = "paged")
-    val modeNow = ReadingMode.fromKey(savedModeKey)
+    // Honor the open book's effective mode (e.g. TXT opens in continuous vertical
+    // even when global pref is paged); rev dependency tracks mode switches via setMode().
+    val modeNow = remember(vm, rev, savedModeKey) {
+        vm?.readingMode ?: ReadingMode.fromKey(savedModeKey)
+    }
     var modeOpen by remember { mutableStateOf(false) }
     // Image the user tapped (IMAGE_JS / paged native hit test): while
     // non-null the save dialog is open for it.
@@ -1034,8 +1057,12 @@ fun ReaderScreen(
             }
             val store = FontStore(context)
             val files = withContext(Dispatchers.IO) {
-                store.list().filter {
-                    it.nameWithoutExtension.contains(book.fontFamily, ignoreCase = true)
+                if (book.fontFamily.isBlank()) {
+                    emptyList()
+                } else {
+                    store.list().filter {
+                        it.nameWithoutExtension.contains(book.fontFamily, ignoreCase = true)
+                    }
                 }
             }
             // Bundled fallback faces (Vazirmatn): installed from assets
@@ -1149,6 +1176,9 @@ fun ReaderScreen(
                 runCatching { extrasStore.sectionPosition(bookId).first() }.getOrNull()
             } else null
             sectionTracker.saved = savedSection
+            if (parsed.chapters.isEmpty()) {
+                throw IOException("No readable chapters")
+            }
             val target = (savedSection?.chapter ?: book.lastChapterIndex)
                 .coerceIn(0, parsed.chapters.size - 1)
             if (!v.loadChapter(target)) {
@@ -2271,7 +2301,7 @@ fun ReaderScreen(
     // else would re-hide them while fullscreenUi stays on.
     // MainActivity already calls enableEdgeToEdge, so the content
     // lays out under the bars and hiding them resizes nothing.
-    val activity = context as? android.app.Activity
+    val activity = context.findActivity()
     DisposableEffect(fullscreenUi) {
         val window = activity?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
@@ -2951,8 +2981,9 @@ fun ReaderScreen(
                                 val frag = pendingAnchorFrag
                                 if (frag != null) {
                                     pendingAnchorFrag = null
+                                    val safeFrag = HtmlText.escapeForJs(frag)
                                     webView?.evaluateJavascript(
-                                        "window.rdrGoToAnchorFrag ? window.rdrGoToAnchorFrag('$frag') : false",
+                                        "window.rdrGoToAnchorFrag ? window.rdrGoToAnchorFrag('$safeFrag') : false",
                                         null
                                     )
                                 }
@@ -3528,13 +3559,11 @@ fun ReaderScreen(
                                     .clickable {
                                         val h = existing ?: return@clickable
                                         scope.launch {
-                                            extrasStore.setHighlights(
-                                                bookId,
-                                                highlights.map { if (it == h) it.copy(color = color) else it }
-                                            )
+                                            extrasStore.upsertHighlight(bookId, h.copy(color = color))
                                         }
+                                        val safeHlId = HtmlText.escapeForJs(hlId)
                                         webView?.evaluateJavascript(
-                                            "window.rdrSetHighlightColor('$hlId', '$color');", null
+                                            "window.rdrSetHighlightColor('$safeHlId', '$color');", null
                                         )
                                         tappedHighlightId = null
                                     }
@@ -3693,7 +3722,7 @@ fun ReaderScreen(
                                 IconButton(
                                     onClick = {
                                         scope.launch {
-                                            extrasStore.setQuotes(bookId, quotes - q)
+                                            extrasStore.removeQuote(bookId, q)
                                         }
                                     },
                                     modifier = Modifier.semantics {

@@ -8,6 +8,7 @@ import android.provider.OpenableColumns
 import com.novelfa.reader.parser.BookFormat
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -49,6 +50,8 @@ fun BookEntity.isInPlace(): Boolean = importMode == IMPORT_MODE_IN_PLACE
  * helpers touch Android APIs.
  */
 object InPlaceSource {
+
+    private val resolveLocks = ConcurrentHashMap<String, Any>()
 
     /** Scheme of a stored source Uri, from the string alone. */
     fun sourceScheme(sourceUri: String?): String? =
@@ -98,29 +101,29 @@ object InPlaceSource {
                 ?.takeIf { it == BookFormat.CBR || it == BookFormat.RAR }
                 ?: BookFormat.CBR
         }
+        if (headLen >= 5 && head[0] == '{'.code.toByte() && head[1] == '\\'.code.toByte() &&
+            head[2] == 'r'.code.toByte() && head[3] == 't'.code.toByte() && head[4] == 'f'.code.toByte()
+        ) {
+            return BookFormat.RTF
+        }
         if (headLen >= 2 && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte()) {
             return BookFormat.fromExtension(displayName) ?: BookFormat.ZIP
+        }
+        if (headLen > 0) {
+            val len = BookFormat.utf8CompleteLength(head, headLen)
+            val text = String(head, 0, len, Charsets.UTF_8).replace("\u0000", "")
+            if (Regex("<FictionBook[\\s>]").containsMatchIn(text)) {
+                return BookFormat.FB2
+            }
         }
         BookFormat.fromExtension(displayName)?.let { return it }
         if (headLen > 0 && looksLikeText(head, headLen)) return BookFormat.TXT
         return null
     }
 
-    private fun looksLikeText(head: ByteArray, headLen: Int): Boolean {
-        var controls = 0
-        for (i in 0 until headLen) {
-            val b = head[i].toInt() and 0xFF
-            if ((b < 0x09 && b != 0x09) || b == 0x7F) controls++
-        }
-        if (controls * 20 > headLen) return false
-        return runCatching {
-            Charsets.UTF_8.newDecoder()
-                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
-                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
-                .decode(java.nio.ByteBuffer.wrap(head, 0, headLen)).toString()
-            true
-        }.getOrDefault(false)
-    }
+    private fun looksLikeText(head: ByteArray, headLen: Int): Boolean =
+        BookFormat.isProbablyTextSample(head, headLen) ||
+            BookFormat.isProbablyWindows1256Sample(head, headLen)
 
     /**
      * Is the source still reachable? For `file://`, the file must
@@ -177,66 +180,69 @@ object InPlaceSource {
                 file
             }
             "content" -> {
-                val dir = workingDir(context.cacheDir, book.id)
-                dir.mkdirs()
-                val (size, lastModified) = sourceInfo(context, uri)
-                val meta = File(dir, ".source-meta")
-                val wantedMeta = metaText(size, lastModified)
-                val existing = dir.listFiles()
-                    ?.firstOrNull { it.isFile && it.name.startsWith("source.") }
-                if (existing != null && meta.takeIf { it.isFile }?.readText() == wantedMeta) {
-                    // Cache hit: the hash (if a previous build
-                    // recorded one) comes from the sidecar, never
-                    // from re-reading the working copy.
-                    runCatching {
-                        File(dir, ".source-sha256").takeIf { it.isFile }
-                            ?.readText()?.takeIf { it.isNotBlank() }
-                            ?.let { onHash?.invoke(it) }
+                val lock = resolveLocks.computeIfAbsent(book.id) { Any() }
+                val (resultFile, computedHash) = synchronized(lock) {
+                    val dir = workingDir(context.cacheDir, book.id)
+                    dir.mkdirs()
+                    val (size, lastModified) = sourceInfo(context, uri)
+                    val meta = File(dir, ".source-meta")
+                    val wantedMeta = metaText(size, lastModified)
+                    val existing = dir.listFiles()
+                        ?.firstOrNull { it.isFile && it.name.startsWith("source.") }
+                    if (existing != null && meta.takeIf { it.isFile }?.readText() == wantedMeta) {
+                        val cachedHash = runCatching {
+                            File(dir, ".source-sha256").takeIf { it.isFile }
+                                ?.readText()?.takeIf { it.isNotBlank() }
+                        }.getOrNull()
+                        return@synchronized existing to cachedHash
                     }
-                    return@withContext existing
-                }
-                val ext = book.filePath.substringAfterLast('.', "")
-                    .takeIf { it.isNotBlank() }
-                    ?: book.originalFileName?.substringAfterLast('.', "")
-                        .orEmpty()
-                val working = workingFile(context.cacheDir, book.id, ext)
-                existing?.takeIf { it != working }?.delete()
-                // Digest while copying (step 2): this build is
-                // already a full read of the source, so the hash
-                // costs nothing here — unlike the import-time
-                // pass it replaces. The sidecar lets later
-                // cache hits report the hash without re-reading.
-                val digest = java.security.MessageDigest.getInstance("SHA-256")
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    working.outputStream().use { output ->
-                        val buf = ByteArray(64 * 1024)
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            output.write(buf, 0, n)
-                            digest.update(buf, 0, n)
+                    val ext = book.filePath.substringAfterLast('.', "")
+                        .takeIf { it.isNotBlank() }
+                        ?: book.originalFileName?.substringAfterLast('.', "")
+                            .orEmpty()
+                    val working = workingFile(context.cacheDir, book.id, ext)
+                    val tmp = File.createTempFile("source-", ".tmp", dir)
+                    try {
+                        val digest = java.security.MessageDigest.getInstance("SHA-256")
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            tmp.outputStream().use { output ->
+                                val buf = ByteArray(64 * 1024)
+                                while (true) {
+                                    val n = input.read(buf)
+                                    if (n < 0) break
+                                    output.write(buf, 0, n)
+                                    digest.update(buf, 0, n)
+                                }
+                            }
+                        } ?: throw IOException("Cannot open in-place source: $uriStr")
+                        existing?.takeIf { it != working }?.delete()
+                        if (working.exists()) working.delete()
+                        if (!tmp.renameTo(working)) {
+                            tmp.copyTo(working, overwrite = true)
+                            tmp.delete()
                         }
+                        meta.writeText(wantedMeta)
+                        val hash = runCatching {
+                            digest.digest().joinToString("") { "%02x".format(it) }.also {
+                                File(dir, ".source-sha256").writeText(it)
+                            }
+                        }.getOrNull()
+                        val strong = BookFormat.detectStrongContent(working)
+                        val finalFile = if (strong != null && strong.extension != ext) {
+                            val renamed = workingFile(context.cacheDir, book.id, strong.extension)
+                            if (working.renameTo(renamed)) renamed else working
+                        } else {
+                            working
+                        }
+                        finalFile to hash
+                    } finally {
+                        if (tmp.exists()) runCatching { tmp.delete() }
                     }
-                } ?: throw IOException("Cannot open in-place source: $uriStr")
-                meta.writeText(wantedMeta)
-                runCatching {
-                    val hash = digest.digest().joinToString("") { "%02x".format(it) }
-                    File(dir, ".source-sha256").writeText(hash)
-                    onHash?.invoke(hash)
                 }
-                // A mislabelled zip container is corrected here, not
-                // at import: the working copy is renamed to the
-                // strongly-sniffed extension so the open path (which
-                // detects by extension first) routes it correctly.
-                // The next resolve finds it via the "source.*" scan
-                // above, so this rename happens at most once per
-                // source revision.
-                val strong = BookFormat.detectStrongContent(working)
-                if (strong != null && strong.extension != ext) {
-                    val renamed = workingFile(context.cacheDir, book.id, strong.extension)
-                    if (working.renameTo(renamed)) return@withContext renamed
+                if (computedHash != null) {
+                    runCatching { onHash?.invoke(computedHash) }
                 }
-                working
+                resultFile
             }
             else -> throw IOException("Unsupported in-place source: $uriStr")
         }

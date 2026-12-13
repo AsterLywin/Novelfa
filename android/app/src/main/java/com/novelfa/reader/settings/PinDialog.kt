@@ -135,6 +135,7 @@ fun PinDialog(
     var error by remember { mutableStateOf<String?>(null) }
     // DataStore-backed manager calls are suspend: run them off the main thread.
     var busy by remember { mutableStateOf(false) }
+    var throttleLoaded by remember { mutableStateOf(mode == PinMode.SETUP) }
     val scope = rememberCoroutineScope()
 
     // Restore a persisted lockout (e.g. the app was force-stopped while
@@ -145,6 +146,7 @@ fun PinDialog(
             Triple(f, until, manager.throttleLockStartedElapsed())
         }.getOrDefault(Triple(0, 0L, 0L))
         PinThrottle.restore(failures, lockedUntil, lockStartedElapsed)
+        throttleLoaded = true
     }
 
     /** Persists the throttle after every change, in the same coroutine. */
@@ -311,7 +313,7 @@ fun PinDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = ::onConfirm, enabled = !busy) {
+            TextButton(onClick = ::onConfirm, enabled = !busy && throttleLoaded) {
                 Text(stringResource(R.string.ok))
             }
         },

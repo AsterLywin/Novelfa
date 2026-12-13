@@ -51,6 +51,7 @@ object EpubParser {
         val items = elements(odoc, OPF_NS, "item")
         var navHref: String? = null
         var ncxHref: String? = null
+        var propCoverHref: String? = null
         for (i in 0 until items.length) {
             val el = items.item(i)
             val id = el.attributes.getNamedItem("id")?.nodeValue?.trim() ?: continue
@@ -60,7 +61,13 @@ object EpubParser {
             val mediaType = el.attributes.getNamedItem("media-type")?.nodeValue
             manifest[id] = href to mediaType
             val props = el.attributes.getNamedItem("properties")?.nodeValue
-            if (props != null && props.split(" ").contains("nav")) navHref = href
+            val propTokens = props?.trim()?.split(Regex("\\s+")).orEmpty()
+            if ("nav" in propTokens) navHref = href
+            if (propCoverHref == null && mediaType?.startsWith("image") == true &&
+                ("cover-image" in propTokens || "cover" in propTokens)
+            ) {
+                propCoverHref = href
+            }
             if (mediaType == "application/x-dtbncx+xml") ncxHref = href
         }
         var coverHref: String? = null
@@ -79,6 +86,7 @@ object EpubParser {
                 }
             }
         }
+        if (coverHref == null) coverHref = propCoverHref
         if (coverHref == null) {
             coverHref = manifest.values.firstOrNull { (h, t) ->
                 t != null && t.startsWith("image") && h.lowercase().contains("cover")
@@ -255,7 +263,7 @@ object EpubParser {
             if (file.length() > MAX_PACKAGE_XML_BYTES) return@runCatching null
             val f2 = secureDocumentBuilderFactory()
             runCatching { f2.setFeature("http://apache.org/xml/features/disallow-doctype-decl", false) }
-            f2.newDocumentBuilder().parse(file.inputStream())
+            file.inputStream().use { f2.newDocumentBuilder().parse(it) }
         }.getOrNull()
 
     /**

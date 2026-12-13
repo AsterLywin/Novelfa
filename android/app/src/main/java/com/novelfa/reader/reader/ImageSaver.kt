@@ -168,7 +168,9 @@ object ImageSaver {
             context.contentResolver.query(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                 arrayOf(MediaStore.Images.Media.DISPLAY_NAME),
-                null, null, null
+                "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?",
+                arrayOf("Pictures/Novelfa%"),
+                null
             )?.use { cursor ->
                 val idx = cursor.getColumnIndex(MediaStore.Images.Media.DISPLAY_NAME)
                 if (idx >= 0) {

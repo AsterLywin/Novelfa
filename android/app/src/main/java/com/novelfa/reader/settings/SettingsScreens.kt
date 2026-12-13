@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.novelfa.reader.findActivity
 import com.novelfa.reader.R
 import com.novelfa.reader.data.BackupApplyResult
 import com.novelfa.reader.data.BackupError
@@ -175,9 +176,11 @@ fun SupportDialog(onDismiss: () -> Unit) {
         text = { Text(stringResource(R.string.thank_you_from_the_bottom_of_our_hearts_for_helping_our)) },
         confirmButton = {
             TextButton(onClick = {
-                context.startActivity(
-                    Intent(Intent.ACTION_VIEW, Uri.parse("http://Daramet.com/NovelFa"))
-                )
+                runCatching {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse("http://Daramet.com/NovelFa"))
+                    )
+                }
                 onDismiss()
             }) {
                 Text(stringResource(R.string.ok_2))
@@ -800,7 +803,7 @@ private fun LanguageSection(viewModel: SettingsViewModel) {
             onSelect = { index ->
                 scope.launch {
                     viewModel.setLocale(context, if (index == 1) "en" else "fa")
-                    (context as? Activity)?.recreate()
+                    context.findActivity()?.recreate()
                 }
             }
         )

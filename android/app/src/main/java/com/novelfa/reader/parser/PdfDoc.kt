@@ -942,24 +942,29 @@ internal class PdfDoc(private val bytes: ByteArray, private val password: String
     }
 
     private fun inflate(data: ByteArray): ByteArray? {
+        val maxInflated = 64 * 1024 * 1024
         for (nowrap in listOf(true, false)) {
+            val inflater = Inflater(nowrap)
             try {
-                val inflater = Inflater(nowrap)
                 inflater.setInput(data)
                 val out = ByteArrayOutputStream()
                 val buf = ByteArray(8192)
+                var total = 0
                 while (!inflater.finished()) {
                     val n = inflater.inflate(buf)
                     if (n == 0) {
                         if (inflater.needsInput()) break else break
                     }
+                    total += n
+                    if (total > maxInflated) return null
                     out.write(buf, 0, n)
                 }
-                inflater.end()
                 if (out.size() > 0) return out.toByteArray()
             } catch (e: Exception) {
                 DiagLog.w("NovelfaPdfDoc", "inflate failed, trying other wrapping", e)
                 // Try the other wrapping.
+            } finally {
+                inflater.end()
             }
         }
         return null

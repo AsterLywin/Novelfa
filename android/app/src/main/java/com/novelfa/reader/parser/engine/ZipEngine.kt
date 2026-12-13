@@ -78,7 +78,7 @@ sealed class ZipKind {
 object ZipEngine : BookEngine {
     override val format: BookFormat = BookFormat.ZIP
 
-    private val imageExtensions = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp")
+    private val imageExtensions = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "avif")
 
     fun classify(source: File, nestedCacheDir: File? = null): ZipKind {
         // Tolerant listing (CbzBook.allEntryNames): one entry

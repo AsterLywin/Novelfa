@@ -295,7 +295,7 @@ object CoverBackfill {
         context: Context,
         pfd: ParcelFileDescriptor,
         scratchDir: File
-    ): File? {
+    ): File? = synchronized(com.novelfa.reader.reader.PdfiumLock) {
         val core = PdfiumCore(context)
         val doc = core.newDocument(pfd)
         try {
@@ -313,9 +313,14 @@ object CoverBackfill {
             val widthPt = core.getPageWidthPoint(doc, 0)
             val heightPt = core.getPageHeightPoint(doc, 0)
             if (widthPt <= 0 || heightPt <= 0) return null
-            val width = 600
-            val height = (heightPt.toFloat() * width / widthPt.toFloat())
+            var width = 600
+            var height = (heightPt.toFloat() * width / widthPt.toFloat())
                 .toInt().coerceAtLeast(1)
+            if (height > 1800) {
+                val scale = 1800f / height.toFloat()
+                height = 1800
+                width = (width * scale).toInt().coerceAtLeast(1)
+            }
             val bitmap = Bitmap.createBitmap(
                 width, height, Bitmap.Config.ARGB_8888
             )

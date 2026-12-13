@@ -47,6 +47,26 @@ object DocxEngine : BookEngine {
     private val imageExtensions = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp")
 
     private const val MAX_COVER_BYTES = 5L * 1024 * 1024
+    private const val MAX_XML_BYTES = 64L * 1024 * 1024
+
+    // Must match DocxParser.MAX_DOCUMENT_XML_BYTES (private there):
+    // a document.xml the engine accepts at import but the parser
+    // refuses at open would import fine and then never open.
+    private const val MAX_DOCUMENT_XML_BYTES = 10L * 1024 * 1024
+
+    private fun readBounded(input: java.io.InputStream, maxBytes: Long): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(32 * 1024)
+        var total = 0L
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > maxBytes) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
 
     override fun metadata(
         source: File,
@@ -59,8 +79,12 @@ object DocxEngine : BookEngine {
         ZipFile(source).use { zf ->
             val documentEntry = zf.getEntry("word/document.xml")
                 ?: throw IllegalArgumentException("DOCX has no word/document.xml: $displayName")
+            if (documentEntry.size > MAX_DOCUMENT_XML_BYTES) {
+                throw IllegalArgumentException("DOCX document.xml exceeds size limit: $displayName")
+            }
             val documentXml = zf.getInputStream(documentEntry).use {
-                it.readBytes().toString(Charsets.UTF_8)
+                readBounded(it, MAX_DOCUMENT_XML_BYTES)?.toString(Charsets.UTF_8)
+                    ?: throw IllegalArgumentException("DOCX document.xml exceeds size limit: $displayName")
             }
             val headings = headingStyle.findAll(documentXml).toList()
             val hasText = textRun.find(documentXml)?.groupValues?.get(1)
@@ -82,8 +106,8 @@ object DocxEngine : BookEngine {
             }
             val title = zf.getEntry("docProps/core.xml")?.let { entry ->
                 val core = zf.getInputStream(entry).use {
-                    it.readBytes().toString(Charsets.UTF_8)
-                }
+                    readBounded(it, MAX_XML_BYTES)?.toString(Charsets.UTF_8)
+                } ?: return@let null
                 coreTitle.find(core)?.groupValues?.get(1)?.trim()
                     ?.takeIf { it.isNotBlank() }
             } ?: fallbackTitle
@@ -106,7 +130,7 @@ object DocxEngine : BookEngine {
         scratchDir: File
     ): File? {
         val relsXml = zf.getEntry("word/_rels/document.xml.rels")?.let { entry ->
-            zf.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }
+            zf.getInputStream(entry).use { readBounded(it, MAX_XML_BYTES)?.toString(Charsets.UTF_8) }
         }
         fun targetFor(id: String): String? {
             if (relsXml == null) return null
@@ -140,8 +164,17 @@ object DocxEngine : BookEngine {
         if (entry.size > MAX_COVER_BYTES) return null
         scratchDir.mkdirs()
         val dest = File(scratchDir, "cover." + entryName.substringAfterLast('.', "jpg"))
-        zf.getInputStream(entry).use { input ->
-            dest.outputStream().use { output -> input.copyTo(output) }
+        val ok = runCatching {
+            zf.getInputStream(entry).use { input ->
+                dest.outputStream().use { output ->
+                    ZipExtract.copyBounded(input, output, MAX_COVER_BYTES, null)
+                }
+            }
+            true
+        }.getOrDefault(false)
+        if (!ok) {
+            runCatching { dest.delete() }
+            return null
         }
         return dest.takeIf { it.exists() && it.length() > 0 }
     }

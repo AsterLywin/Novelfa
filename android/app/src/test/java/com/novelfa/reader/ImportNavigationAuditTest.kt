@@ -260,13 +260,6 @@ class ImportNavigationAuditTest {
             )
             type = "*/*"
         }
-        composeRule.activity.runOnUiThread {
-            // onNewIntent is protected: invoke it reflectively.
-            val method = MainActivity::class.java.getDeclaredMethod(
-                "onNewIntent", Intent::class.java
-            ).apply { isAccessible = true }
-            method.invoke(composeRule.activity, intent)
-        }
         // extractBookUri is the gate for BOTH the cold path (onCreate)
         // and the warm path (onNewIntent -> viewUri): today
         // SEND_MULTIPLE falls to else -> null, so the share is

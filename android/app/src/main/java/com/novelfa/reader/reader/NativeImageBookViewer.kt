@@ -3,6 +3,7 @@ package com.novelfa.reader.reader
 import android.graphics.Bitmap
 import android.graphics.drawable.Animatable
 import android.widget.ImageView
+import com.novelfa.reader.findActivity
 import java.io.ByteArrayOutputStream
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -1372,15 +1373,17 @@ internal fun NativeImageBookViewer(
         scope.launch {
             val target = page.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
             if (isPaged) {
-                if (dualPage && dualPairs != null) {
+                val pairs = dualPairs
+                if (dualPage && pairs != null) {
                     // Step by PAIR, not by page: the buttons call
                     // this with currentPage +/- 1, and stepping a
                     // single page in dual mode would land mid-pair
                     // and break the pairing. The direction comes
                     // from the requested page vs the current one.
+                    if (pairs.isEmpty()) return@launch
                     val dir = if (target > currentPage) 1 else -1
-                    val cur = pairIndexForPage(dualPairs!!, currentPage)
-                    val next = (cur + dir).coerceIn(0, dualPairs!!.size - 1)
+                    val cur = pairIndexForPage(pairs, currentPage)
+                    val next = (cur + dir).coerceIn(0, pairs.size - 1)
                     runCatching { pagerState.animateScrollToPage(next) }
                 } else {
                     runCatching { pagerState.animateScrollToPage(target) }
@@ -1533,7 +1536,7 @@ internal fun NativeImageBookViewer(
     // (notification shade, recents). MainActivity already calls
     // enableEdgeToEdge, so hiding resizes nothing. onDispose
     // restores the bars when the viewer closes.
-    val activity = context as? android.app.Activity
+    val activity = context.findActivity()
     DisposableEffect(chromeVisible) {
         val window = activity?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
@@ -1907,7 +1910,9 @@ internal fun NativeImageBookViewer(
                             singleItem(pagerIdx)
                         }
                     } else {
-                        when (val pair = pairs!![pagerIdx]) {
+                        val pair = pairs?.getOrNull(pagerIdx)
+                        when (pair) {
+                            null -> Unit
                             is DualPair.Single -> Box(turnModifier.fillMaxSize()) {
                                 singleItem(pair.firstPage)
                             }

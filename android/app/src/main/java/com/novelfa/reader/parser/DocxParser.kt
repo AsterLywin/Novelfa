@@ -50,37 +50,7 @@ object DocxParser {
     }
 
     private fun unzip(zip: File, outDir: File, checkCancelled: (() -> Unit)? = null) {
-        java.util.zip.ZipFile(zip).use { zf ->
-            val entries = zf.entries()
-            var entryCount = 0
-            var totalBytes = 0L
-            while (entries.hasMoreElements()) {
-                checkCancelled?.invoke()
-                val entry = entries.nextElement()
-                if (++entryCount > 10_000) {
-                    throw java.io.IOException("Zip entry count exceeds limit: ${entry.name}")
-                }
-                val out = File(outDir, entry.name)
-                val canonicalOut = out.canonicalPath
-                val canonicalDir = outDir.canonicalPath
-                if (!canonicalOut.startsWith(canonicalDir + File.separatorChar)) {
-                    throw java.io.IOException("Zip entry outside target dir: ${entry.name}")
-                }
-                if (entry.isDirectory) {
-                    out.mkdirs()
-                } else {
-                    out.parentFile?.mkdirs()
-                    zf.getInputStream(entry).use { input ->
-                        out.outputStream().use { output ->
-                            totalBytes += input.copyTo(output)
-                            if (totalBytes > 500L * 1024 * 1024) {
-                                throw java.io.IOException("Zip uncompressed size exceeds limit")
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        com.novelfa.reader.parser.engine.ZipExtract.extractAll(zip, outDir, checkCancelled)
     }
 
     fun parse(

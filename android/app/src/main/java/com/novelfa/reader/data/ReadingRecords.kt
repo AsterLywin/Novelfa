@@ -161,11 +161,7 @@ fun readingRecordFor(book: BookEntity, sha256: String, epubId: String?): Reading
         fileName = book.originalFileName ?: File(book.filePath).name,
         chapterIndex = book.lastChapterIndex,
         totalChapters = book.totalChapters,
-        percent = if (book.totalChapters > 0) {
-            (book.lastChapterIndex + 1) * 100.0 / book.totalChapters
-        } else {
-            0.0
-        },
+        percent = progressPercent(book),
         finished = isCompleted(book),
         favorite = book.isFavorite,
         collection = book.collectionName,
@@ -191,8 +187,11 @@ private fun parseInstantMillis(text: String?): Long? {
  */
 fun applyRecordTo(book: BookEntity, record: ReadingRecord): BookEntity? {
     var b = book
-    val total = book.totalChapters
+    val total = if (book.totalChapters > 0) book.totalChapters else record.totalChapters
     if (total > 0) {
+        if (b.totalChapters <= 0) {
+            b = b.copy(totalChapters = total)
+        }
         val target = when {
             record.finished -> total - 1
             record.totalChapters == total -> record.chapterIndex
@@ -207,10 +206,18 @@ fun applyRecordTo(book: BookEntity, record: ReadingRecord): BookEntity? {
             b = b.copy(lastChapterIndex = target, lastAnchor = null)
         }
         val needsOpened = record.finished || b.lastChapterIndex > book.lastChapterIndex
-        if (needsOpened && b.lastOpenedDate.isNullOrEmpty() && record.updatedAt > 0) {
-            b = b.copy(
-                lastOpenedDate = Instant.ofEpochMilli(record.updatedAt).toString()
-            )
+        if (needsOpened && b.lastOpenedDate.isNullOrEmpty()) {
+            val ts = if (record.updatedAt > 0) {
+                Instant.ofEpochMilli(record.updatedAt).toString()
+            } else {
+                // No timestamp in the record: fall back to the
+                // book's own dateAdded, not now — a restored
+                // book must not jump to the top of RECENT as
+                // if it were just opened.
+                b.dateAdded.takeIf { it.isNotBlank() }
+                    ?: Instant.now().toString()
+            }
+            b = b.copy(lastOpenedDate = ts)
         }
     }
     if (record.favorite && !b.isFavorite) b = b.copy(isFavorite = true)

@@ -86,10 +86,11 @@ class CollectionManager(
         }
     }
 
-    /** Rename a collection: updates every book carrying [old] (blank -> throw). */
+    /** Rename a collection: updates every book carrying [old] (blank/too long -> throw). */
     suspend fun renameCollection(old: String, new: String) {
         val clean = new.trim()
         if (clean.isEmpty()) throw CollectionException(R.string.collection_name_blank)
+        if (clean.length > 60) throw CollectionException(R.string.collection_name_too_long)
         val existing = allCollectionNames()
         // Renaming onto an existing collection would silently merge the two
         // with no way back — refuse instead.
