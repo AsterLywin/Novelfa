@@ -31,6 +31,7 @@ import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.novelfa.reader.R
 
 /**
@@ -124,11 +125,17 @@ private fun RankTitleRow(title: XpTitle, level: XpLevel, isEnglishUi: Boolean) {
             .fillMaxWidth()
             .padding(vertical = 6.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // Baseline-aligned (see rankIconBaselineModifier): centre
+        // alignment on the tall Vazirmatn text node left the icon
+        // below the rank name.
+        Row {
             // Like the eternity marks below (RankMarkRow), each title has
             // its own drawn icon: filled when achieved or current, outline
             // only while locked.
-            RankIcon(rankIndex = title.index, size = 30.dp, earned = !locked)
+            RankIcon(
+                rankIndex = title.index, size = 30.dp, earned = !locked,
+                modifier = rankIconBaselineModifier(16.sp)
+            )
             Spacer(modifier = Modifier.width(12.dp))
             Text(
                 text = title.displayName(isEnglishUi),
@@ -148,10 +155,13 @@ private fun RankTitleRow(title: XpTitle, level: XpLevel, isEnglishUi: Boolean) {
                 } else {
                     MaterialTheme.colorScheme.onSurface
                 },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).alignByBaseline()
             )
             Spacer(modifier = Modifier.width(8.dp))
-            StarRow(fill = fill, starSize = 15.dp)
+            StarRow(
+                fill = fill, starSize = 15.dp,
+                modifier = rankIconBaselineModifier(16.sp)
+            )
         }
         Column(modifier = Modifier.padding(start = 42.dp)) {
             if (unlockedThemes.isNotEmpty()) {
@@ -224,7 +234,7 @@ private fun RankMarkRow(mark: EternityMark, level: XpLevel, isEnglishUi: Boolean
             .fillMaxWidth()
             .padding(vertical = 6.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row {
             Text(
                 text = mark.displayName(isEnglishUi),
                 // Same trim as the title row above: without it the
@@ -241,10 +251,13 @@ private fun RankMarkRow(mark: EternityMark, level: XpLevel, isEnglishUi: Boolean
                 } else {
                     MaterialTheme.colorScheme.onSurface
                 },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).alignByBaseline()
             )
             Spacer(modifier = Modifier.width(8.dp))
-            EternityMarkIcon(markIndex = mark.index, size = 30.dp, earned = !locked)
+            EternityMarkIcon(
+                markIndex = mark.index, size = 30.dp, earned = !locked,
+                modifier = rankIconBaselineModifier(16.sp)
+            )
         }
         Column(modifier = Modifier.padding(end = 38.dp)) {
             Spacer(modifier = Modifier.height(2.dp))

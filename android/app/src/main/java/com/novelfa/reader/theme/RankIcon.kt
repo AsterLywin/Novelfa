@@ -1,10 +1,12 @@
 package com.novelfa.reader.theme
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -19,6 +21,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 
 /**
  * One drawn icon per XP rank title (12), same mechanism as
@@ -60,6 +63,27 @@ fun RankIcon(rankIndex: Int, size: Dp, earned: Boolean, modifier: Modifier = Mod
             drawRankIcon(rankIndex.coerceIn(0, 11), earned, outline, colors)
         }
     }
+}
+
+/**
+ * Aligns a rank/mark icon's centre on the visible glyphs of the
+ * title text beside it. The text must carry `alignByBaseline()`;
+ * this modifier declares the icon's alignment line (the text
+ * baseline) half its height plus ~0.2em below its top, because
+ * the glyph centre sits ~0.2em above the baseline in both Persian
+ * and Latin titles — so the icon centre lands on the glyph centre.
+ *
+ * Why not Row CenterVertically + trimmed line height (the previous
+ * fix): Vazirmatn's ascent+descent is ~1.56em, so the trimmed text
+ * node is far taller than the glyphs and its centre is not the
+ * glyphs' centre — on device the icon sat visibly below the rank
+ * name (user screenshot 2026-12-13). Baseline alignment is exact
+ * at any font scale.
+ */
+@Composable
+fun RowScope.rankIconBaselineModifier(fontSize: TextUnit): Modifier {
+    val liftPx = with(LocalDensity.current) { (fontSize * 0.2f).roundToPx() }
+    return Modifier.alignBy { it.measuredHeight / 2 + liftPx }
 }
 
 /** 4-point sparkle, concave diamond, first point at the top. */
