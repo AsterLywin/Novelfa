@@ -67,6 +67,10 @@ fun formatSpeakerLine(marker: String, text: String): String {
     return when (marker) {
         "" -> t
         "«»" -> "«$t»"
+        // Decorative markers flank both ends (Aster 2026-12-13:
+        // the star sat only on one side and looked unbalanced);
+        // dash and quote mark stay as a leading attribution sign.
+        "✦", "•" -> "$marker $t $marker"
         else -> "$marker $t"
     }
 }
