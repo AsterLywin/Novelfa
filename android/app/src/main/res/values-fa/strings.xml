@@ -460,9 +460,12 @@
     <string name="quote_card_save">ذخیره</string>
     <string name="quote_card_saved">کارت در Pictures/Novelfa ذخیره شد</string>
     <string name="quote_card_failed">ساخت کارت ممکن نشد</string>
-    <string name="quote_card_speaker">این دیالوگ را چه کسی گفته؟ (اختیاری)</string>
-    <string name="quote_card_speaker_hint">مثلاً سوبارو ناتسوکی</string>
-    <string name="quote_card_book">اسم کتاب (قابل ویرایش، خالی یعنی بدون اسم)</string>
+    <string name="quote_card_speaker">خط دوم زیر نقل‌قول (اختیاری)</string>
+    <string name="quote_card_speaker_hint">مثلاً گوینده‌ی دیالوگ — سوبارو ناتسوکی</string>
+    <string name="quote_card_book">خط اول زیر نقل‌قول (اختیاری)</string>
+    <string name="quote_card_book_hint">با اسم کتاب پر شده — هر چیزی بنویسید یا خالی‌اش کنید</string>
+    <string name="quote_card_marker">نشانه‌ی خط دوم</string>
+    <string name="quote_card_marker_none">بدون نشانه</string>
     <string name="translate_no_app">مترجمی پیدا نشد</string>
     <string name="comic_capture">ذخیره‌ی صفحه</string>
     <string name="comic_page_saved">صفحه ذخیره شد: %1$s</string>
