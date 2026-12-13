@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import com.novelfa.reader.findActivity
 import com.novelfa.reader.R
 import com.novelfa.reader.data.BackupApplyResult
+import com.novelfa.reader.data.CacheStorage
 import com.novelfa.reader.data.BackupError
 import com.novelfa.reader.data.BackupPreview
 import com.novelfa.reader.data.BackupService
@@ -87,7 +88,9 @@ import com.novelfa.reader.domain.XpRank
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Route Routes.SETTINGS: app theme, accent ([AccentSheet]), character theme
@@ -132,6 +135,11 @@ fun SettingsRoute(
             item { LanguageSection(viewModel) }
             item { ImportSection(viewModel) }
             item { LibrarySection(viewModel) }
+            item {
+                StorageSection(
+                    notify = { msg -> scope.launch { snackbar.showSnackbar(msg) } }
+                )
+            }
             item { SupportSection(viewModel) }
             item {
                 PinSection(
@@ -904,6 +912,118 @@ private fun LibrarySection(viewModel: SettingsViewModel) {
         Text(
             text = stringResource(R.string.library_file_name_title_desc),
             style = MaterialTheme.typography.bodyMedium
+        )
+    }
+}
+
+/**
+ * Storage (2026-12-13, Koma's cache inspector in Novelfa's
+ * form): the app cache by kind — covers, materialized nested
+ * archives, in-place working copies, temp — with a one-tap
+ * clear behind a confirmation. Everything listed is
+ * regenerable (see CacheStorage), so the clear can never
+ * lose a book or progress; the description says so, because
+ * a bare "clear cache" next to a big number reads like data
+ * loss. Sizes are measured on IO when the section appears
+ * and re-measured after a clear.
+ */
+@Composable
+private fun StorageSection(notify: (String) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var report by remember { mutableStateOf<CacheStorage.Report?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    val clearedFmt = stringResource(R.string.storage_cleared)
+
+    LaunchedEffect(Unit) {
+        report = withContext(Dispatchers.IO) {
+            CacheStorage.report(context.cacheDir)
+        }
+    }
+
+    fun categoryLabel(key: String): Int = when (key) {
+        CacheStorage.KEY_COVERS -> R.string.storage_cache_covers
+        CacheStorage.KEY_NESTED -> R.string.storage_cache_nested
+        CacheStorage.KEY_IN_PLACE -> R.string.storage_cache_in_place
+        CacheStorage.KEY_TEMP -> R.string.storage_cache_temp
+        else -> R.string.storage_cache_other
+    }
+
+    SectionCard(title = stringResource(R.string.storage_section), icon = AppIconKind.Stack) {
+        val current = report
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.storage_cache_total),
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = current?.let { CacheStorage.formatBytes(it.totalBytes) } ?: "…",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (current != null && current.categories.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            for (category in current.categories) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(categoryLabel(category.key)),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = CacheStorage.formatBytes(category.bytes),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.storage_clear_desc),
+            style = MaterialTheme.typography.bodyMedium
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        ActionButton(
+            label = stringResource(R.string.storage_clear_cache),
+            icon = AppIconKind.Trash,
+            primary = false,
+            enabled = !busy && (current?.totalBytes ?: 0L) > 0L,
+            modifier = Modifier.fillMaxWidth()
+        ) { confirmClear = true }
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text(stringResource(R.string.storage_clear_confirm_title)) },
+            text = { Text(stringResource(R.string.storage_clear_confirm_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmClear = false
+                        busy = true
+                        scope.launch {
+                            val freed = withContext(Dispatchers.IO) {
+                                CacheStorage.clear(context.cacheDir)
+                            }
+                            report = withContext(Dispatchers.IO) {
+                                CacheStorage.report(context.cacheDir)
+                            }
+                            busy = false
+                            notify(clearedFmt.format(CacheStorage.formatBytes(freed)))
+                        }
+                    }
+                ) { Text(stringResource(R.string.storage_clear_cache)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
         )
     }
 }
