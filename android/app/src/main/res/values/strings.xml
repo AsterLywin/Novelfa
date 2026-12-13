@@ -40,6 +40,8 @@
     <string name="dark_mode">Dark mode</string>
     <string name="light_mode">Light mode</string>
     <string name="add_book">Add book</string>
+    <string name="add_folder">Add series folder</string>
+    <string name="folder_no_books">No supported books found in this folder.</string>
     <string name="start_over">Start over?</string>
     <string name="couldn_t_open_the_book">"Couldn\'t open the book:
 "</string>
@@ -371,6 +373,18 @@
     <string name="library_section">Library</string>
     <string name="library_file_name_title">Show file name instead of book title</string>
     <string name="library_file_name_title_desc">In the library, show the cleaned file name instead of the title stored inside the file. Turn off to show the stored title again.</string>
+    <string name="storage_section">Storage</string>
+    <string name="storage_cache_total">App cache</string>
+    <string name="storage_cache_covers">Covers</string>
+    <string name="storage_cache_nested">Nested archives</string>
+    <string name="storage_cache_in_place">In-place working copies</string>
+    <string name="storage_cache_temp">Temporary files</string>
+    <string name="storage_cache_other">Other</string>
+    <string name="storage_clear_cache">Clear cache</string>
+    <string name="storage_clear_desc">The cache only holds rebuildable data (covers, extracted archives, working copies). Clearing it never deletes books or reading progress; the next open rebuilds what it needs.</string>
+    <string name="storage_clear_confirm_title">Clear the app cache?</string>
+    <string name="storage_clear_confirm_body">Books and reading progress are not affected. Covers and working copies are rebuilt automatically when needed.</string>
+    <string name="storage_cleared">Cache cleared: %1$s freed</string>
     <string name="fast_import">Fast import</string>
     <string name="fast_import_desc">Import finishes sooner: each book is read once, and any missing cover is built in the background. Turned off, the import waits for the cover before finishing.</string>
     <string name="import_in_place">Read in place (no copy)</string>
@@ -403,6 +417,7 @@
     <string name="comic_sharpen_desc">Lines and details look sharper and clearer.</string>
     <string name="comic_zoom">Zoom</string>
     <string name="comic_dual_page">Dual page</string>
+    <string name="comic_dual_solo_cover">Solo cover</string>
     <string name="comic_filter_gray">Grayscale</string>
     <string name="comic_filter_contrast">Contrast</string>
     <string name="comic_filter_invert">Negative</string>
