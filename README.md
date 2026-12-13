@@ -5,8 +5,8 @@
 <h1 align="center">ناول‌فا | Novelfa</h1>
 
 <p align="center">
-  <b>کتاب‌خوان فارسی برای اندروید — EPUB، PDF، کمیک (CBZ/ZIP)، TXT، Markdown و DOCX — با پشتیبانی کامل از راست‌به‌چپ</b><br/>
-  <i>A Persian EPUB reader with first-class RTL support — for Android.</i><br/>
+  <b>کتاب‌خوان کامل اندروید — رمان، داستان، کتاب، مانگا و کمیک در هر زبانی: EPUB، PDF، CBZ/CBR، TXT، Markdown، DOCX، FB2 و RTF</b><br/>
+  <i>A complete book &amp; story file reader for Android — novels, manga and comics in any language, with first-class RTL and LTR support.</i><br/>
   🇬🇧 <a href="README.en.md">English</a>
 </p>
 
@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/Platform-Android-3DDC84?logo=android&logoColor=white" alt="Platform"/>
   <img src="https://img.shields.io/badge/Android-Kotlin%202.0.20%20%7C%20Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white" alt="Android stack"/>
   <img src="https://img.shields.io/badge/Android-Min%20SDK%2029%20%7C%20Target%2035-3DDC84?logo=android&logoColor=white" alt="Android SDK"/>
-  <img src="https://img.shields.io/badge/Version-1.0.1-4C8DFF" alt="Version"/>
+  <img src="https://img.shields.io/badge/Version-1.0.3-4C8DFF" alt="Version"/>
   <img src="https://img.shields.io/badge/Status-In%20Development-F48C06" alt="Status"/>
   <img src="https://img.shields.io/badge/UI-FA%20%7C%20EN-2EA043" alt="UI languages"/>
   <img src="https://img.shields.io/badge/License-GPL--3.0-4C8DFF" alt="License"/>
@@ -35,7 +35,7 @@
 
 ## 📖 درباره‌ی پروژه
 
-**ناول‌فا** یک کتاب‌خوان فارسی است؛ کتابخانه‌ای شخصی برای رمان‌ها و کتاب‌های الکترونیک که مطالعه را از باز کردن یک فایل ساده فراتر می‌برد: تم‌های کاراکتری روز و شب، کالکشن‌بندی کتاب‌ها، سیستم XP و رتبه، قفل خصوصی برای کتاب‌های شخصی و پشتیبان‌گیری قابل‌حمل — همه دور یک هدف جمع شده‌اند: مطالعه‌ی راحت و لذت‌بخش کتاب فارسی، با پشتیبانی کامل از متن و چیدمان راست‌به‌چپ.
+**ناول‌فا** دیگر فقط یک رمان‌خوان فارسی نیست؛ یک **کتاب‌خوان کامل** است برای هر فایل کتاب و داستان — رمان و وب‌ناول، کتاب الکترونیک، مانگا، مانهوا و کمیک، اسناد و فایل‌های متنی — به **هر زبانی**: فارسی و عربی با چیدمان کامل راست‌به‌چپ، انگلیسی و زبان‌های چپ‌به‌راست، و حتی متن‌های CJK. جهت و چیدمان هر کتاب خودکار از روی زبانش تشخیص داده می‌شود و رابط کاربری فارسی و انگلیسی است. دور این هسته، کتابخانه‌ای شخصی ساخته شده: تم‌های کاراکتری روز و شب، کالکشن‌بندی، سیستم XP و رتبه، هایلایت و یادداشت، قفل خصوصی و پشتیبان‌گیری قابل‌حمل — همه برای مطالعه‌ی راحت و لذت‌بخش، در هر زبان و هر قالبی.
 
 این ریپو **نسخه‌ی اندروید** ناول‌فاست که **[AsterLywin](https://github.com/AsterLywin)** توسعه می‌دهد. پروژه بر پایه‌ی کتاب‌خوان ویندوزی **[NovelFaReader](https://github.com/ali1234536/NovelFaReader)** اثر **[ali1234536](https://github.com/ali1234536)** ساخته شده است؛ نسخه‌ی ویندوز در این ریپو نیست و در ریپوی اصلی علی زندگی می‌کند.
 
@@ -43,13 +43,14 @@
 
 | | |
 |---|---|
-| 📚 **فرمت کتاب** | EPUB · PDF · CBZ/ZIP · TXT · Markdown · DOCX |
+| 📚 **فرمت کتاب** | EPUB · PDF · CBZ/ZIP · CBR/RAR · TXT · Markdown · DOCX · FB2/FBZ · RTF |
+| 🌍 **زبان کتاب** | هر زبان — راست‌به‌چپ (فارسی، عربی…) و چپ‌به‌راست (انگلیسی…) با تشخیص خودکار جهت |
 | 🖼️ **نمایشگر بومی** | PDF و کمیک با موتور PDFium و رندر بومی، بدون تبدیل به EPUB |
 | 📱 **پلتفرم** | اندروید (Kotlin + Jetpack Compose) |
 | 🌐 **زبان رابط کاربری** | فارسی (راست‌به‌چپ) · انگلیسی (چپ‌به‌راست) |
 | 💾 **فایل پشتیبان** | ‎`.novelfabak` — قابل انتقال بین دستگاه‌ها |
 | ⭐ **سیستم پیشرفت** | XP و ۱۲ عنوان رتبه + نشانه‌های ابدیت |
-| 🚧 **وضعیت** | در حال توسعه — نسخه‌ی ۱٫۰٫۰ |
+| 🚧 **وضعیت** | در حال توسعه — نسخه‌ی ۱٫۰٫۳ |
 
 ### فهرست
 
@@ -71,7 +72,8 @@
 ### 📚 مطالعه
 
 - رندر کامل EPUB با جهت و چیدمان خودکار بر اساس زبان کتاب (راست‌به‌چپ / چپ‌به‌راست)
-- کتاب‌های TXT، Markdown و DOCX هم خوانده می‌شوند و به همان جریان مطالعه‌ی متنی تبدیل می‌شوند
+- کتاب‌های TXT، Markdown، DOCX، FB2/FBZ و RTF هم خوانده می‌شوند و به همان جریان مطالعه‌ی متنی تبدیل می‌شوند؛ تشخیص قالب از روی محتوای فایل هم انجام می‌شود، نه فقط پسوند
+- جستجو در متن کتاب، هایلایت و یادداشت روی متن، و ساخت کارت نقل‌قول از متن انتخاب‌شده
 - دو حالت مطالعه: **عمودی** (اسکرول پیوسته یا تک‌بخشی) و **افقیِ ورق‌زدنی** (صفحه‌به‌صفحه)
 - تناسب خودکار تصاویر با صفحه در حالت ورق‌زدنی — بدون صفحه‌ی خالی یا تصویر بریده
 - تنظیم جدا برای هر کتاب: فونت، اندازه‌ی متن (دکمه‌های ‎A+/A−‎ و کادر عددی، با هشدار رسیدن به حد ۱۰ تا ۷۲)، فاصله‌ی خطوط و حاشیه‌ها
@@ -79,14 +81,16 @@
 - ادامه‌ی مطالعه دقیقاً از آخرین موقعیت، با نوار پیشرفت فصل‌به‌فصل
 - فهرست بخش‌ها با شماره‌ی هر بخش و نمایش بخش جاری
 - ورق‌زدن با کشیدن انگشت و با ضربه (ربع‌های کناری ورق می‌زنند، نیمه‌ی میانی خنثی است، لینک‌ها ورق نمی‌زنند) و بازیابی خودکار صفحه‌بندی در صورت خرابی
-- **نمایشگر بومی صفحه‌ای برای PDF و کمیک (CBZ/ZIP):** رندر بومی با PDFium — صفحه‌های اسکن‌شده به‌صورت تصویر، فهرست PDF، رمز PDF در خود نمایشگر پرسیده می‌شود (فقط همان جلسه، ذخیره نمی‌شود) و رمز ZIP هم همان‌جا باز می‌شود
-- حالت‌های نمایشگر بومی: ورق‌زدنی، نوار عمودی و افقی، دوصفحه‌ای؛ زوم انگشتی برای همه‌ی صفحه‌ها (نه فقط صفحه‌ی جاری)، زوم دوبار ضربه با انیمیشن، برش دستی حاشیه، فیلترها (خاکستری/کنتراست/معکوس) و چرخش صفحه
+- **نمایشگر بومی صفحه‌ای برای PDF و کمیک (CBZ/ZIP و CBR/RAR):** رندر بومی با PDFium — صفحه‌های اسکن‌شده به‌صورت تصویر، فهرست PDF، رمز PDF در خود نمایشگر پرسیده می‌شود (فقط همان جلسه، ذخیره نمی‌شود) و رمز ZIP هم همان‌جا باز می‌شود؛ آرشیوهای تو‌در‌تو (چپتر داخل چپتر) هم باز می‌شوند
+- حالت‌های نمایشگر بومی: ورق‌زدنی، نوار عمودی و افقی، دوصفحه‌ای با جلد جدا؛ زوم انگشتی برای همه‌ی صفحه‌ها (نه فقط صفحه‌ی جاری)، زوم دوبار ضربه با انیمیشن، برش دستی حاشیه، فیلترها (خاکستری/کنتراست/معکوس) و چرخش صفحه
 - کمیک‌های AVIF با دیکدر بومی خوانده می‌شوند؛ کتابخانه‌های ازپیش‌ساخته‌شده در ریپو هست، پس برای بیلد به NDK نیاز نیست
 
 ### 🗂️ کتابخانه و کالکشن‌ها
 
 - جستجو، مرتب‌سازی و تب‌های همه‌ی کتاب‌ها / در حال مطالعه / تمام‌شده / علاقه‌مندی‌ها / اخیراً بازشده
-- ایمپورت تکی و گروهی EPUB، PDF، CBZ/ZIP، TXT، Markdown و DOCX، با دیالوگ تأیید بازنویسی برای کتاب‌های تکراری
+- ایمپورت تکی و گروهی همه‌ی قالب‌ها، با دیالوگ تأیید بازنویسی برای کتاب‌های تکراری
+- **افزودن پوشه‌ی سری:** یک پوشه انتخاب کنید تا همه‌ی کتاب‌های داخلش (با زیرپوشه‌ها) درجا و بدون کپی ثبت شوند — انتخاب دوباره‌ی همان پوشه فقط چپترهای جدید را اضافه می‌کند
+- بخش «حافظه» در تنظیمات: حجم کش به تفکیک نوع و پاک‌کردن آن با یک ضربه
 - باز کردن مستقیم فایل از فایل‌منیجر اندروید و ایمپورت خودکار؛ حالت «خواندن در محل» (اختیاری، پیش‌فرض خاموش) کتاب را بدون کپی‌کردن باز می‌کند و فایل اصلی را دست نمی‌زند
 - انتخاب چندتایی و حذف گروهی کتاب‌ها
 - کالکشن‌های شخصی: ساخت، تغییر نام، سنجاق‌کردن، آمار هر مجموعه و «ادامه‌ی مطالعه» در هر کالکشن
@@ -246,7 +250,7 @@ cd android
 gradlew.bat assembleDebug
 ```
 
-> 📦 پکیج: `com.novelfa.reader` · ‎`minSdk 29` · ‎`targetSdk 35` · نسخه‌ی ۱٫۰٫۰
+> 📦 پکیج: `com.novelfa.reader` · ‎`minSdk 29` · ‎`targetSdk 35` · نسخه‌ی ۱٫۰٫۳
 
 > ⚠️ خروجی‌های Release بدون keystore **امضا نشده** هستند؛ هرگز APK امضانشده را در Play آپلود نکنید (راهنما: [`docs/PLAY-RELEASE.md`](docs/PLAY-RELEASE.md)).
 
@@ -256,9 +260,9 @@ gradlew.bat assembleDebug
 
 ## 🌍 English Summary
 
-**Novelfa** is a Persian EPUB reader with first-class RTL support, for Android. This repository holds the native Kotlin / Jetpack Compose app (`minSdk 29`, `targetSdk 35`), developed by **AsterLywin**. It is based on **[NovelFaReader](https://github.com/ali1234536/NovelFaReader)**, the original Windows WPF app by **ali1234536**; the Windows app itself is not in this repository.
+**Novelfa** is a complete book & story file reader for Android — novels and web novels, e-books, manga, manhwa and comics, documents and text files, in any language: Persian and Arabic with full RTL layout, English and other LTR languages, even CJK text. Each book's direction is detected automatically; the UI is Persian/English. This repository holds the native Kotlin / Jetpack Compose app (`minSdk 29`, `targetSdk 35`), developed by **AsterLywin**. It is based on **[NovelFaReader](https://github.com/ali1234536/NovelFaReader)**, the original Windows WPF app by **ali1234536**; the Windows app itself is not in this repository.
 
-Highlights: EPUB, PDF, CBZ/ZIP, TXT, Markdown and DOCX; a native page viewer for PDF and comics (PDFium rendering, global finger zoom, manual crop, filters, dual-page and strips); per-book reading settings, vertical & paged reading modes, collections, 7 day/night character themes with animated particles and emblem artwork, secret unlockable themes, an XP rank system (12 titles × 5 fractional stars, eternity marks past 27,000 XP), PIN lock, custom fonts, full FA/EN bilingual UI, and a validated backup format (`.novelfabak`) that carries fonts, avatar, total XP, secret themes and per-book reading records between devices — re-import a book and it resumes exactly where you left off.
+Highlights: EPUB, PDF, CBZ/ZIP, CBR/RAR, TXT, Markdown, DOCX, FB2/FBZ and RTF; in-book search, highlights, notes and quote cards; series-folder import (a whole folder registered in place, no copying); a storage section showing cache size by kind with one-tap clear; a native page viewer for PDF and comics (PDFium rendering, global finger zoom, manual crop, filters, dual-page and strips); per-book reading settings, vertical & paged reading modes, collections, 7 day/night character themes with animated particles and emblem artwork, secret unlockable themes, an XP rank system (12 titles × 5 fractional stars, eternity marks past 27,000 XP), PIN lock, custom fonts, full FA/EN bilingual UI, and a validated backup format (`.novelfabak`) that carries fonts, avatar, total XP, secret themes and per-book reading records between devices — re-import a book and it resumes exactly where you left off.
 
 The full English version of this document is in [README.en.md](README.en.md).
 

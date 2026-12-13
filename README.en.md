@@ -5,8 +5,8 @@
 <h1 align="center">Novelfa | ناول‌فا</h1>
 
 <p align="center">
-  <b>A Persian reader for Android — EPUB, PDF, comics (CBZ/ZIP), TXT, Markdown and DOCX — with first-class RTL support</b><br/>
-  <i>کتاب‌خوان EPUB فارسی با پشتیبانی کامل از راست‌به‌چپ — برای اندروید.</i><br/>
+  <b>A complete book &amp; story file reader for Android — novels, manga and comics in any language: EPUB, PDF, CBZ/CBR, TXT, Markdown, DOCX, FB2 and RTF</b><br/>
+  <i>کتاب‌خوان کامل اندروید برای هر فایل کتاب و داستان، در هر زبانی — با پشتیبانی کامل راست‌به‌چپ و چپ‌به‌راست.</i><br/>
   🇮🇷 <a href="README.md">فارسی</a>
 </p>
 
@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/Platform-Android-3DDC84?logo=android&logoColor=white" alt="Platform"/>
   <img src="https://img.shields.io/badge/Android-Kotlin%202.0.20%20%7C%20Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white" alt="Android stack"/>
   <img src="https://img.shields.io/badge/Android-Min%20SDK%2029%20%7C%20Target%2035-3DDC84?logo=android&logoColor=white" alt="Android SDK"/>
-  <img src="https://img.shields.io/badge/Version-1.0.1-4C8DFF" alt="Version"/>
+  <img src="https://img.shields.io/badge/Version-1.0.3-4C8DFF" alt="Version"/>
   <img src="https://img.shields.io/badge/Status-In%20Development-F48C06" alt="Status"/>
   <img src="https://img.shields.io/badge/UI-FA%20%7C%20EN-2EA043" alt="UI languages"/>
   <img src="https://img.shields.io/badge/License-GPL--3.0-4C8DFF" alt="License"/>
@@ -35,7 +35,7 @@
 
 ## 📖 About
 
-**Novelfa** is a Persian reader: a personal library for novels and e-books that goes beyond opening a file — day/night character themes, book collections, an XP rank system, a private lock for personal books, and a portable backup — all built around one goal: comfortable, enjoyable reading of Persian books, with full RTL text and layout support.
+**Novelfa** is no longer just a Persian novel reader — it is a **complete book reader** for every book and story file: novels and web novels, e-books, manga, manhwa and comics, documents and text files, in **any language** — Persian and Arabic with full RTL layout, English and other LTR languages, even CJK text. Each book's direction and layout are detected automatically from its language, and the UI is Persian/English. Around that core sits a personal library: day/night character themes, collections, an XP rank system, highlights and notes, a private lock, and a portable backup — all for comfortable, enjoyable reading in any language and any format.
 
 This repository holds the **Android version** of Novelfa, developed by **[AsterLywin](https://github.com/AsterLywin)**. The project is based on **[NovelFaReader](https://github.com/ali1234536/NovelFaReader)**, the original Windows WPF app by **[ali1234536](https://github.com/ali1234536)**; the Windows app itself is not in this repository — it lives upstream with Ali.
 
@@ -43,13 +43,14 @@ This repository holds the **Android version** of Novelfa, developed by **[AsterL
 
 | | |
 |---|---|
-| 📚 **Book formats** | EPUB · PDF · CBZ/ZIP · TXT · Markdown · DOCX |
+| 📚 **Book formats** | EPUB · PDF · CBZ/ZIP · CBR/RAR · TXT · Markdown · DOCX · FB2/FBZ · RTF |
+| 🌍 **Book languages** | Any language — RTL (Persian, Arabic…) and LTR (English…) with automatic direction detection |
 | 🖼️ **Native viewer** | PDF and comics with the PDFium engine and native rendering, no EPUB conversion |
 | 📱 **Platform** | Android (Kotlin + Jetpack Compose) |
 | 🌐 **UI languages** | Persian (RTL) · English (LTR) |
 | 💾 **Backup file** | ‎`.novelfabak` — portable between devices |
 | ⭐ **Progression** | XP and 12 rank titles + eternity marks |
-| 🚧 **Status** | In development — version 1.0.1 |
+| 🚧 **Status** | In development — version 1.0.3 |
 
 ### Contents
 
@@ -70,7 +71,8 @@ This repository holds the **Android version** of Novelfa, developed by **[AsterL
 ### 📚 Reading
 
 - Full EPUB rendering with automatic direction and layout from the book's own language (RTL / LTR)
-- TXT, Markdown and DOCX books are read too, converted into the same text-reading flow
+- TXT, Markdown, DOCX, FB2/FBZ and RTF books are read too, converted into the same text-reading flow; formats are also detected from file content, not just the extension
+- In-book search, highlights and notes on the text, and quote cards built from a selection
 - Two reading modes: **vertical** (continuous scroll or single-section) and **horizontal paged** (page-by-page)
 - Images sized to the page in paged mode — no blank pages, no cropped images
 - Per-book settings: font, text size (A+/A− buttons and numeric box, with a notice at the 10–72 limits), line spacing and margins
@@ -78,14 +80,16 @@ This repository holds the **Android version** of Novelfa, developed by **[AsterL
 - Resume exactly at the last position, with a per-chapter progress bar
 - Chapter list with a number chip per chapter and the current chapter highlighted
 - Page-turn by finger drag and by tap (outer quarters turn, middle half is inert, links never turn) with automatic pagination recovery on failure
-- **Native page viewer for PDF and comics (CBZ/ZIP):** native PDFium rendering — scanned pages as images, PDF outline, a PDF password asked in the viewer itself (session-only, never stored), and ZIP passwords opened there too
-- Native viewer modes: paged, vertical and horizontal strips, dual-page; finger zoom applies to all pages (not just the current one), animated double-tap zoom, manual margin crop, filters (grey/contrast/invert) and page rotation
+- **Native page viewer for PDF and comics (CBZ/ZIP and CBR/RAR):** native PDFium rendering — scanned pages as images, PDF outline, a PDF password asked in the viewer itself (session-only, never stored), and ZIP passwords opened there too; nested archives (chapter inside chapter) open as well
+- Native viewer modes: paged, vertical and horizontal strips, dual-page with solo cover; finger zoom applies to all pages (not just the current one), animated double-tap zoom, manual margin crop, filters (grey/contrast/invert) and page rotation
 - AVIF comics use a native decoder; prebuilt libraries ship in the repo, so no NDK is needed to build
 
 ### 🗂️ Library & Collections
 
 - Search, sorting, and tabs for all books / reading / finished / favorites / recently opened
-- Single and batch import of EPUB, PDF, CBZ/ZIP, TXT, Markdown and DOCX, with an overwrite-confirmation dialog for duplicates
+- Single and batch import of every format, with an overwrite-confirmation dialog for duplicates
+- **Series-folder import:** pick one folder and every book inside it (subfolders included) is registered in place, with no copying — picking the same folder again adds only the new chapters
+- A Storage section in Settings: cache size by kind, cleared with one tap
 - Open a file directly from Android's file manager with automatic import; optional in-place reading (off by default) opens a book without copying it and never touches the original file
 - Multi-select and batch delete
 - Personal collections: create, rename, pin, per-collection stats, and "continue reading" inside each collection
@@ -245,7 +249,7 @@ cd android
 gradlew.bat assembleDebug
 ```
 
-> 📦 Package: `com.novelfa.reader` · ‎`minSdk 29` · ‎`targetSdk 35` · version 1.0.1
+> 📦 Package: `com.novelfa.reader` · ‎`minSdk 29` · ‎`targetSdk 35` · version 1.0.3
 
 > ⚠️ Release outputs are **unsigned** unless a keystore is configured; never upload an unsigned APK to Play (guide: [`docs/PLAY-RELEASE.md`](docs/PLAY-RELEASE.md)).
 
