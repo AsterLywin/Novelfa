@@ -460,9 +460,12 @@
     <string name="quote_card_save">Save</string>
     <string name="quote_card_saved">Card saved to Pictures/Novelfa</string>
     <string name="quote_card_failed">Could not create the card</string>
-    <string name="quote_card_speaker">Who said it? (optional)</string>
-    <string name="quote_card_speaker_hint">e.g. Subaru Natsuki</string>
-    <string name="quote_card_book">Book name (editable, clear to hide)</string>
+    <string name="quote_card_speaker">Second line under the quote (optional)</string>
+    <string name="quote_card_speaker_hint">e.g. who said it — Subaru Natsuki</string>
+    <string name="quote_card_book">First line under the quote (optional)</string>
+    <string name="quote_card_book_hint">Prefilled with the book name — write anything, or clear it</string>
+    <string name="quote_card_marker">Second-line marker</string>
+    <string name="quote_card_marker_none">None</string>
     <string name="translate_no_app">No translator found</string>
     <string name="comic_capture">Save page</string>
     <string name="comic_page_saved">Page saved: %1$s</string>
