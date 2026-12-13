@@ -69,9 +69,12 @@ fun RankIcon(rankIndex: Int, size: Dp, earned: Boolean, modifier: Modifier = Mod
  * Aligns a rank/mark icon's centre on the visible glyphs of the
  * title text beside it. The text must carry `alignByBaseline()`;
  * this modifier declares the icon's alignment line (the text
- * baseline) half its height plus ~0.2em below its top, because
- * the glyph centre sits ~0.2em above the baseline in both Persian
- * and Latin titles — so the icon centre lands on the glyph centre.
+ * baseline) half its height plus ~0.38em below its top, because
+ * the glyph centre sits ~0.38em above the baseline (measured on
+ * the device screenshot of «کتاب‌باز» 2026-12-13: tall Vazirmatn
+ * ascenders put the glyph-box centre far above the baseline; the
+ * first 0.2em estimate left the icon still ~5dp low) — so the
+ * icon centre lands on the glyph centre.
  *
  * Why not Row CenterVertically + trimmed line height (the previous
  * fix): Vazirmatn's ascent+descent is ~1.56em, so the trimmed text
@@ -82,7 +85,7 @@ fun RankIcon(rankIndex: Int, size: Dp, earned: Boolean, modifier: Modifier = Mod
  */
 @Composable
 fun RowScope.rankIconBaselineModifier(fontSize: TextUnit): Modifier {
-    val liftPx = with(LocalDensity.current) { (fontSize * 0.2f).roundToPx() }
+    val liftPx = with(LocalDensity.current) { (fontSize * 0.38f).roundToPx() }
     return Modifier.alignBy { it.measuredHeight / 2 + liftPx }
 }
 
