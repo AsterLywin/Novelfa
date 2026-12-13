@@ -283,14 +283,21 @@ object HtmlBuilder {
         // division would invent screens). The block is failure-proof:
         // a missing bridge or a bad measurement must never break the
         // scroll/chapter/section reports around it.
+        // Report the chapter's height in CSS px, NOT whole screens:
+        // chapters stitch with no page break, so per-chapter ceil
+        // inflated the book total by up to a screen per chapter,
+        // and screen counts also changed whenever the chrome
+        // resized the viewport (2026-12-13). Height depends only
+        // on width/layout; the native side sums heights and
+        // divides by the current viewport once.
         sb.append("if(c>0&&!d.classList.contains('rdr-paged')){try{")
-        sb.append("if(window.__rdrScreens==null)window.__rdrScreens={};")
+        sb.append("if(window.__rdrHeights==null)window.__rdrHeights={};")
         sb.append("var chs2=d.querySelectorAll('.rdr-chap');")
         sb.append("for(var k2=0;k2<chs2.length;k2++){var el2=chs2[k2];")
         sb.append("var ix2=parseInt(el2.getAttribute('data-idx'),10);")
         sb.append("if(isNaN(ix2))continue;")
-        sb.append("var sc2=Math.max(1,Math.ceil((el2.offsetHeight||0)/c));")
-        sb.append("if(window.__rdrScreens[ix2]!==sc2){window.__rdrScreens[ix2]=sc2;")
+        sb.append("var sc2=Math.round(el2.offsetHeight||0);")
+        sb.append("if(sc2>0&&window.__rdrHeights[ix2]!==sc2){window.__rdrHeights[ix2]=sc2;")
         sb.append("try{Android.onChapterScreens(ix2,sc2,window.__rdrGen);}catch(x){}}}}catch(x){}}")
         // Re-send at most once a second even when geometry is
         // unchanged: a report dropped native-side (mid-stitch
@@ -309,7 +316,7 @@ object HtmlBuilder {
         // A resize changes every chapter's screens: forget the
         // reported values so r() re-reports them all for the new
         // viewport (the native map is keyed by viewport too).
-        sb.append("window.__rdrScreens={};r();}")
+        sb.append("window.__rdrHeights={};r();}")
         sb.append("window.addEventListener('scroll',r);window.addEventListener('resize',z);setInterval(r,200);")
         sb.append("})();</script>")
         // In-book link interception for every build (see LINK_JS):

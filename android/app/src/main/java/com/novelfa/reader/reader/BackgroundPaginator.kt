@@ -48,7 +48,7 @@ import kotlin.coroutines.resume
  *    [ReaderViewModel.buildStandaloneChapterHtml] with paged=true),
  *    via `window.rdrPagerState()` / `window.rdrPageCount()`.
  *  - the vertical screens count (HtmlBuilder's self-reporting `r()`,
- *    `setInterval(r, 200)`; paged=false), via `window.__rdrScreens`.
+ *    `setInterval(r, 200)`; paged=false), via `window.__rdrHeights`.
  * Both JS paths are chapter-isolated already (see HtmlBuilder.kt):
  * neither depends on the book's continuous-scroll window, so one
  * chapter's standalone document, sized to the real target viewport,
@@ -92,7 +92,7 @@ class BackgroundPaginator(
         private const val START_DELAY_MS = 3_500L
 
         /** Chapters per DataStore batch write (see ReaderExtrasStore.setChapterPageCounts). */
-        private const val WRITE_BATCH = 16
+        private const val WRITE_BATCH = 4
     }
 
     private var webView: WebView? = null
@@ -117,7 +117,7 @@ class BackgroundPaginator(
         delay(START_DELAY_MS)
         if (cancelled) return
         val pagedFp = vm.layoutSettingsKey() + "|${viewportWCss}x$viewportHCss"
-        val verticalFp = pagedFp + "|vertical"
+        val verticalFp = pagedFp + "|verticalH"
         val pagedDone = runCatching {
             extrasStore.chapterPageCounts(bookId, pagedFp).first()
         }.getOrDefault(emptyMap()).toMutableMap()
@@ -196,13 +196,13 @@ class BackgroundPaginator(
             "(function(){try{return window.rdrPagerState?window.rdrPagerState():'';}catch(e){return '';}})();"
         } else {
             // Flow document: HtmlBuilder's own r()/setInterval(r,200) keeps
-            // window.__rdrScreens[chapter] current for this doc's chapter
+            // window.__rdrHeights[chapter] current for this doc's chapter
             // (data-idx equals chapter here — buildStandaloneChapterHtml wraps
             // each chapter with its real book index) once content settles.
             "(function(){try{var c=document.documentElement.clientHeight||document.body.clientHeight||0;" +
                 "var h=document.body.scrollHeight||document.documentElement.scrollHeight||0;" +
                 "if(c<=0||h<=0)return 'building';" +
-                "return (window.__rdrScreens&&window.__rdrScreens[$chapter]!=null)?'ready':'building';" +
+                "return (window.__rdrHeights&&window.__rdrHeights[$chapter]!=null)?'ready':'building';" +
                 "}catch(e){return 'building';}})();"
         }
         wv.evaluateJavascript(js) { raw ->
@@ -228,7 +228,7 @@ class BackgroundPaginator(
         val js = if (paged) {
             "(function(){try{return window.rdrPageCount?window.rdrPageCount():0;}catch(e){return 0;}})();"
         } else {
-            "(function(){try{return (window.__rdrScreens&&window.__rdrScreens[$chapter])||0;}catch(e){return 0;}})();"
+            "(function(){try{return (window.__rdrHeights&&window.__rdrHeights[$chapter])||0;}catch(e){return 0;}})();"
         }
         wv.evaluateJavascript(js) { raw ->
             val count = raw?.toIntOrNull() ?: 0

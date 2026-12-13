@@ -329,16 +329,10 @@ fun ReaderScreen(
     // chapter, and refreshed on page-finish and on every turn.
     var pagedPage by remember { mutableIntStateOf(0) }
     var pagedPageCount by remember { mutableIntStateOf(0) }
-    // Vertical-mode page indicator: the current screen and the
-    // loaded document's screen count, from scroll geometry (see
-    // the onScroll NOTE below — this is legitimate here because
-    // the vertical document IS a flow document; the masquerade
-    // was a torn PAGED document feeding the PAGED pill). 0/0 =
-    // unknown. The total grows as chapters append (the document
-    // only holds the chapters loaded so far); the book-wide
-    // count is phase 2's job.
-    var verticalPage by remember { mutableIntStateOf(0) }
-    var verticalPageCount by remember { mutableIntStateOf(0) }
+    // Vertical-mode pill numbers come only from summed chapter
+    // heights (verticalBookPageNumbers); there is deliberately no
+    // document-geometry state here — ceil(stitchedHeight/viewport)
+    // grew with every stitch while scrolling (2026-12-13).
     // Latest vertical in-section position as Compose state (the
     // tracker itself is deliberately NOT state): drives the
     // vertical book-wide pill. Set from onSectionPos, cleared on
@@ -380,6 +374,11 @@ fun ReaderScreen(
     var pageBase by remember { mutableStateOf<String?>(null) }
     var rev by remember { mutableIntStateOf(0) }
     var webView by remember { mutableStateOf<android.webkit.WebView?>(null) }
+    // Declared here (not with the chrome below) because the
+    // page-count fingerprint needs it: the canonical counting
+    // viewport is the bars-visible size, so toggling fullscreen
+    // must not change the fingerprint (2026-12-13).
+    var fullscreenUi by rememberSaveable { mutableStateOf(false) }
     var spacingOpen by remember { mutableStateOf(false) }
     // Smart reading prefs (upstream SmartSettings): collected here so
     // the engine, the eye-care overlay and the ETA all read the same
@@ -454,36 +453,77 @@ fun ReaderScreen(
     // fingerprint. The fingerprint changes with any layout input
     // (font, spacing, viewport), so the collected map is always
     // this layout's map — a stale layout's counts never show.
+    // Canonical counting viewport (CSS px): the WebView size with
+    // the reader chrome VISIBLE — the only size the page pill is
+    // ever shown at. The Scaffold bars resize the WebView when
+    // fullscreen toggles, and the old fingerprint used the live
+    // size, so every toggle switched to a different (empty) count
+    // map, restarted the background pass after its start delay,
+    // and the pill fell back to estimates from the few chapters
+    // counted since — the total jumped and grew while scrolling
+    // (2026-12-13). Recording the size only while the chrome is
+    // visible keeps one fingerprint per layout all session.
+    var canonicalViewport by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     fun pageCountFingerprint(): String {
         val v = vm ?: return ""
-        val wv = webView ?: return ""
-        val density = context.resources.displayMetrics.density.takeIf { it > 0f } ?: 1f
-        val w = (wv.width / density).roundToInt()
-        val h = (wv.height / density).roundToInt()
+        val (w, h) = canonicalViewport ?: return ""
         if (w <= 0 || h <= 0) return ""
         return v.layoutSettingsKey() + "|${w}x$h"
+    }
+    // Track the bars-visible size. A keyboard-open shrink is not a
+    // layout change: ignore heights far below the recorded one
+    // (chrome is ~112dp; a keyboard eats ~40% of the screen).
+    LaunchedEffect(webView, fullscreenUi, rev) {
+        if (fullscreenUi) return@LaunchedEffect
+        val wv = webView ?: return@LaunchedEffect
+        val density = context.resources.displayMetrics.density.takeIf { it > 0f } ?: 1f
+        // The WebView may not be laid out yet on the first frame.
+        repeat(20) {
+            if (wv.width > 0 && wv.height > 0) {
+                val w = (wv.width / density).roundToInt()
+                val h = (wv.height / density).roundToInt()
+                val cur = canonicalViewport
+                if (cur == null || w != cur.first || h >= cur.second * 3 / 4) {
+                    if (cur?.first != w || cur.second != h) {
+                        canonicalViewport = w to h
+                    }
+                }
+                return@LaunchedEffect
+            }
+            delay(100)
+        }
     }
     val pageCountFp = pageCountFingerprint()
     val chapterCounts by remember(pageCountFp) {
         extrasStore.chapterPageCounts(bookId, pageCountFp)
     }.collectAsState(initial = emptyMap())
-    // Vertical-mode chapter counts: the same per-layout map as
-    // chapterCounts, but keyed by a fingerprint with a "|vertical"
-    // suffix — a chapter's paged pages and its vertical screens
-    // are different numbers and must never share one map.
-    // Collected live like chapterCounts, so a recorded screen
-    // count reaches the pill without reopening the book.
-    val verticalFp = pageCountFp + "|vertical"
+    // Vertical-mode chapter HEIGHTS (CSS px): the same per-layout
+    // map shape as chapterCounts, but keyed by a fingerprint with
+    // a "|verticalH" suffix — a chapter's paged pages and its
+    // vertical height are different numbers and must never share
+    // one map (the old "|vertical" map held whole-screen counts;
+    // a new suffix keeps those stale values out). Collected live
+    // like chapterCounts, so a recorded height reaches the pill
+    // without reopening the book.
+    val verticalFp = pageCountFp + "|verticalH"
     val verticalChapterCounts by remember(verticalFp) {
         extrasStore.chapterPageCounts(bookId, verticalFp)
     }.collectAsState(initial = emptyMap())
-    // Per-chapter file sizes (free stats, no reads): the page-count
-    // estimate's calibration input (see BookPageCount.kt) — still
-    // used as a fallback label ("about N") for whichever chapters
-    // BackgroundPaginator (below) has not finished measuring yet.
+    // Per-chapter calibration weight for the page-count estimate
+    // (see BookPageCount.kt): plain-text length, computed once on
+    // IO. File bytes are only the stopgap until that lands —
+    // markup/CSS/image-reference density made byte-calibrated
+    // estimates jump while scrolling (2026-12-13).
     val chapterBytes = remember(vm?.chapters) {
         vm?.chapters?.map { it.file.length() } ?: emptyList()
     }
+    var chapterWeights by remember(vm) { mutableStateOf<List<Long>?>(null) }
+    LaunchedEffect(vm) {
+        val v = vm ?: return@LaunchedEffect
+        chapterWeights = runCatching { v.chapterTextLengths() }.getOrNull()
+    }
+    val estimateWeights = chapterWeights?.takeIf { it.size == chapterBytes.size }
+        ?: chapterBytes
     // Exact book-wide page numbers (2026-11-23: "the total page
     // count changes every time I scroll" — see BookPageCount.kt's
     // doc comment and BackgroundPaginator's). Once the real WebView
@@ -499,10 +539,10 @@ fun ReaderScreen(
     LaunchedEffect(vm, pageCountFp) {
         val v = vm ?: return@LaunchedEffect
         if (pageCountFp.isEmpty()) return@LaunchedEffect
-        val wv = webView ?: return@LaunchedEffect
-        val density = context.resources.displayMetrics.density.takeIf { it > 0f } ?: 1f
-        val wCss = (wv.width / density).roundToInt()
-        val hCss = (wv.height / density).roundToInt()
+        // Measure at the canonical (bars-visible) viewport, never
+        // the live size: a pass started in fullscreen would record
+        // counts for a viewport the pill never shows.
+        val (wCss, hCss) = canonicalViewport ?: return@LaunchedEffect
         if (wCss <= 0 || hCss <= 0) return@LaunchedEffect
         val paginator = BackgroundPaginator(context, v, bookId, extrasStore)
         try {
@@ -992,7 +1032,6 @@ fun ReaderScreen(
             }
         }
     }
-    var fullscreenUi by rememberSaveable { mutableStateOf(false) }
     // The footnote bubble belongs to the page it was opened on: a
     // chapter change, a page turn, or a fullscreen toggle closes it
     // (Moon+ Reader hides the popup on any of those, too).
@@ -1799,26 +1838,6 @@ fun ReaderScreen(
                 // they were pages. Page numbers now come only from
                 // onPagerReport below, which a flow document can
                 // never fire.
-                // Vertical-mode page pill (the NOTE above is about
-                // the PAGED pill): in vertical mode the document
-                // is a flow document by design, so screens of
-                // scroll are legitimate page numbers — ReadEra's
-                // scroll mode counts the same way. Gated on the
-                // reading MODE, never on the torn flag: a torn
-                // paged document must never feed any pill.
-                if (v.readingMode == ReadingMode.CONTINUOUS_VERTICAL) {
-                    val wv = webView
-                    val density = context.resources.displayMetrics.density.takeIf { it > 0f } ?: 1f
-                    val viewportCssH = if (wv != null && wv.height > 0) wv.height / density else 0f
-                    if (viewportCssH > 0f && h > 0) {
-                        val page = (t / viewportCssH).toInt() + 1
-                        val total = kotlin.math.ceil(h / viewportCssH).toInt().coerceAtLeast(1)
-                        if (page in 1..total) {
-                            verticalPage = page
-                            verticalPageCount = total
-                        }
-                    }
-                }
                 applyIncrementalJs(v, last, first)
                 rev++
                 // Vertical in-section tracking (see SectionPosition.kt):
@@ -1888,9 +1907,17 @@ fun ReaderScreen(
                         // record per chapter. The store keys the map
                         // by the layout fingerprint, so a count never
                         // lands in another layout's map.
+                        // Record only at the canonical (chrome-
+                        // visible) viewport: in fullscreen the
+                        // pager lays out taller and its total is
+                        // for a different page size — recording it
+                        // under the canonical fingerprint would
+                        // corrupt the map (2026-12-13).
                         val chapter = vm?.index
                         val fp = pageCountFingerprint()
-                        if (chapter != null && fp.isNotEmpty() && chapterCounts[chapter] != total) {
+                        if (!fullscreenUi && chapter != null && fp.isNotEmpty() &&
+                            chapterCounts[chapter] != total
+                        ) {
                             runCatching {
                                 extrasStore.setChapterPageCount(bookId, fp, chapter, total)
                             }
@@ -1898,13 +1925,13 @@ fun ReaderScreen(
                     }
                 }
             },
-            // Vertical chapter screens (see onChapterScreens): the
-            // vertical pill's calibration input. Recorded into the
-            // vertical map (fingerprint + "|vertical") — never the
-            // paged map, whose counts are paged pages, not screens.
-            // Only a changed count writes: the reporter re-reports
-            // every chapter on each document load, and a DataStore
-            // write per scroll tick would be pure churn.
+            // Vertical chapter heights in CSS px (see
+            // onChapterScreens; the bridge name is historical):
+            // the vertical pill's input. Recorded into the
+            // vertical-height map (fingerprint + "|verticalH") —
+            // never the paged map. Heights do not depend on the
+            // viewport height, so chrome toggles cannot corrupt
+            // them. Only a changed height writes.
             onChapterScreens = { ci, screens, gen ->
                 scope.launch {
                     val v = vm ?: return@launch
@@ -1913,7 +1940,7 @@ fun ReaderScreen(
                     if (screens <= 0) return@launch
                     val fp = pageCountFingerprint()
                     if (fp.isEmpty()) return@launch
-                    val vfp = "$fp|vertical"
+                    val vfp = "$fp|verticalH"
                     if (verticalChapterCounts[ci] != screens) {
                         runCatching {
                             extrasStore.setChapterPageCount(bookId, vfp, ci, screens)
@@ -2964,8 +2991,6 @@ fun ReaderScreen(
                             pagerTornDown = false
                             pagedPage = 0
                             pagedPageCount = 0
-                            verticalPage = 0
-                            verticalPageCount = 0
                             verticalSection = null
                             // A new document's pager has no error yet:
                             // the previous document's teardown reason
@@ -3205,7 +3230,7 @@ fun ReaderScreen(
                     // not yet counted); without any calibration the
                     // pill falls back to the chapter-local numbers.
                     val bookNumbers = vm?.let { v ->
-                        bookPageNumbers(chapterCounts, chapterBytes, v.index, pagedPage)
+                        bookPageNumbers(chapterCounts, estimateWeights, v.index, pagedPage)
                     }
                     Text(
                         text = when (val n = bookNumbers) {
@@ -3245,27 +3270,28 @@ fun ReaderScreen(
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
-                // Vertical mode: the book-wide numbers when the
-                // cache can calibrate them (the section fraction
-                // inside the current chapter names the page), else
-                // the scroll-screens pill from phase 1. Hidden while
-                // the counts are unknown and in fullscreen, like the
-                // paged pill.
+                // Vertical mode: book-wide numbers from summed
+                // chapter heights (see verticalBookPageNumbers).
+                // NO document-geometry fallback: the old fallback
+                // showed ceil(stitchedDocHeight / viewport), which
+                // grew with every chapter stitched in while
+                // scrolling — exactly the reported bug
+                // (2026-12-13). Until heights can calibrate (a
+                // second or so after open), no pill is better than
+                // a wrong, growing one.
                 val verticalBookNumbers = verticalSection?.let { sec ->
-                    val ratio = pagesPerByte(verticalChapterCounts, chapterBytes) ?: return@let null
-                    val chapterPages = chapterPageCount(verticalChapterCounts, chapterBytes, sec.chapter, ratio)
-                    bookPageNumbers(
-                        verticalChapterCounts, chapterBytes, sec.chapter,
-                        pageWithinChapter(sec.fraction, chapterPages)
+                    val viewportH = canonicalViewport?.second?.toFloat() ?: 0f
+                    verticalBookPageNumbers(
+                        verticalChapterCounts, estimateWeights,
+                        sec.chapter, sec.fraction, viewportH
                     )
                 }
                 if (modeNow == ReadingMode.CONTINUOUS_VERTICAL && !fullscreenUi &&
-                    (verticalBookNumbers != null ||
-                        (verticalPageCount > 0 && verticalPage in 1..verticalPageCount))
+                    verticalBookNumbers != null
                 ) {
                     Text(
                         text = when (val n = verticalBookNumbers) {
-                            null -> stringResource(R.string.page_indicator, verticalPage, verticalPageCount)
+                            null -> ""
                             else -> if (n.exact) stringResource(R.string.page_indicator, n.page, n.total)
                             else stringResource(R.string.page_indicator_approx, n.page, n.total)
                         },

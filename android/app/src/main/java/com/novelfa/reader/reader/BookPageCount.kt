@@ -1,5 +1,7 @@
 package com.novelfa.reader.reader
 
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
@@ -27,12 +29,17 @@ data class BookPageNumbers(val page: Int, val total: Int, val exact: Boolean) {
 }
 
 /**
- * Chapters smaller than this do not calibrate the pages-per-byte
+ * Chapters smaller than this do not calibrate the pages-per-weight
  * ratio: a near-empty chapter (a divider, one paragraph) has almost
  * no text for its one page, so its density would drag the ratio
- * down and every estimate with it.
+ * down and every estimate with it. The weight is the chapter's
+ * TEXT length in characters when available (file bytes only as a
+ * stopgap — markup, repeated inline CSS and image references make
+ * bytes a wildly unstable proxy for how much text a chapter holds,
+ * which is why the estimated total used to jump as denser chapters
+ * got counted while scrolling, 2026-12-13).
  */
-internal const val MIN_CALIBRATION_BYTES = 1024L
+internal const val MIN_CALIBRATION_BYTES = 800L
 
 /**
  * Pages per byte of chapter file, calibrated on the chapters whose
@@ -113,4 +120,74 @@ fun pageWithinChapter(fraction: Float, chapterPages: Int): Int {
     if (chapterPages <= 1) return 1
     val f = fraction.coerceIn(0f, 0.999f)
     return (f * chapterPages).toInt().coerceIn(0, chapterPages - 1) + 1
+}
+
+/**
+ * Vertical (continuous) book-wide numbers from per-chapter content
+ * HEIGHTS in CSS px, not per-chapter screen counts.
+ *
+ * Why heights: chapters stitch into one scrolling document with no
+ * page break between them, so rounding each chapter up to whole
+ * screens (the old model) inflates the total by up to one screen
+ * per chapter — a 100-chapter book of 2.1-screen chapters showed
+ * ~300 "pages" for 210 real screens (2026-12-13 report: the total
+ * was simply wrong, and grew while scrolling as more chapters were
+ * counted/stitched). Heights sum fractionally; only the final
+ * total is rounded up, once.
+ *
+ * Heights are also viewport-height independent (they depend on
+ * width and layout only), so toggling the reader chrome — which
+ * resizes the WebView — cannot reset the measured map or restart
+ * the background pass. [viewportHeightPx] only converts the summed
+ * height into screens for display.
+ *
+ * Unmeasured chapters are estimated from text weight, calibrated
+ * like [bookPageNumbers]; [exact] is false while any chapter is
+ * estimated. Null when nothing can calibrate yet.
+ */
+fun verticalBookPageNumbers(
+    heightsPx: Map<Int, Int>,
+    chapterWeights: List<Long>,
+    currentChapter: Int,
+    fractionInChapter: Float,
+    viewportHeightPx: Float,
+): BookPageNumbers? {
+    if (chapterWeights.isEmpty() || viewportHeightPx <= 0f) return null
+    // Calibration: measured height per unit of text weight over the
+    // chapters big enough to trust (front matter excluded).
+    var measuredHeight = 0L
+    var measuredWeight = 0L
+    for ((chapter, height) in heightsPx) {
+        if (chapter < 0 || height <= 0) continue
+        val w = chapterWeights.getOrNull(chapter) ?: continue
+        if (w < MIN_CALIBRATION_BYTES) continue
+        measuredHeight += height
+        measuredWeight += w
+    }
+    if (measuredWeight <= 0L || measuredHeight <= 0L) return null
+    val heightPerWeight = measuredHeight.toDouble() / measuredWeight.toDouble()
+    fun chapterHeight(i: Int): Double {
+        val known = heightsPx[i]
+        if (known != null && known > 0) return known.toDouble()
+        val w = chapterWeights.getOrNull(i) ?: 0L
+        // An unmeasured near-empty chapter still occupies some
+        // height (its heading/margins); half a screen is a fairer
+        // floor than zero, which would hide it from the total.
+        if (w <= 0L) return viewportHeightPx * 0.5
+        return (w * heightPerWeight).coerceAtLeast(viewportHeightPx * 0.25)
+    }
+    val chapter = currentChapter.coerceIn(0, chapterWeights.size - 1)
+    var totalHeight = 0.0
+    var beforeHeight = 0.0
+    for (i in chapterWeights.indices) {
+        val h = chapterHeight(i)
+        totalHeight += h
+        if (i < chapter) beforeHeight += h
+    }
+    val total = ceil(totalHeight / viewportHeightPx).toInt().coerceAtLeast(1)
+    val posHeight = beforeHeight +
+        fractionInChapter.coerceIn(0f, 0.999f) * chapterHeight(chapter)
+    val page = (floor(posHeight / viewportHeightPx).toInt() + 1).coerceIn(1, total)
+    val exact = chapterWeights.indices.all { (heightsPx[it] ?: 0) > 0 }
+    return BookPageNumbers(page = page, total = total, exact = exact)
 }

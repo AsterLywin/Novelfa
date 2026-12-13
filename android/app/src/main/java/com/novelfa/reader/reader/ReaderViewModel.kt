@@ -155,6 +155,31 @@ class ReaderViewModel(
         return count
     }
 
+    /**
+     * Plain-text length (characters) of every chapter, for the
+     * book-wide page-count estimate's calibration weight. File
+     * bytes were the old weight and are a poor proxy: repeated
+     * inline CSS, markup density and image references vary wildly
+     * per chapter, so the estimated total jumped as chapters were
+     * counted while scrolling (2026-12-13). Text length tracks
+     * laid-out height/pages closely. Computed once on IO and
+     * cached for the session; chapters that fail to read weigh 0.
+     */
+    private var textLengthsCache: List<Long>? = null
+
+    suspend fun chapterTextLengths(): List<Long> {
+        textLengthsCache?.let { return it }
+        val lengths = withContext(Dispatchers.IO) {
+            chapters.indices.map { i ->
+                runCatching {
+                    XpRank.plainTextFromHtml(readPrepared(i)).length.toLong()
+                }.getOrDefault(0L)
+            }
+        }
+        textLengthsCache = lengths
+        return lengths
+    }
+
     /** Credit the current unit on reader close, if its dwell qualified. */
     suspend fun xpFlush() {
         val toCredit = xpTracker.flush() ?: return
