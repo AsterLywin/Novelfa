@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.novelfa.reader.findActivity
@@ -83,6 +84,7 @@ import com.novelfa.reader.domain.RankService
 import com.novelfa.reader.theme.RanksDialog
 import com.novelfa.reader.theme.EternityMarkIcon
 import com.novelfa.reader.theme.RankIcon
+import com.novelfa.reader.theme.rankIconBaselineModifier
 import com.novelfa.reader.theme.StarRow
 import com.novelfa.reader.domain.XpRank
 import java.text.SimpleDateFormat
@@ -1131,11 +1133,16 @@ private fun RankSection(viewModel: SettingsViewModel) {
             // user, because settings used the old finished-books rank.
             // Like the eternity mark below, the current title shows its
             // own drawn icon next to its name.
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // Baseline-aligned, not centre-aligned: the icon's
+            // centre sits on the title glyphs' centre (see
+            // rankIconBaselineModifier) — centring on the tall
+            // Vazirmatn text node left the icon below the name.
+            Row {
                 RankIcon(
                     rankIndex = level.titleIndex,
                     size = 28.dp,
-                    earned = true
+                    earned = true,
+                    modifier = rankIconBaselineModifier(22.sp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
@@ -1153,7 +1160,8 @@ private fun RankSection(viewModel: SettingsViewModel) {
                         )
                     ),
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.alignByBaseline()
                 )
             }
             Spacer(modifier = Modifier.height(4.dp))
@@ -1172,11 +1180,12 @@ private fun RankSection(viewModel: SettingsViewModel) {
             )
             if (level.mark != null) {
                 Spacer(modifier = Modifier.height(2.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row {
                     EternityMarkIcon(
                         markIndex = level.mark!!.index,
                         size = 16.dp,
-                        earned = true
+                        earned = true,
+                        modifier = rankIconBaselineModifier(12.sp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
@@ -1190,7 +1199,8 @@ private fun RankSection(viewModel: SettingsViewModel) {
                                 trim = LineHeightStyle.Trim.Both
                             )
                         ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.alignByBaseline()
                     )
                 }
             }
