@@ -3,4 +3,6 @@
      filesDir/diagnostics. Nothing else is exposed. -->
 <paths>
     <files-path name="diagnostics" path="diagnostics/" />
+    <!-- Quote-card share images (cacheDir/quote_cards). -->
+    <cache-path name="quote_cards" path="quote_cards/" />
 </paths>

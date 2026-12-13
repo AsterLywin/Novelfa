@@ -149,6 +149,32 @@ class HtmlTextTest {
     }
 
     @Test
+    fun markFootnoteLinks_twoSegmentAndColonFrag_marks() {
+        // Real EPUB shapes (phone report 2026-12-13): fn_3_1 and fn:1
+        // went unmarked when epub:type/class did not rescue them.
+        assertTrue(
+            HtmlText.markFootnoteLinks("<p><a href=\"#fn_3_1\">1</a></p>")
+                .contains("data-novelfa-footnote")
+        )
+        assertTrue(
+            HtmlText.markFootnoteLinks("<p><a href=\"#fn:1\">1</a></p>")
+                .contains("data-novelfa-footnote")
+        )
+    }
+
+    @Test
+    fun markFootnoteLinks_backlink_neverMarks() {
+        // The note's own back-link: class contains "fn", target is
+        // the reference id — marking it opened a popup instead of
+        // jumping back.
+        val got = HtmlText.markFootnoteLinks(
+            "<div class=\"fn-item\" id=\"fn_3_1\">" +
+                "<a class=\"fn-backlink\" href=\"#fnref_3_1\">[←1]</a> متن</div>"
+        )
+        assertFalse(got.contains("data-novelfa-footnote"))
+    }
+
+    @Test
     fun markFootnoteLinks_fileHrefFootnote_marks() {
         val got = HtmlText.markFootnoteLinks("<p><a href=\"notes.xhtml#footnote-2\">2</a></p>")
         assertTrue(got.contains("data-novelfa-footnote"))

@@ -81,4 +81,62 @@ class ParagraphingFixTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun txtSingleNewlineLines_becomeParagraphs() {
+        // Phone report 2026-12-13: novel TXT separates paragraphs
+        // with single newlines; blank lines only at chapter breaks.
+        val dir = tempDir("para-single-")
+        try {
+            val text = "بخش اول\n\nاو به در نگاه کرد.\n«باید بروم.»\n" +
+                "قلبش تند می‌زد و دست‌هایش می‌لرزید.\n\nبخش دوم\n\nادامه دارد."
+            val book = TextBookParser.parseText(
+                text.toByteArray(Charsets.UTF_8), "novel.txt", dir, ::fallback
+            )
+            val body = book.chapters.joinToString("") { it.file.readText() }
+            assertTrue(body.contains("<p>او به در نگاه کرد.</p>"))
+            assertTrue(body.contains("<p>«باید بروم.»</p>"))
+            assertTrue(body.contains("<p>قلبش تند می‌زد و دست‌هایش می‌لرزید.</p>"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun txtHardWrappedLines_stayJoined() {
+        val dir = tempDir("para-wrap-")
+        try {
+            val long1 = "این یک خط بسیار طولانی از یک فایل متنی قدیمی است که در ستون هشتاد حرفی " +
+                "شکسته شده و ادامه‌اش"
+            val text = "عنوان\n\n$long1\nدر خط بعدی می‌آید و جمله تمام می‌شود.\n\nپاراگراف دوم اینجاست."
+            val book = TextBookParser.parseText(
+                text.toByteArray(Charsets.UTF_8), "wrapped.txt", dir, ::fallback
+            )
+            val body = book.chapters.joinToString("") { it.file.readText() }
+            assertTrue(
+                "hard-wrapped continuation must join its paragraph",
+                body.contains("ادامه‌اش در خط بعدی")
+            )
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun mdSingleNewline_breaksLines() {
+        val dir = tempDir("para-md-single-")
+        try {
+            val md = "خط اول داستان.\n«دیالوگ شخصیت.»\nخط سوم داستان."
+            val book = TextBookParser.parseMarkdown(
+                md.toByteArray(Charsets.UTF_8), "novel.md", dir, ::fallback
+            )
+            val html = book.chapters.joinToString("") { it.file.readText() }
+            assertTrue(
+                "single newline must break the line, not merge into a space",
+                html.contains("<br")
+            )
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

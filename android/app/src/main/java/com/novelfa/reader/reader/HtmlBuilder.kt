@@ -182,6 +182,12 @@ object HtmlBuilder {
         sb.append(".footnotes ol{padding-inline-start:1.4em;}")
         sb.append(".footnotes li{margin:0.4em 0;}")
         sb.append("a.footnote-backref{margin-inline-start:0.3em;}")
+        // Footnote references are a single superscript digit: the
+        // paged tap hit-test is exact, so a near miss turned the
+        // page instead of opening the popup (phone report
+        // 2026-12-13). Invisible padding grows the tap target;
+        // the negative margin keeps layout untouched.
+        sb.append("a[data-novelfa-footnote]{padding:0.45em 0.35em;margin:-0.45em -0.35em;}")
         // Plain (non-footnote) <sup>/<sub> (SuperscriptExtension /
         // StrikethroughSubscriptExtension): the WebView UA default
         // shrinks the font but keeps the line-box tall, which opens a
@@ -219,7 +225,7 @@ object HtmlBuilder {
         sb.append("<script>window.__rdrFootnotePopup=")
             .append(if (footnotePopup) "true" else "false").append(";</script>")
         sb.append("<script>(function(){")
-        sb.append("var lt=-1,lh=-1,lc=-1,lr=-1,lci=-1,lpt=0,lfr=-1;")
+        sb.append("var lt=-1,lh=-1,lc=-1,lr=-1,lci=-1,lpt=0,lfr=-1,lst=0;")
         // Height is the BODY's scrollHeight, NOT max(documentElement,
         // body): documentElement.scrollHeight floors at the viewport
         // height, so while the document is shorter than the viewport
@@ -233,7 +239,14 @@ object HtmlBuilder {
         // so its scrollHeight IS the true content height — and once
         // content exceeds the viewport it equals d.scrollHeight, so
         // tall documents report exactly what they did before.
+        // Paged documents skip the reporter entirely: the pill and
+        // anchor come from onPagerReport, and the 200ms forced-layout
+        // reads (querySelectorAll + offset*) landed mid page-turn
+        // animation on weak phones (lag report 2026-12-13). A
+        // torn-down pager removes the rdr-paged class, so reporting
+        // resumes exactly when the document becomes a scrolling flow.
         sb.append("function r(){try{var d=document.documentElement,b=document.body;")
+        sb.append("if(d.classList.contains('rdr-paged'))return;")
         sb.append("var t=Math.round(Math.max(d.scrollTop||0,b.scrollTop||0)),")
         sb.append("h=b.scrollHeight||d.scrollHeight||0,")
         sb.append("c=d.clientHeight||b.clientHeight||0;")
@@ -279,7 +292,14 @@ object HtmlBuilder {
         sb.append("var sc2=Math.max(1,Math.ceil((el2.offsetHeight||0)/c));")
         sb.append("if(window.__rdrScreens[ix2]!==sc2){window.__rdrScreens[ix2]=sc2;")
         sb.append("try{Android.onChapterScreens(ix2,sc2,window.__rdrGen);}catch(x){}}}}catch(x){}}")
-        sb.append("if(t!=lt||h!=lh||c!=lc){lt=t;lh=h;lc=c;")
+        // Re-send at most once a second even when geometry is
+        // unchanged: a report dropped native-side (mid-stitch
+        // isAppending / tryLock) was otherwise lost forever when
+        // the document could not scroll to generate a new one —
+        // the first-section stall (phone report 2026-12-13). The
+        // native guards make repeats cheap and idempotent.
+        sb.append("var nw2=Date.now();")
+        sb.append("if(t!=lt||h!=lh||c!=lc||nw2-lst>1000){lt=t;lh=h;lc=c;lst=nw2;")
         sb.append("try{Android.onScroll(t,h,c,window.__rdrGen);}catch(x){}}")
         sb.append("else if(h>c){lr=t/(h-c);}}catch(x){}}")
         sb.append("function z(){try{if(lr>=0){var d=document.documentElement,b=document.body;")
@@ -368,10 +388,13 @@ object HtmlBuilder {
         var css = "body{line-height:" + String.format(Locale.US, "%.1f", lineHeight) +
             " !important;padding:16px " + sideMargin + "px !important;}" +
             "body *{line-height:inherit !important;}"
-        if (paragraphSpacing > 0) {
-            css += "p{margin-top:0 !important;margin-bottom:" +
-                String.format(Locale.US, "%.1f", paragraphSpacing) + "em !important;}"
-        }
+        // Always emit the paragraph rule (0 truly means 0): with
+        // no rule at all, separation fell back to the WebView UA
+        // default and TXT/MD paragraphs rendered flat (phone
+        // report 2026-12-13). Unset books default to 0.9em in
+        // ReaderViewModel, so the common case gets real spacing.
+        css += "p{margin-top:0 !important;margin-bottom:" +
+            String.format(Locale.US, "%.1f", paragraphSpacing) + "em !important;}"
         return css
     }
 

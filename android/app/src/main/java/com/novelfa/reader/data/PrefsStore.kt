@@ -82,10 +82,19 @@ class PrefsStore(private val context: Context) {
         val GUIDE_SHOWN = booleanPreferencesKey("guideShown")
         // Reading layout mode (replaces the old continuous toggle).
         val READING_MODE = stringPreferencesKey("readingMode")
-        // Footnote display: "navigate" (default — the current
-        // behaviour: tapping a footnote reference jumps to the note)
-        // or "popup" (the note opens in a window on the same page).
+        // Footnote display: "popup" (default — the note opens in a
+        // window on the same page) or "navigate" (tapping a
+        // footnote reference jumps to the note).
         val FOOTNOTE_DISPLAY = stringPreferencesKey("footnoteDisplay")
+        // One-time migration marker (2026-12-13): installs from
+        // before the popup default could hold a persisted
+        // "navigate" the user never chose (the spacing-dialog
+        // reset bug wrote it), so the popup "never worked" on
+        // those phones. The first read after this marker flips a
+        // stored "navigate" back to "popup" once; any later
+        // explicit choice sets the marker and sticks.
+        val FOOTNOTE_DISPLAY_MIGRATED =
+            booleanPreferencesKey("footnoteDisplayMigrated")
         // Native comic viewer page background: "dark" (default, the
         // old 0xFF1E1E1E letterbox), "black" or "white".
         val COMIC_BACKGROUND = stringPreferencesKey("comicBackground")
@@ -476,11 +485,24 @@ class PrefsStore(private val context: Context) {
         context.dataStore.edit { it[READING_MODE] = value }
     }
 
-    suspend fun getFootnoteDisplay(): String =
-        context.dataStore.data.map { it[FOOTNOTE_DISPLAY] ?: "popup" }.first()
+    suspend fun getFootnoteDisplay(): String {
+        val prefs = context.dataStore.data.first()
+        val stored = prefs[FOOTNOTE_DISPLAY] ?: "popup"
+        if (stored == "navigate" && prefs[FOOTNOTE_DISPLAY_MIGRATED] != true) {
+            context.dataStore.edit {
+                it[FOOTNOTE_DISPLAY] = "popup"
+                it[FOOTNOTE_DISPLAY_MIGRATED] = true
+            }
+            return "popup"
+        }
+        return stored
+    }
 
     suspend fun setFootnoteDisplay(value: String) {
-        context.dataStore.edit { it[FOOTNOTE_DISPLAY] = value }
+        context.dataStore.edit {
+            it[FOOTNOTE_DISPLAY] = value
+            it[FOOTNOTE_DISPLAY_MIGRATED] = true
+        }
     }
 
     /** Smart reading setters (ranges mirror upstream SmartSettings). */

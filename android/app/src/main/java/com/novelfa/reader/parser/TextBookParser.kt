@@ -183,12 +183,50 @@ object TextBookParser {
         }.getOrDefault(String(bytes, Charsets.UTF_8))
     }
 
-    /** Blank-line paragraphs; with no blank lines, every line is one. */
+    /**
+     * Paragraphs from a plain-text novel. Blank lines separate
+     * blocks, but Persian novel TXT files separate paragraphs and
+     * dialogue lines with a SINGLE newline (blank lines only at
+     * chapter breaks) — the old blank-line-only split merged a
+     * whole chapter into one <p> whose raw newlines HTML then
+     * collapsed into a wall of text (phone report 2026-12-13).
+     * Inside a block, a line starts a new paragraph when the
+     * previous line ended a sentence (terminal punctuation), is
+     * short (a dialogue/paragraph line, not a wrapped column), or
+     * the line itself opens dialogue (« / —). A long previous
+     * line with no terminal punctuation is hard-wrapped prose and
+     * the next line continues it, so 80-column files stay joined.
+     */
     private fun splitParagraphs(text: String): List<String> {
         val byBlank = text.split(Regex("\n\\s*\n")).map { it.trim() }
             .filter { it.isNotEmpty() }
-        if (byBlank.size > 1) return byBlank
-        return text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        if (byBlank.size <= 1) {
+            return text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        }
+        val out = mutableListOf<String>()
+        for (block in byBlank) {
+            val lines = block.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            if (lines.size <= 1) {
+                out += block
+                continue
+            }
+            var current = StringBuilder(lines[0])
+            for (i in 1 until lines.size) {
+                val prev = lines[i - 1]
+                val line = lines[i]
+                val prevEndsSentence = prev.lastOrNull()?.let { it in ".!؟?…»\"'”’):؛" } == true
+                val prevShort = prev.length <= 55
+                val opensDialogue = line.firstOrNull()?.let { it in "«—–-" } == true
+                if (prevEndsSentence || prevShort || opensDialogue) {
+                    out += current.toString()
+                    current = StringBuilder(line)
+                } else {
+                    current.append(' ').append(line)
+                }
+            }
+            out += current.toString()
+        }
+        return out
     }
 
     private fun isHeading(block: String): Boolean {
@@ -242,7 +280,13 @@ object TextBookParser {
  * paged mode, where the reader's anchor JS intercepts `#frag`, and
  * hit the known vertical-mode `#frag` navigation bug otherwise.
  */
-private val markdownOptions: MutableDataSet = MutableDataSet().set(
+private val markdownOptions: MutableDataSet = MutableDataSet()
+    // Single newline = line break, not space: novel MD files put
+    // each paragraph/dialogue line on its own line (same shape as
+    // TXT, phone report 2026-12-13); CommonMark's softbreak-as-
+    // space merged them into one wall. GitHub-comments style.
+    .set(HtmlRenderer.SOFT_BREAK, "<br />\n")
+    .set(
     Parser.EXTENSIONS,
     listOf<Extension>(
         TablesExtension.create(),

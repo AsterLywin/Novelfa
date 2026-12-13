@@ -403,6 +403,15 @@ object HtmlText {
                 it.groupValues[1].ifEmpty { it.groupValues[2] }
             } ?: return@replace tag
             val frag = href.substringAfter('#', "")
+            // The note's own back-link is never a reference: its
+            // class (fn-backlink / footnote-backref) contains "fn"
+            // and its target is the reference id (fnref_3_1), so
+            // without this guard tapping [←1] inside a note opened
+            // a popup of the reference instead of jumping back.
+            val isBacklink =
+                Regex("backlink|backref", RegexOption.IGNORE_CASE).containsMatchIn(tag) ||
+                    Regex("(?:^|[-_.:])fnref", RegexOption.IGNORE_CASE).containsMatchIn(frag)
+            if (isBacklink) return@replace tag
             val isFootnote =
                 FOOTNOTE_FRAG.containsMatchIn(frag) ||
                     Regex(
@@ -424,9 +433,15 @@ object HtmlText {
         }
     }
 
-    /** A footnote-id fragment: fn1, footnote-2, ch1-fn3, note_4, endnote1, ftn1, f1, n1. */
+    /**
+     * A footnote-id fragment: fn1, footnote-2, ch1-fn3, note_4,
+     * endnote1, ftn1, f1, n1 — plus the two-segment and colon
+     * shapes real EPUBs use (fn_3_1, fn:1; phone report
+     * 2026-12-13: those books' references went unmarked whenever
+     * epub:type/class did not rescue them).
+     */
     private val FOOTNOTE_FRAG = Regex(
-        "(?:^|[-_.])(?:fn|footnote|note|endnote|ftn|f|n)[-_]?[0-9]+[a-z]?$",
+        "(?:^|[-_.:])(?:fn|footnote|note|endnote|ftn|f|n)[-_:]?[0-9]+(?:[-_:][0-9]+)?[a-z]?$",
         RegexOption.IGNORE_CASE
     )
 

@@ -74,6 +74,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -421,6 +422,10 @@ fun ReaderScreen(
     // dismisses the bubble, but a height-only change (images
     // settling) must not — the note stays readable.
     var lastFootnoteScrollTop by remember { mutableIntStateOf(-1) }
+    // When the bubble opened: scroll momentum from the opening tap
+    // must not dismiss it in the same instant (vertical mode —
+    // the bubble "never appeared", phone report 2026-12-13).
+    var footnoteOpenedAt by remember { mutableLongStateOf(0L) }
     // Spring pop-in/out for the footnote bubble (Moon+ Reader's jelly
     // scale, stiffness 200 / damping 0.625, pivoting at the tail).
     // One animator only: dismissing just clears footnoteNote and
@@ -547,6 +552,7 @@ fun ReaderScreen(
     // Quotes in one place).
     val quotes by extrasStore.quotes(bookId).collectAsState(initial = emptyList())
     var quotesOpen by remember { mutableStateOf(false) }
+    var quoteCardData by remember { mutableStateOf<QuoteCardData?>(null) }
     // A quote jump waiting for its chapter to load (same pattern
     // as pendingBookmarkPos): consumed in onPageFinished.
     var pendingQuote by remember { mutableStateOf<TextQuote?>(null) }
@@ -823,6 +829,28 @@ fun ReaderScreen(
 
     val quoteSavedMsg = stringResource(R.string.quote_saved)
     val translateNoAppMsg = stringResource(R.string.translate_no_app)
+    val quoteCardBadge = stringResource(R.string.quote_card_badge)
+    val quoteCardWordmark = stringResource(R.string.quote_card_wordmark)
+    val quoteCardSavedMsg = stringResource(R.string.quote_card_saved)
+    val quoteCardFailedMsg = stringResource(R.string.quote_card_failed)
+
+    /** Opens the quote-card preview for a passage in [chapter]. */
+    fun openQuoteCard(text: String, chapter: Int) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        val v = vm
+        val chapterTitle = v?.chapters?.getOrNull(chapter)?.title
+            ?.takeIf { it.isNotBlank() }
+            ?: context.getString(R.string.chapter_fallback, chapter + 1)
+        quoteCardData = QuoteCardData(
+            text = t,
+            bookTitle = v?.bookTitle ?: "",
+            chapterTitle = chapterTitle,
+            badgeLabel = quoteCardBadge,
+            wordmark = quoteCardWordmark,
+            coverPath = v?.bookCoverPath
+        )
+    }
 
     /**
      * Quote (ReadEra model): save the selected text with its
@@ -902,6 +930,12 @@ fun ReaderScreen(
             val info = HtmlText.parseSelectionInfo(raw) ?: return@evaluateJavascript
             when (action) {
                 SelectionMenuAction.QUOTE -> saveQuote(info)
+                SelectionMenuAction.QUOTE_CARD -> {
+                    val chap = info.range.substringBefore(':').toIntOrNull()
+                        ?: vm?.index ?: 0
+                    clearSelection()
+                    openQuoteCard(info.text, chap)
+                }
                 SelectionMenuAction.TRANSLATE -> translateSelection(info.text)
             }
         }
@@ -1584,6 +1618,7 @@ fun ReaderScreen(
             return
         }
         footnoteTap = tap
+        footnoteOpenedAt = System.currentTimeMillis()
         footnoteNote = note
     }
 
@@ -1710,7 +1745,9 @@ fun ReaderScreen(
                 // Only a scrollTop change counts: a height-only
                 // change (images settling) must not close the note
                 // the user is reading.
-                if (t != lastFootnoteScrollTop) {
+                if (t != lastFootnoteScrollTop &&
+                    System.currentTimeMillis() - footnoteOpenedAt > 700
+                ) {
                     footnoteNote = null
                 }
                 lastFootnoteScrollTop = t
@@ -3716,6 +3753,21 @@ fun ReaderScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
+                                val quoteCardDesc = stringResource(
+                                    R.string.quote_card_title
+                                )
+                                IconButton(
+                                    onClick = { openQuoteCard(q.text, q.chapter) },
+                                    modifier = Modifier.semantics {
+                                        contentDescription = quoteCardDesc
+                                    }
+                                ) {
+                                    AppIcon(
+                                        AppIconKind.Quote,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        size = 18.dp
+                                    )
+                                }
                                 val removeQuoteDesc = stringResource(
                                     R.string.quote_remove
                                 )
@@ -3744,6 +3796,19 @@ fun ReaderScreen(
                 TextButton(onClick = { quotesOpen = false }) {
                     Text(stringResource(R.string.close))
                 }
+            }
+        )
+    }
+
+    quoteCardData?.let { data ->
+        QuoteCardDialog(
+            data = data,
+            onDismiss = { quoteCardData = null },
+            onSaved = {
+                scope.launch { snackbar.showSnackbar(quoteCardSavedMsg) }
+            },
+            onFailed = {
+                scope.launch { snackbar.showSnackbar(quoteCardFailedMsg) }
             }
         )
     }

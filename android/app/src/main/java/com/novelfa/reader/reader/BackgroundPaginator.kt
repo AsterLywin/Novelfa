@@ -81,7 +81,18 @@ class BackgroundPaginator(
         private const val PER_CHAPTER_TIMEOUT_MS = 6_000L
 
         /** Breathing room between chapters: this is a background courtesy job, not a race. */
-        private const val BETWEEN_CHAPTERS_DELAY_MS = 80L
+        private const val BETWEEN_CHAPTERS_DELAY_MS = 250L
+
+        /**
+         * Idle delay before the pass starts: measuring from the
+         * first frame competed with the live reader's own build
+         * and the user's first page turns — the repeated paged
+         * lag on the Redmi 9 (phone report 2026-12-13).
+         */
+        private const val START_DELAY_MS = 3_500L
+
+        /** Chapters per DataStore batch write (see ReaderExtrasStore.setChapterPageCounts). */
+        private const val WRITE_BATCH = 16
     }
 
     private var webView: WebView? = null
@@ -101,6 +112,10 @@ class BackgroundPaginator(
      */
     suspend fun run(viewportWCss: Int, viewportHCss: Int) {
         if (viewportWCss <= 0 || viewportHCss <= 0) return
+        // Courtesy delay: let the live reader build and the user
+        // start reading before this pass touches the CPU.
+        delay(START_DELAY_MS)
+        if (cancelled) return
         val pagedFp = vm.layoutSettingsKey() + "|${viewportWCss}x$viewportHCss"
         val verticalFp = pagedFp + "|vertical"
         val pagedDone = runCatching {
@@ -112,34 +127,41 @@ class BackgroundPaginator(
 
         val wv = ensureWebView(viewportWCss, viewportHCss) ?: return
 
-        for (i in vm.chapters.indices) {
-            if (cancelled) return
-            val needPaged = !pagedDone.containsKey(i)
-            val needVertical = !verticalDone.containsKey(i)
-            if (!needPaged && !needVertical) continue
-
-            if (needPaged) {
-                val count = measureOne(wv, i, paged = true)
-                if (cancelled) return
+        // The mode being read is measured first, the other mode
+        // after: the visible pill becomes exact as early as
+        // possible, and a book closed mid-pass never spent its
+        // budget on a mode nobody was looking at.
+        val pagedFirst = vm.isPaged()
+        val modes = if (pagedFirst) listOf(true, false) else listOf(false, true)
+        for (paged in modes) {
+            val fp = if (paged) pagedFp else verticalFp
+            val done = if (paged) pagedDone else verticalDone
+            val batch = mutableMapOf<Int, Int>()
+            suspend fun flush() {
+                if (batch.isEmpty()) return
+                val toWrite = batch.toMap()
+                batch.clear()
+                runCatching { extrasStore.setChapterPageCounts(bookId, fp, toWrite) }
+            }
+            for (i in vm.chapters.indices) {
+                if (cancelled) {
+                    flush()
+                    return
+                }
+                if (done.containsKey(i)) continue
+                val count = measureOne(wv, i, paged)
+                if (cancelled) {
+                    flush()
+                    return
+                }
                 if (count != null && count > 0) {
-                    pagedDone[i] = count
-                    runCatching { extrasStore.setChapterPageCount(bookId, pagedFp, i, count) }
+                    done[i] = count
+                    batch[i] = count
+                    if (batch.size >= WRITE_BATCH) flush()
                 }
+                delay(BETWEEN_CHAPTERS_DELAY_MS)
             }
-            if (cancelled) return
-            if (needVertical) {
-                val screens = measureOne(wv, i, paged = false)
-                if (cancelled) return
-                if (screens != null && screens > 0) {
-                    verticalDone[i] = screens
-                    runCatching { extrasStore.setChapterPageCount(bookId, verticalFp, i, screens) }
-                }
-            }
-            // Yield between chapters: this is a courtesy background
-            // pass, not a rush to finish — a 2500+ page book can
-            // take a while regardless, and there is no reason to
-            // starve the main thread or the live reader's own WebView.
-            delay(BETWEEN_CHAPTERS_DELAY_MS)
+            flush()
         }
         Log.d(TAG, "background pagination pass finished for $bookId")
     }

@@ -22,6 +22,15 @@ object CacheStamp {
     const val STAMP_FILE_NAME = ".src_stamp"
     private const val SAMPLE_BYTES = 64 * 1024
 
+    /**
+     * Parser output version, part of every stamp: bump when a
+     * parser change alters converted output (2026-12-13: TXT/MD
+     * single-newline paragraphs), or already-imported books keep
+     * serving the old cached chapters forever — the source file
+     * did not change, so mtime/length/hash all still match.
+     */
+    const val PARSER_VERSION = 2
+
     fun stampFor(source: File): String {
         val headTail = runCatching {
             val digest = MessageDigest.getInstance("SHA-256")
@@ -53,7 +62,8 @@ object CacheStamp {
             }
             digest.digest().joinToString("") { "%02x".format(it) }
         }.getOrNull() ?: "unreadable"
-        return source.lastModified().toString() + "|" + source.length() + "|" + headTail
+        return "v" + PARSER_VERSION + "|" + source.lastModified().toString() +
+            "|" + source.length() + "|" + headTail
     }
 
     fun writeStamp(cacheDir: File, source: File) {

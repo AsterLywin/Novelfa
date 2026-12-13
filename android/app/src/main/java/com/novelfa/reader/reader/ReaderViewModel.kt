@@ -140,11 +140,19 @@ class ReaderViewModel(
      * count the XP credit uses, so the two never disagree). IO: the
      * prepared body comes from the chapter cache when it is warm.
      */
+    private val wordCountCache = mutableMapOf<Int, Int>()
+
     suspend fun chapterWordCount(index: Int): Int {
         if (index !in chapters.indices) return 0
-        return withContext(Dispatchers.IO) {
+        // Cached: the Smart ETA effect re-ran this per page turn,
+        // re-counting the whole chapter HTML on IO each time and
+        // competing with the turn animation (lag report 2026-12-13).
+        wordCountCache[index]?.let { return it }
+        val count = withContext(Dispatchers.IO) {
             runCatching { XpRank.wordsFromHtml(readPrepared(index)) }.getOrDefault(0)
         }
+        if (count > 0) wordCountCache[index] = count
+        return count
     }
 
     /** Credit the current unit on reader close, if its dwell qualified. */
@@ -153,6 +161,10 @@ class ReaderViewModel(
         xpCreditUnit(toCredit)
     }
     private var book: Book = initialBook
+
+    /** For the quote card footer/background; book itself stays private. */
+    val bookTitle: String get() = book.title
+    val bookCoverPath: String? get() = book.coverPath
 
     /** In-memory cache of prepared chapter bodies (trimWindow rebuilds). */
     private val preparedCache = LinkedHashMap<Int, String>()
@@ -224,8 +236,10 @@ class ReaderViewModel(
         fontFamily, fontIdentity(fontFiles),
         fontIdentity(fallbackFontFiles), fontSize.toString(),
         lineHeight.toString(), sideMargin.toString(),
-        paragraphSpacing.toString(), isEnglish.toString(),
-        footnotePopup.toString()
+        paragraphSpacing.toString(), isEnglish.toString()
+        // footnotePopup is NOT layout: including it restarted the
+        // whole background pagination pass on a settings toggle
+        // that changes no geometry (lag report 2026-12-13).
     ).joinToString("|")
 
     // State, not a plain var, on purpose: the sections drawer
@@ -372,7 +386,9 @@ class ReaderViewModel(
         if (initialBook.lineHeight <= 0.0) {
             lineHeight = 1.8
             sideMargin = 24
-            paragraphSpacing = 0.0
+            // Real paragraph separation by default (Windows doc
+            // viewer parity); 0 rendered TXT/MD as a flat wall.
+            paragraphSpacing = 0.9
         } else {
             lineHeight = initialBook.lineHeight.coerceIn(1.2, 3.0)
             sideMargin = initialBook.sideMargin.coerceIn(0, 160)
@@ -713,10 +729,19 @@ class ReaderViewModel(
         if (readingMode != ReadingMode.CONTINUOUS_VERTICAL || isAppending) {
             return
         }
-        if (top + client >= height - 1200) {
-            appendNext()
-        } else if (top <= 300) {
-            prependPrev()
+        // Bounds-aware edge choice: at the LAST chapter a short
+        // final section satisfies the bottom condition even at
+        // scrollTop 0, so a plain else-if took the append branch
+        // (a no-op past the end) and never evaluated prepend —
+        // after a ToC jump to a short last section there was
+        // literally nothing above to scroll to (phone report
+        // 2026-12-13). Skipping the impossible direction lets the
+        // other edge stitch in.
+        val nearBottom = top + client >= height - 1200
+        val nearTop = top <= 300
+        when {
+            nearBottom && contLast < chapters.lastIndex -> appendNext()
+            nearTop && contFirst > 0 -> prependPrev()
         }
     }
 

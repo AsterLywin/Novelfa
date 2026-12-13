@@ -1,0 +1,166 @@
+package com.novelfa.reader.reader
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import com.novelfa.reader.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Quote-card preview: the exact bitmap that will be shared/saved,
+ * a style selector (cover style only when the book has a cover),
+ * Share and Save actions.
+ */
+@Composable
+fun QuoteCardDialog(
+    data: QuoteCardData,
+    onDismiss: () -> Unit,
+    onSaved: () -> Unit,
+    onFailed: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var style by remember { mutableStateOf(QuoteCardStyle.MIDNIGHT) }
+    var bitmap by remember { mutableStateOf<Bitmap?>(null) }
+
+    LaunchedEffect(style, data) {
+        bitmap = withContext(Dispatchers.Default) {
+            runCatching { QuoteCard.render(context, data, style) }.getOrNull()
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Card(shape = RoundedCornerShape(20.dp)) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1080f / 1350f)
+                        .clip(RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val bmp = bitmap
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = stringResource(R.string.quote_card_title),
+                            modifier = Modifier.fillMaxWidth(),
+                            contentScale = ContentScale.FillWidth
+                        )
+                    } else {
+                        CircularProgressIndicator()
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    StyleChip(R.string.quote_card_style_midnight, style == QuoteCardStyle.MIDNIGHT) {
+                        style = QuoteCardStyle.MIDNIGHT
+                    }
+                    StyleChip(R.string.quote_card_style_paper, style == QuoteCardStyle.PAPER) {
+                        style = QuoteCardStyle.PAPER
+                    }
+                    StyleChip(R.string.quote_card_style_crimson, style == QuoteCardStyle.CRIMSON) {
+                        style = QuoteCardStyle.CRIMSON
+                    }
+                    if (!data.coverPath.isNullOrBlank()) {
+                        StyleChip(R.string.quote_card_style_cover, style == QuoteCardStyle.COVER) {
+                            style = QuoteCardStyle.COVER
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.close))
+                    }
+                    Box(modifier = Modifier.weight(1f))
+                    OutlinedButton(
+                        enabled = bitmap != null,
+                        onClick = {
+                            val bmp = bitmap ?: return@OutlinedButton
+                            scope.launch {
+                                val uri = withContext(Dispatchers.IO) {
+                                    QuoteCard.saveToGallery(context, bmp)
+                                }
+                                if (uri != null) onSaved() else onFailed()
+                            }
+                        }
+                    ) {
+                        Text(stringResource(R.string.quote_card_save))
+                    }
+                    Button(
+                        enabled = bitmap != null,
+                        onClick = {
+                            val bmp = bitmap ?: return@Button
+                            scope.launch {
+                                val intent = withContext(Dispatchers.IO) {
+                                    QuoteCard.shareIntent(context, bmp)
+                                }
+                                if (intent != null) {
+                                    runCatching {
+                                        context.startActivity(
+                                            android.content.Intent.createChooser(intent, null)
+                                        )
+                                    }
+                                } else {
+                                    onFailed()
+                                }
+                            }
+                        }
+                    ) {
+                        Text(stringResource(R.string.quote_card_share))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StyleChip(labelRes: Int, selected: Boolean, onClick: () -> Unit) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(stringResource(labelRes)) }
+    )
+}

@@ -557,6 +557,25 @@ class ReaderExtrasStore(private val context: Context) {
     }
 
     /**
+     * Batch form for the background paginator: one DataStore edit
+     * (and one flow emission / reader recompose) per batch instead
+     * of per chapter — per-chapter writes during the pass were a
+     * steady recompose drip on weak phones (lag report 2026-12-13).
+     */
+    suspend fun setChapterPageCounts(
+        bookId: String, fingerprint: String, batch: Map<Int, Int>
+    ) {
+        val valid = batch.filter { it.key >= 0 && it.value > 0 }
+        if (valid.isEmpty()) return
+        val key = chapterPageCountsKey(bookId, fingerprint)
+        context.readerExtrasDataStore.edit { prefs ->
+            val counts = parseChapterPageCounts(prefs[key]).toMutableMap()
+            counts.putAll(valid)
+            prefs[key] = serializeChapterPageCounts(counts)
+        }
+    }
+
+    /**
      * Exact in-section position for vertical (continuous) EPUB mode
      * (see SectionPosition.kt): "chapter|fraction". Unlike the pixel
      * off_ key above (native strip viewer only), a fraction survives

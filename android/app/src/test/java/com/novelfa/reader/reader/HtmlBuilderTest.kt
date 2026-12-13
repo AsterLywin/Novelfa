@@ -221,8 +221,12 @@ class HtmlBuilderTest {
     }
 
     @Test
-    fun spacingCss_zeroParagraph_noMarginRule() {
-        assertFalse(HtmlBuilder.spacingCss(1.8, 24, 0.0).contains("margin-bottom"))
+    fun spacingCss_zeroParagraph_explicitZeroRule() {
+        // 2026-12-13: the p rule is always emitted so paragraph
+        // separation never falls back to the UA default; 0 is 0.
+        assertTrue(
+            HtmlBuilder.spacingCss(1.8, 24, 0.0).contains("margin-bottom:0.0em")
+        )
     }
 
     @Test

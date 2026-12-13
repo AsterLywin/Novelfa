@@ -254,6 +254,21 @@ class ReaderViewModelTest {
     }
 
     @Test
+    fun onScroll_lastChapterShort_prepends() = runBlocking {
+        // Phone report 2026-12-13: ToC jump to a SHORT last section
+        // (height 1000, viewport 891) — the bottom condition is true
+        // even at top=0, so the old else-if took the append branch
+        // (no-op past the end) and prepend never ran: nothing above
+        // to scroll to. Bounds-aware edge choice must prepend.
+        val repo = FakeReaderRepo(listOf(book()))
+        val v = vm(repo, twoChapters())
+        v.readingMode = ReadingMode.CONTINUOUS_VERTICAL
+        v.loadChapter(1)
+        v.onScroll(top = 0, height = 1000, client = 891)
+        assertEquals(0, v.contFirst)
+    }
+
+    @Test
     fun onScroll_singleMode_noop() = runBlocking {
         val repo = FakeReaderRepo(listOf(book()))
         val v = vm(repo, twoChapters())

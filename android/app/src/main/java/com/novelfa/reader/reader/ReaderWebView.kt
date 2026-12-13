@@ -195,7 +195,7 @@ fun WebView.scrollToAnchor(frag: String) {
  * model (Copy, Quote, Translate, …): Novelfa adds the two its
  * menu lacks. Copy is the system's own item and stays as is.
  */
-enum class SelectionMenuAction { QUOTE, TRANSLATE }
+enum class SelectionMenuAction { QUOTE, QUOTE_CARD, TRANSLATE }
 
 /**
  * The reader's WebView: its floating text-selection ActionMode
@@ -239,6 +239,10 @@ private class SelectionActionModeCallback(
                 onAction?.invoke(SelectionMenuAction.QUOTE)
                 true
             }
+            MENU_QUOTE_CARD -> {
+                onAction?.invoke(SelectionMenuAction.QUOTE_CARD)
+                true
+            }
             MENU_TRANSLATE -> {
                 onAction?.invoke(SelectionMenuAction.TRANSLATE)
                 true
@@ -266,6 +270,9 @@ private class SelectionActionModeCallback(
         if (menu.findItem(MENU_QUOTE) == null) {
             menu.add(Menu.NONE, MENU_QUOTE, Menu.NONE, R.string.selection_quote)
         }
+        if (menu.findItem(MENU_QUOTE_CARD) == null) {
+            menu.add(Menu.NONE, MENU_QUOTE_CARD, Menu.NONE, R.string.selection_quote_card)
+        }
         if (menu.findItem(MENU_TRANSLATE) == null) {
             menu.add(Menu.NONE, MENU_TRANSLATE, Menu.NONE, R.string.selection_translate)
         }
@@ -274,6 +281,7 @@ private class SelectionActionModeCallback(
     companion object {
         private const val MENU_QUOTE = 1001
         private const val MENU_TRANSLATE = 1002
+        private const val MENU_QUOTE_CARD = 1003
     }
 }
 
