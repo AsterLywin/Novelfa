@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -3323,7 +3324,19 @@ fun ReaderScreen(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.97f))
+                            // Opaque, not 0.97 alpha: on a dark reader
+                            // theme the book text bled through the
+                            // near-white bar as unreadable ghost
+                            // lines (phone video 2026-12-13).
+                            .shadow(8.dp)
+                            .background(MaterialTheme.colorScheme.surface)
+                            // In fullscreen the Scaffold top bar is
+                            // gone and this bar would slide under
+                            // the status bar.
+                            .then(
+                                if (fullscreenUi) Modifier.statusBarsPadding()
+                                else Modifier
+                            )
                             .padding(8.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3518,7 +3531,10 @@ fun ReaderScreen(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.97f))
+                            // Opaque like the search bar: 0.97 alpha
+                            // let dark-theme text ghost through.
+                            .shadow(8.dp)
+                            .background(MaterialTheme.colorScheme.surface)
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
