@@ -1,6 +1,7 @@
 package com.novelfa.reader.reader
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SmartTest {
@@ -59,5 +60,20 @@ class SmartTest {
         assertEquals(60.0 / 45.0, smoothPageIntervalSec(45), 0.001)
         assertEquals(1.0, smoothPageIntervalSec(240), 0.001)
         assertEquals(6.0, smoothPageIntervalSec(10), 0.001)
+    }
+
+    @Test
+    fun autoScrollSmoothStartJs_isFrameDriven() {
+        // Regression (2026-12-13 jitter): smooth motion must run on
+        // requestAnimationFrame with fractional per-frame movement,
+        // never on a Kotlin 100 ms integer scrollBy tick.
+        val js = autoScrollSmoothStartJs(45)
+        assertTrue(js.contains("requestAnimationFrame"))
+        assertTrue(js.contains("e.speed = 45"))
+        assertTrue(js.contains("window.scrollBy(0, e.carry)"))
+        // Speed is clamped to the slider range.
+        assertTrue(autoScrollSmoothStartJs(9999).contains("e.speed = 240"))
+        assertTrue(autoScrollSmoothStartJs(1).contains("e.speed = 10"))
+        assertTrue(AUTO_SCROLL_SMOOTH_STOP_JS.contains("cancelAnimationFrame"))
     }
 }
