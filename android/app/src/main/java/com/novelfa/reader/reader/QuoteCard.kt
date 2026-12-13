@@ -288,12 +288,19 @@ object QuoteCard {
             RectF(rect.left + 8, rect.top + 8, rect.right - 8, rect.bottom - 8),
             bh / 2 - 8, bh / 2 - 8, stroke
         )
+        // Double-diamond ornament flanking the label (Aster's pick
+        // 2026-12-13 over star / line-dot / ring variants): a large
+        // diamond toward the text, a smaller faded one toward the edge.
         val diamondPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.style = Paint.Style.FILL
-            color = argb(255, p.accent)
         }
-        diamond(canvas, rect.left + 34, cy, 7f, diamondPaint)
-        diamond(canvas, rect.right - 34, cy, 7f, diamondPaint)
+        for (sx in intArrayOf(-1, 1)) {
+            val ox = WIDTH / 2f + sx * (bw / 2 - 36)
+            diamondPaint.color = argb(255, p.accent)
+            diamond(canvas, ox - sx * 8, cy, 8f, diamondPaint)
+            diamondPaint.color = argb(170, p.accent)
+            diamond(canvas, ox + sx * 12, cy, 5f, diamondPaint)
+        }
         val fm = textPaint.fontMetrics
         canvas.drawText(label, WIDTH / 2f, cy - (fm.ascent + fm.descent) / 2, textPaint)
     }
