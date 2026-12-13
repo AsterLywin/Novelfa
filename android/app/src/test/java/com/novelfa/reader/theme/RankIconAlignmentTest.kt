@@ -37,7 +37,7 @@ import org.robolectric.annotation.GraphicsMode
  * alignment; the row now baseline-aligns via
  * [rankIconBaselineModifier]. This renders that exact row and
  * asserts the icon centre lands on the glyph centre
- * (baseline - 0.2em).
+ * (baseline - 0.38em, measured on device).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h200dp", application = com.novelfa.reader.NovelfaApplication::class)
@@ -86,7 +86,7 @@ class RankIconAlignmentTest {
                 val density = compose.activity.resources.displayMetrics.density
         val baselineDp = titleBounds.top.value + baselinePx / density
         val iconCenterDp = (iconBounds.top.value + iconBounds.bottom.value) / 2f
-        val glyphCenterDp = baselineDp - 22f * 0.2f
+        val glyphCenterDp = baselineDp - 22f * 0.38f
                 assertTrue(
             "icon centre $iconCenterDp vs glyph centre $glyphCenterDp",
             abs(iconCenterDp - glyphCenterDp) <= 1.5f
