@@ -6,6 +6,7 @@ import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.util.Log
 import com.novelfa.reader.R
@@ -202,7 +203,36 @@ class Importer(
 
     /** Best-effort release of an in-place book's persistable permission (see InPlaceSource). */
     fun releaseInPlacePermission(sourceUri: String?) {
+        // A folder-imported book's child-document Uri holds
+        // no grant of its own, so this release is a no-op for
+        // it — deliberately: the shared tree grant must
+        // survive deleting one chapter of the series.
         InPlaceSource.releasePermission(context, sourceUri)
+    }
+
+    /**
+     * True when [uri] is a document inside a folder whose
+     * persistable tree grant this app already holds (the
+     * series-folder import). Document ids of the external
+     * storage provider are path-like ("primary:Manga/Series"
+     * tree, "primary:Manga/Series/ch1.cbz" child), so
+     * ancestry is a prefix test on a path boundary — a
+     * sibling folder whose name merely starts with the tree
+     * name ("Series2") must not match. Providers with opaque
+     * ids simply never match and keep the copy fallback.
+     */
+    private fun hasPersistedTreeGrant(uri: Uri): Boolean {
+        if (!DocumentsContract.isTreeUri(uri)) return false
+        val documentId = runCatching {
+            DocumentsContract.getDocumentId(uri)
+        }.getOrNull() ?: return false
+        return context.contentResolver.persistedUriPermissions.any { permission ->
+            permission.isReadPermission && runCatching {
+                DocumentsContract.getTreeDocumentId(permission.uri)
+            }.getOrNull()?.let { treeId ->
+                isDocumentUnderTree(documentId, treeId)
+            } == true
+        }
     }
 
     /**
@@ -478,11 +508,18 @@ class Importer(
         // simply falls through to the copy flow, so the book still
         // imports, just as a stored copy.
         if (wantInPlace && sourceUri.scheme == "content") {
+            // A child document of a picked series folder
+            // (FolderScanner) cannot take a persistable grant
+            // of its own — Android only persists the TREE
+            // grant — but that tree grant already covers it
+            // across reboots. Recognising it is what keeps a
+            // folder import in place instead of silently
+            // copying every chapter.
             val persisted = runCatching {
                 context.contentResolver.takePersistableUriPermission(
                     sourceUri, Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
-            }.isSuccess
+            }.isSuccess || hasPersistedTreeGrant(sourceUri)
             if (persisted) {
                 // A failed in-place import must not keep the grant:
                 // the book was never registered, so the permission

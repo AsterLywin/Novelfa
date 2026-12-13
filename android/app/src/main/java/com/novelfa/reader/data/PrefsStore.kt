@@ -139,6 +139,12 @@ class PrefsStore(private val context: Context) {
         // mode ignores it — a strip is one page wide by
         // definition. Paged only, like fit/direction/zoom.
         val COMIC_DUAL_PAGE = booleanPreferencesKey("comicDualPage")
+        // Dual page solo cover (default ON): the first page
+        // (the cover) sits alone and pairing starts from
+        // page 2 — the print convention Koma follows, so
+        // spreads land as (2,3), (4,5)… instead of the cover
+        // glued to page 2 and every spread shifted by one.
+        val COMIC_DUAL_SOLO_COVER = booleanPreferencesKey("comicDualSoloCover")
         // Native comic viewer filters (ComicScreen's filter
         // dialog, all default off): grayscale, contrast by
         // histogram equalisation on luma, invert. Applied after
@@ -332,6 +338,9 @@ class PrefsStore(private val context: Context) {
     /** Native comic viewer dual page (default off, paged mode only). */
     val comicDualPage: Flow<Boolean> =
         context.dataStore.data.map { it[COMIC_DUAL_PAGE] ?: false }
+    /** Dual page solo cover (default on; see COMIC_DUAL_SOLO_COVER). */
+    val comicDualSoloCover: Flow<Boolean> =
+        context.dataStore.data.map { it[COMIC_DUAL_SOLO_COVER] ?: true }
     /** Native comic viewer filters (all default off). */
     val comicFilterGray: Flow<Boolean> =
         context.dataStore.data.map { it[COMIC_FILTER_GRAY] ?: false }
@@ -597,6 +606,10 @@ class PrefsStore(private val context: Context) {
 
     suspend fun setComicDualPage(value: Boolean) {
         context.dataStore.edit { it[COMIC_DUAL_PAGE] = value }
+    }
+
+    suspend fun setComicDualSoloCover(value: Boolean) {
+        context.dataStore.edit { it[COMIC_DUAL_SOLO_COVER] = value }
     }
 
     suspend fun setComicFilterGray(value: Boolean) {
