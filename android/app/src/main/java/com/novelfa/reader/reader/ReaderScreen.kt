@@ -483,10 +483,12 @@ fun ReaderScreen(
                 val w = (wv.width / density).roundToInt()
                 val h = (wv.height / density).roundToInt()
                 val cur = canonicalViewport
-                if (cur == null || w != cur.first || h >= cur.second * 3 / 4) {
-                    if (cur?.first != w || cur.second != h) {
-                        canonicalViewport = w to h
-                    }
+                // Set once per width: height wobble during opening
+                // (bars animating in) must not change the
+                // fingerprint mid-session and reset the count map.
+                // A width change (rotation) is a real new layout.
+                if (cur == null || w != cur.first) {
+                    canonicalViewport = w to h
                 }
                 return@LaunchedEffect
             }
@@ -522,8 +524,11 @@ fun ReaderScreen(
         val v = vm ?: return@LaunchedEffect
         chapterWeights = runCatching { v.chapterTextLengths() }.getOrNull()
     }
+    // Null until text lengths land: showing a byte-calibrated
+    // estimate first and a text-calibrated one a second later was
+    // itself a visible total jump (2026-12-13). No pill / chapter-
+    // local numbers until the real weights are ready.
     val estimateWeights = chapterWeights?.takeIf { it.size == chapterBytes.size }
-        ?: chapterBytes
     // Exact book-wide page numbers (2026-11-23: "the total page
     // count changes every time I scroll" — see BookPageCount.kt's
     // doc comment and BackgroundPaginator's). Once the real WebView
@@ -3229,8 +3234,8 @@ fun ReaderScreen(
                     // "~" marks an estimated total (some chapters
                     // not yet counted); without any calibration the
                     // pill falls back to the chapter-local numbers.
-                    val bookNumbers = vm?.let { v ->
-                        bookPageNumbers(chapterCounts, estimateWeights, v.index, pagedPage)
+                    val bookNumbers = estimateWeights?.let { w ->
+                        vm?.let { v -> bookPageNumbers(chapterCounts, w, v.index, pagedPage) }
                     }
                     Text(
                         text = when (val n = bookNumbers) {
@@ -3281,10 +3286,12 @@ fun ReaderScreen(
                 // a wrong, growing one.
                 val verticalBookNumbers = verticalSection?.let { sec ->
                     val viewportH = canonicalViewport?.second?.toFloat() ?: 0f
-                    verticalBookPageNumbers(
-                        verticalChapterCounts, estimateWeights,
-                        sec.chapter, sec.fraction, viewportH
-                    )
+                    estimateWeights?.let { w ->
+                        verticalBookPageNumbers(
+                            verticalChapterCounts, w,
+                            sec.chapter, sec.fraction, viewportH
+                        )
+                    }
                 }
                 if (modeNow == ReadingMode.CONTINUOUS_VERTICAL && !fullscreenUi &&
                     verticalBookNumbers != null
@@ -3934,12 +3941,12 @@ fun ReaderScreen(
         QuoteCardDialog(
             data = data,
             onDismiss = { quoteCardData = null },
-            onSaved = {
-                scope.launch { snackbar.showSnackbar(quoteCardSavedMsg) }
-            },
-            onFailed = {
-                scope.launch { snackbar.showSnackbar(quoteCardFailedMsg) }
-            }
+            // No snackbar here: it renders behind the dialog
+            // window as an unreadable white bar (phone report
+            // 2026-12-13). The dialog shows its own in-window
+            // saved/failed feedback.
+            onSaved = {},
+            onFailed = {}
         )
     }
 

@@ -7,6 +7,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,6 +48,7 @@ import kotlinx.coroutines.withContext
  * a style selector (cover style only when the book has a cover),
  * Share and Save actions.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun QuoteCardDialog(
     data: QuoteCardData,
@@ -138,9 +141,16 @@ fun QuoteCardDialog(
                     text = stringResource(R.string.quote_card_marker),
                     style = androidx.compose.material3.MaterialTheme.typography.labelLarge
                 )
-                Row(
+                // FlowRow, not Row: six chips overflow the dialog
+                // width, and in a plain Row the last chip ("None")
+                // got squeezed into the leftover width, wrapped its
+                // label into a tall column and inflated the row —
+                // the huge empty gap under the chips (phone report
+                // 2026-12-13). Wrapping to a second line is right.
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     for (m in QUOTE_SPEAKER_MARKERS) {
                         FilterChip(
@@ -158,9 +168,10 @@ fun QuoteCardDialog(
                         )
                     }
                 }
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     StyleChip(R.string.quote_card_style_midnight, style == QuoteCardStyle.MIDNIGHT) {
                         style = QuoteCardStyle.MIDNIGHT

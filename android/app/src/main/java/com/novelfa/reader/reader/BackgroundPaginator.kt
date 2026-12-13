@@ -81,7 +81,7 @@ class BackgroundPaginator(
         private const val PER_CHAPTER_TIMEOUT_MS = 6_000L
 
         /** Breathing room between chapters: this is a background courtesy job, not a race. */
-        private const val BETWEEN_CHAPTERS_DELAY_MS = 250L
+        private const val BETWEEN_CHAPTERS_DELAY_MS = 60L
 
         /**
          * Idle delay before the pass starts: measuring from the
@@ -189,28 +189,47 @@ class BackgroundPaginator(
         wv: WebView,
         chapter: Int,
         paged: Boolean,
-        cont: CancellableContinuation<Int?>
+        cont: CancellableContinuation<Int?>,
+        lastHeight: Int = -1,
+        stablePolls: Int = 0
     ) {
         if (cancelled || !cont.isActive) return
         val js = if (paged) {
             "(function(){try{return window.rdrPagerState?window.rdrPagerState():'';}catch(e){return '';}})();"
         } else {
-            // Flow document: HtmlBuilder's own r()/setInterval(r,200) keeps
-            // window.__rdrHeights[chapter] current for this doc's chapter
-            // (data-idx equals chapter here — buildStandaloneChapterHtml wraps
-            // each chapter with its real book index) once content settles.
+            // Flow document: report the chapter height only once
+            // every image has finished loading. The first height
+            // report fires before images settle, so accepting it
+            // recorded too-small heights that the live reader
+            // later corrected upward chapter by chapter while
+            // scrolling — the total kept growing (2026-12-13).
+            // The Kotlin side additionally requires the height
+            // to be stable across consecutive polls (fonts).
             "(function(){try{var c=document.documentElement.clientHeight||document.body.clientHeight||0;" +
-                "var h=document.body.scrollHeight||document.documentElement.scrollHeight||0;" +
-                "if(c<=0||h<=0)return 'building';" +
-                "return (window.__rdrHeights&&window.__rdrHeights[$chapter]!=null)?'ready':'building';" +
+                "if(c<=0)return 'building';" +
+                "var im=document.images;for(var i=0;i<im.length;i++){if(!im[i].complete)return 'building';}" +
+                "var hh=(window.__rdrHeights&&window.__rdrHeights[$chapter])||0;" +
+                "return hh>0?('h'+hh):'building';" +
                 "}catch(e){return 'building';}})();"
         }
         wv.evaluateJavascript(js) { raw ->
             if (cancelled || !cont.isActive) return@evaluateJavascript
             val state = raw?.trim('"')
-            when (state) {
-                "ready" -> readCount(wv, chapter, paged, cont)
-                "torn" -> cont.resume(null)
+            when {
+                state == "ready" -> readCount(wv, chapter, paged, cont)
+                state == "torn" -> cont.resume(null)
+                !paged && state != null && state.startsWith("h") -> {
+                    val height = state.drop(1).toIntOrNull() ?: 0
+                    val stable = if (height == lastHeight) stablePolls + 1 else 0
+                    if (height > 0 && stable >= 2) {
+                        if (cont.isActive) cont.resume(height)
+                    } else {
+                        wv.postDelayed(
+                            { pollUntilReady(wv, chapter, paged, cont, height, stable) },
+                            200L
+                        )
+                    }
+                }
                 else -> {
                     // Still building (or JS not ready yet) — try again shortly.
                     wv.postDelayed({ pollUntilReady(wv, chapter, paged, cont) }, 150L)
