@@ -35,7 +35,7 @@
 
 ## 📖 About
 
-**Novelfa** is no longer just a Persian novel reader — it is a **complete book reader** for every book and story file: novels and web novels, e-books, manga, manhwa and comics, documents and text files, in **any language** — Persian and Arabic with full RTL layout, English and other LTR languages, even CJK text. Each book's direction and layout are detected automatically from its language, and the UI is Persian/English. Around that core sits a personal library: day/night character themes, collections, an XP rank system, highlights and notes, a private lock, and a portable backup — all for comfortable, enjoyable reading in any language and any format.
+**Novelfa** is a **complete book reader** for Android — a home for all your book and story files: novels and web novels, e-books, manga, manhwa and comics, documents and text files, in **any language** — Persian and Arabic with full RTL layout, English and other LTR languages, even CJK text. Each book's direction and layout are detected automatically from its language, and the UI is Persian/English. Around that core sits a personal library: day/night character themes, collections, an XP rank system, highlights and notes, a private lock, and a portable backup — all for comfortable, enjoyable reading in any language and any format.
 
 This repository holds the **Android version** of Novelfa, developed by **[AsterLywin](https://github.com/AsterLywin)**. The project is based on **[NovelFaReader](https://github.com/ali1234536/NovelFaReader)**, the original Windows WPF app by **[ali1234536](https://github.com/ali1234536)**; the Windows app itself is not in this repository — it lives upstream with Ali.
 
