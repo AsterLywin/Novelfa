@@ -29,7 +29,7 @@ object CacheStamp {
      * serving the old cached chapters forever — the source file
      * did not change, so mtime/length/hash all still match.
      */
-    const val PARSER_VERSION = 2
+    const val PARSER_VERSION = 3
 
     fun stampFor(source: File): String {
         val headTail = runCatching {

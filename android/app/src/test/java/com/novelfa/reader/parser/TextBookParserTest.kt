@@ -16,6 +16,20 @@ class TextBookParserTest {
     private fun fallback(n: Int) = "Section $n"
 
     @Test
+    fun txt_singleNewlines_becomeLineBreaks_blankLineParagraphs() {
+        // Windows parity (pre-wrap): each line breaks, blank line
+        // starts a new paragraph.
+        val text = "عنوان کتاب\n\nخط اول\nخط دوم\n\nپاراگراف بعدی\nخط آخر\n"
+        val out = tempFolder.newFolder("outbr")
+        val book = TextBookParser.parseText(
+            text.toByteArray(Charsets.UTF_8), "book.txt", out, ::fallback
+        )
+        val html = book.chapters.joinToString("") { it.file.readText() }
+        assertTrue(html.contains("<p>خط اول<br/>خط دوم</p>"))
+        assertTrue(html.contains("<p>پاراگراف بعدی<br/>خط آخر</p>"))
+    }
+
+    @Test
     fun txt_headingLines_splitSections() {
         val text = "My Book\n\nفصل ۱\n\nمتن فصل اول اینجاست.\n\nفصل ۲\n\nمتن فصل دوم اینجاست.\n"
         val out = tempFolder.newFolder("out")

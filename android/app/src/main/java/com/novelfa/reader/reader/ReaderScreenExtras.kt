@@ -213,7 +213,15 @@ internal suspend fun openParsed(
     // finished conversion, not a partial one, and is safe to return;
     // the reader's background renderMissing still fills any missing
     // scanned pages afterwards.
-    if (!stampOk && format != BookFormat.EPUB) {
+    // Only a MISSING stamp means "killed before the stamp landed".
+    // A stamp that exists but does not match means the source file
+    // or the parser changed (PARSER_VERSION bump) — rescuing then
+    // served the old conversion forever, so parser fixes (TXT/MD
+    // paragraphs, 2026-12-13) never reached already-imported books
+    // (phone report 2026-12-14: still no paragraphing).
+    if (!stampOk && format != BookFormat.EPUB &&
+        !File(outDir, CacheStamp.STAMP_FILE_NAME).isFile
+    ) {
         val rescued = ConvertedBook.read(outDir, titleFallback ?: book.name, chapterFallback)
         if (rescued != null && isConvertedCacheValid(outDir, rescued)) {
             return rescued

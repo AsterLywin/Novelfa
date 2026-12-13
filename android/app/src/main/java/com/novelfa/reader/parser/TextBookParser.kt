@@ -73,7 +73,7 @@ object TextBookParser {
         var currentTitle: String? = null
         fun flush() {
             if (current.isEmpty()) return
-            val body = current.joinToString("") { "<p>" + ConvertedBook.escape(it) + "</p>" }
+            val body = current.joinToString("") { paragraphHtml(it) }
             sections += ConvertedBook.Section(
                 currentTitle ?: chapterFallback(sections.size + 1), body
             )
@@ -92,7 +92,7 @@ object TextBookParser {
         if (sections.isEmpty()) {
             sections += ConvertedBook.Section(
                 chapterFallback(1),
-                bodyBlocks.joinToString("") { "<p>" + ConvertedBook.escape(it) + "</p>" }
+                bodyBlocks.joinToString("") { paragraphHtml(it) }
             )
         }
         return ConvertedBook.write(
@@ -184,49 +184,32 @@ object TextBookParser {
     }
 
     /**
-     * Paragraphs from a plain-text novel. Blank lines separate
-     * blocks, but Persian novel TXT files separate paragraphs and
-     * dialogue lines with a SINGLE newline (blank lines only at
-     * chapter breaks) — the old blank-line-only split merged a
-     * whole chapter into one <p> whose raw newlines HTML then
-     * collapsed into a wall of text (phone report 2026-12-13).
-     * Inside a block, a line starts a new paragraph when the
-     * previous line ended a sentence (terminal punctuation), is
-     * short (a dialogue/paragraph line, not a wrapped column), or
-     * the line itself opens dialogue (« / —). A long previous
-     * line with no terminal punctuation is hard-wrapped prose and
-     * the next line continues it, so 80-column files stay joined.
+     * One TXT block as a paragraph, Windows parity: the Windows
+     * reader renders TXT with `white-space:pre-wrap`
+     * (PdfViewer/doc.html `body.txt`), so every single newline is
+     * a visible line break and a blank line is the paragraph gap.
+     * The old heuristic joined lines it judged wrapped and split
+     * others into paragraphs — on the phone that read as no
+     * paragraphing at all next to Windows (phone report
+     * 2026-12-14). Emit the block as one <p> with <br/> between
+     * its lines: exactly the pre-wrap rendering.
+     */
+    private fun paragraphHtml(block: String): String =
+        "<p>" + block.lines().joinToString("<br/>") {
+            ConvertedBook.escape(it.trim())
+        } + "</p>"
+
+    /**
+     * Paragraph blocks from a plain-text novel: blank lines
+     * separate blocks (Windows SplitParagraphs); with no blank
+     * lines at all, every line is its own block. Lines inside a
+     * block stay joined by '\n' for [paragraphHtml].
      */
     private fun splitParagraphs(text: String): List<String> {
         val byBlank = text.split(Regex("\n\\s*\n")).map { it.trim() }
             .filter { it.isNotEmpty() }
-        if (byBlank.size <= 1) {
-            return text.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        }
-        val out = mutableListOf<String>()
-        for (block in byBlank) {
-            val lines = block.lines().map { it.trim() }.filter { it.isNotEmpty() }
-            if (lines.size <= 1) {
-                out += block
-                continue
-            }
-            var current = StringBuilder(lines[0])
-            for (i in 1 until lines.size) {
-                val prev = lines[i - 1]
-                val line = lines[i]
-                val prevEndsSentence = prev.lastOrNull()?.let { it in ".!؟?…»\"'”’):؛" } == true
-                val prevShort = prev.length <= 55
-                val opensDialogue = line.firstOrNull()?.let { it in "«—–-" } == true
-                if (prevEndsSentence || prevShort || opensDialogue) {
-                    out += current.toString()
-                    current = StringBuilder(line)
-                } else {
-                    current.append(' ').append(line)
-                }
-            }
-            out += current.toString()
-        }
-        return out
+        if (byBlank.size > 1) return byBlank
+        return text.lines().map { it.trim() }.filter { it.isNotEmpty() }
     }
 
     private fun isHeading(block: String): Boolean {

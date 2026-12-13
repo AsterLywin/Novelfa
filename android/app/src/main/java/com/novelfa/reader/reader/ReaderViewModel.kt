@@ -1084,17 +1084,28 @@ class ReaderViewModel(
      */
     suspend fun footnoteFor(href: String, baseIdx: Int, label: String): FootnotePopup? =
         withContext(Dispatchers.IO) {
-            val resolved = resolveLink(href, baseIdx) ?: return@withContext null
-            val frag = resolved.second
+            // A resolve failure must not end the search: EPUB
+            // endnotes often live in a file that is not a spine
+            // chapter (notes.xhtml), so resolveLink returns null
+            // and the old early-return made every such footnote a
+            // dead tap. The fragment alone is enough to scan.
+            val resolved = resolveLink(href, baseIdx)
+            val frag = resolved?.second ?: runCatching {
+                java.net.URLDecoder.decode(
+                    href.substringAfter('#', "").trim(), "UTF-8"
+                )
+            }.getOrDefault(href.substringAfter('#', "").trim())
             if (frag.isBlank()) return@withContext null
             val number = label.trim().trim('[', ']').trim()
-            val direct = HtmlText.footnoteText(readPrepared(resolved.first), frag)
-            if (direct != null) {
-                val html = HtmlText.footnoteHtml(readPrepared(resolved.first), frag).orEmpty()
-                return@withContext FootnotePopup(number, direct, resolved.first, frag, html)
+            if (resolved != null) {
+                val direct = HtmlText.footnoteText(readPrepared(resolved.first), frag)
+                if (direct != null) {
+                    val html = HtmlText.footnoteHtml(readPrepared(resolved.first), frag).orEmpty()
+                    return@withContext FootnotePopup(number, direct, resolved.first, frag, html)
+                }
             }
             for (i in chapters.indices) {
-                if (i == resolved.first) continue
+                if (i == resolved?.first) continue
                 val text = HtmlText.footnoteText(readPrepared(i), frag) ?: continue
                 val html = HtmlText.footnoteHtml(readPrepared(i), frag).orEmpty()
                 return@withContext FootnotePopup(number, text, i, frag, html)

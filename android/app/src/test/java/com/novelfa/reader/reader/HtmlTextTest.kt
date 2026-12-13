@@ -143,6 +143,22 @@ class HtmlTextTest {
     }
 
     @Test
+    fun markFootnoteLinks_supAndBracketShapes_markWhateverTheFrag() {
+        val sup = HtmlText.markFootnoteLinks(
+            "<p>متن<sup><a href=\"#sigil_toc_id_3\">3</a></sup></p>"
+        )
+        assertTrue(sup.contains("data-novelfa-footnote"))
+        val bracket = HtmlText.markFootnoteLinks(
+            "<p>متن <a href=\"notes.xhtml#calibre_link-7\">[۷]</a></p>"
+        )
+        assertTrue(bracket.contains("data-novelfa-footnote"))
+        val plain = HtmlText.markFootnoteLinks(
+            "<p><a href=\"chapter2.xhtml\">بخش بعدی</a></p>"
+        )
+        assertFalse(plain.contains("data-novelfa-footnote"))
+    }
+
+    @Test
     fun markFootnoteLinks_fnFragment_marks() {
         val got = HtmlText.markFootnoteLinks("<p>متن <sup><a href=\"#fn1\">1</a></sup></p>")
         assertTrue(got.contains("data-novelfa-footnote"))

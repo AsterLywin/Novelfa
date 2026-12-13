@@ -365,7 +365,7 @@ object HtmlBuilder {
         sb.append("@keyframes rdrFade{from{opacity:.3;}to{opacity:1;}}")
         sb.append("html.rdr-paged .rdr-chap{position:absolute;top:0;right:0;bottom:0;left:0;overflow:hidden;perspective:1400px;}")
         sb.append(".rdr-strip{position:absolute;top:0;bottom:0;left:0;")
-        sb.append("transition:transform .28s ease;will-change:transform;}")
+        sb.append("transition:transform .28s ease;}")
         sb.append(".rdr-strip.rdr-notrans{transition:none !important;}")
         sb.append(".rdr-page{position:absolute;top:0;height:100%;overflow:hidden;")
         sb.append("box-sizing:border-box;padding:16px ").append(sideMargin).append("px;}")
@@ -1408,6 +1408,19 @@ object HtmlBuilder {
         // rotation is applied there).
         strip.style.transformOrigin = (stageW() / 2 - tx) + 'px 50%';
         if (turnAnim) { cancelAnimationFrame(turnAnim); turnAnim = 0; }
+        // Window the strip: only the current page and its two
+        // neighbours on each side stay visible. The strip is one
+        // chapter-wide layer (50+ pages); with every page painted,
+        // each turn frame re-rasterised far-off pages on weak GPUs
+        // — the repeated horizontal-mode lag (phone report
+        // 2026-12-14). visibility:hidden keeps layout/geometry
+        // (anchors, hit tests on the visible page) untouched.
+        for (var wi = 0; wi < pages.length; wi++) {
+            var wv = Math.abs(wi - cur) <= 2 ? '' : 'hidden';
+            if (pages[wi].el.style.visibility !== wv) {
+                pages[wi].el.style.visibility = wv;
+            }
+        }
         if (anim === 0) {
             strip.classList.add('rdr-notrans');
             strip.style.transform = 'translate3d(' + tx + 'px,0,0)';
@@ -2091,6 +2104,28 @@ object HtmlBuilder {
         // target is not an image and has no <img> ancestor.
         if (t.tagName === 'IMG' || t.closest('img')) return;
         var a = t.closest('a[href]');
+        if (!a && window.__rdrFootnotePopup) {
+            // A footnote reference is one superscript digit: the
+            // tap usually lands a few px beside it, on the running
+            // text, and the popup then "never works" (phone report
+            // 2026-12-14). Accept the nearest marked reference
+            // within 30 CSS px of the tap point instead.
+            var bx = e.clientX || window.__rdrLastTapX || 0;
+            var by = e.clientY || window.__rdrLastTapY || 0;
+            if (bx || by) {
+                var refs = document.querySelectorAll('a[data-novelfa-footnote]');
+                var best = null, bestD = 30;
+                for (var ri = 0; ri < refs.length; ri++) {
+                    var rr = refs[ri].getBoundingClientRect();
+                    if (!rr.width && !rr.height) continue;
+                    var dx = Math.max(rr.left - bx, 0, bx - rr.right);
+                    var dy = Math.max(rr.top - by, 0, by - rr.bottom);
+                    var dd = Math.sqrt(dx * dx + dy * dy);
+                    if (dd < bestD) { bestD = dd; best = refs[ri]; }
+                }
+                if (best) a = best;
+            }
+        }
         if (!a) return;
         var raw = a.getAttribute('href');
         if (raw == null) return;

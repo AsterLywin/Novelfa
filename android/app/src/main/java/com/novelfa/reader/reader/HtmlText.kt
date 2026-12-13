@@ -393,7 +393,36 @@ object HtmlText {
      * marked: it stays a navigation link.
      */
     fun markFootnoteLinks(html: String): String {
-        return Regex("<a\\b[^>]*>", RegexOption.IGNORE_CASE).replace(html) { m ->
+        // Shape-based marks first: a link wrapped in <sup>, or one
+        // whose whole text is a bracketed/parenthesised number
+        // ([1], (2), [۱۲]), is a footnote reference whatever its
+        // fragment is called — plenty of EPUBs name notes
+        // id="sigil_toc_id_3" / "calibre_link-7" / "p1" and the
+        // fragment heuristic below never marked them, so the popup
+        // "never worked" on those books (phone report 2026-12-14).
+        var out = Regex(
+            "(<sup\\b[^>]*>\\s*)(<a\\b[^>]*>)",
+            RegexOption.IGNORE_CASE
+        ).replace(html) { m ->
+            val tag = m.groupValues[2]
+            if (tag.contains("data-novelfa-footnote", ignoreCase = true) ||
+                Regex("backlink|backref", RegexOption.IGNORE_CASE).containsMatchIn(tag)
+            ) m.value
+            else m.groupValues[1] +
+                tag.replaceFirst("<a", "<a data-novelfa-footnote=\"1\"", ignoreCase = true)
+        }
+        out = Regex(
+            "(<a\\b[^>]*>)(\\s*[\\[(][0-9۰-۹٠-٩]{1,4}[\\])]\\s*</a>)",
+            RegexOption.IGNORE_CASE
+        ).replace(out) { m ->
+            val tag = m.groupValues[1]
+            if (tag.contains("data-novelfa-footnote", ignoreCase = true) ||
+                Regex("backlink|backref", RegexOption.IGNORE_CASE).containsMatchIn(tag)
+            ) m.value
+            else tag.replaceFirst("<a", "<a data-novelfa-footnote=\"1\"", ignoreCase = true) +
+                m.groupValues[2]
+        }
+        return Regex("<a\\b[^>]*>", RegexOption.IGNORE_CASE).replace(out) { m ->
             val tag = m.value
             if (tag.contains("data-novelfa-footnote", ignoreCase = true)) return@replace tag
             val href = Regex(

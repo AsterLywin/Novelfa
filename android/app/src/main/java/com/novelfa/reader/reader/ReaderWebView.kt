@@ -561,6 +561,19 @@ fun ReaderWebView(
                                     "var hl=(el.closest?el.closest('mark.rdr-hl'):null);" +
                                     "if(hl) return 'hl:'+(hl.getAttribute('data-hl')||'');" +
                                     "var a=el.closest?el.closest('a[href]'):null;" +
+                                    // Footnote digit missed by a few
+                                    // px: nearest marked reference
+                                    // within 30 CSS px owns the tap
+                                    // (same rule as LINK_JS).
+                                    "if(!a&&window.__rdrFootnotePopup){" +
+                                    "var refs=document.querySelectorAll('a[data-novelfa-footnote]');" +
+                                    "var bd=30;for(var ri=0;ri<refs.length;ri++){" +
+                                    "var rr=refs[ri].getBoundingClientRect();" +
+                                    "if(!rr.width&&!rr.height)continue;" +
+                                    "var dx=Math.max(rr.left-$cssX,0,$cssX-rr.right);" +
+                                    "var dy=Math.max(rr.top-$cssY,0,$cssY-rr.bottom);" +
+                                    "var dd=Math.sqrt(dx*dx+dy*dy);" +
+                                    "if(dd<bd){bd=dd;a=refs[ri];}}}" +
                                     "return a?'link':'notlink';})();"
                             ) { result ->
                                 val hit = result?.trim()?.trim { it == '"' } ?: ""
@@ -598,7 +611,22 @@ fun ReaderWebView(
                                     // footnote popup anchors to it.
                                     host.evaluateJavascript(
                                         "(function(){var el=document.elementFromPoint($cssX,$cssY);" +
-                                            "if(el){window.__rdrLastTapX=$cssX;window.__rdrLastTapY=$cssY;el.click();} return 'ok';})();",
+                                            "window.__rdrLastTapX=$cssX;window.__rdrLastTapY=$cssY;" +
+                                            // Click the link itself (or
+                                            // the nearest footnote ref),
+                                            // not the text wrapper beside
+                                            // it.
+                                            "var a=el&&el.closest?el.closest('a[href]'):null;" +
+                                            "if(!a&&window.__rdrFootnotePopup){" +
+                                            "var refs=document.querySelectorAll('a[data-novelfa-footnote]');" +
+                                            "var bd=30;for(var ri=0;ri<refs.length;ri++){" +
+                                            "var rr=refs[ri].getBoundingClientRect();" +
+                                            "if(!rr.width&&!rr.height)continue;" +
+                                            "var dx=Math.max(rr.left-$cssX,0,$cssX-rr.right);" +
+                                            "var dy=Math.max(rr.top-$cssY,0,$cssY-rr.bottom);" +
+                                            "var dd=Math.sqrt(dx*dx+dy*dy);" +
+                                            "if(dd<bd){bd=dd;a=refs[ri];}}}" +
+                                            "if(a){a.click();}else if(el){el.click();} return 'ok';})();",
                                         null
                                     )
                                 } else if (zone == "left") {
