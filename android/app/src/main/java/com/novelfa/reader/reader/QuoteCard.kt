@@ -213,21 +213,21 @@ object QuoteCard {
     }
 
     private fun drawFrame(canvas: Canvas, p: Palette) {
+        // Sharp double frame: corner diamonds sit exactly on the
+        // corner intersection so both lines meet under them.
+        // Rounded corners left the diamonds floating outside the
+        // arc (Aster's correction 2026-12-13).
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             color = argb(200, p.accent)
             strokeWidth = 3f
         }
-        canvas.drawRoundRect(RectF(44f, 44f, WIDTH - 44f, HEIGHT - 44f), 26f, 26f, stroke)
+        canvas.drawRoundRect(RectF(44f, 44f, WIDTH - 44f, HEIGHT - 44f), 6f, 6f, stroke)
         stroke.color = argb(70, p.accent)
         stroke.strokeWidth = 1f
-        canvas.drawRoundRect(RectF(60f, 60f, WIDTH - 60f, HEIGHT - 60f), 20f, 20f, stroke)
+        canvas.drawRoundRect(RectF(60f, 60f, WIDTH - 60f, HEIGHT - 60f), 4f, 4f, stroke)
 
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-        val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = argb(200, p.accent)
-            strokeWidth = 3f
-        }
         val corners = listOf(
             floatArrayOf(44f, 44f, 1f, 1f),
             floatArrayOf(WIDTH - 44f, 44f, -1f, 1f),
@@ -236,9 +236,7 @@ object QuoteCard {
         )
         for ((cx, cy, sx, sy) in corners) {
             fill.color = argb(255, p.accent)
-            diamond(canvas, cx, cy, 14f, fill)
-            canvas.drawLine(cx + sx * 26, cy, cx + sx * 86, cy, line)
-            canvas.drawLine(cx, cy + sy * 26, cx, cy + sy * 86, line)
+            diamond(canvas, cx, cy, 13f, fill)
             fill.color = argb(200, p.accent)
             diamond(canvas, cx + sx * 104, cy, 6f, fill)
             diamond(canvas, cx, cy + sy * 104, 6f, fill)
