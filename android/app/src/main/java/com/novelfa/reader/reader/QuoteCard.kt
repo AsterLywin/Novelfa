@@ -338,19 +338,40 @@ object QuoteCard {
     }
 
     private fun drawOrnament(canvas: Canvas, p: Palette) {
+        // Layered center diamond (outline + solid core), straight
+        // rules, and graduated diamonds at both ends, large to
+        // small (Aster's pick 2026-12-13: the dots variant, but
+        // with diamonds instead of dots).
         val oy = 1006f
         val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = argb(230, p.accent)
             strokeWidth = 3f
         }
-        canvas.drawLine(WIDTH / 2f - 210, oy, WIDTH / 2f - 40, oy, line)
-        canvas.drawLine(WIDTH / 2f + 40, oy, WIDTH / 2f + 210, oy, line)
+        canvas.drawLine(WIDTH / 2f - 210, oy, WIDTH / 2f - 42, oy, line)
+        canvas.drawLine(WIDTH / 2f + 42, oy, WIDTH / 2f + 210, oy, line)
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        for (sx in intArrayOf(-1, 1)) {
+            fill.color = argb(235, p.accent)
+            diamond(canvas, WIDTH / 2f + sx * 232, oy, 7f, fill)
+            fill.color = argb(160, p.accent)
+            diamond(canvas, WIDTH / 2f + sx * 256, oy, 4.5f, fill)
+        }
+        val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = argb(255, p.accent)
+            strokeWidth = 3f
+        }
+        val cx = WIDTH / 2f
+        val path = Path().apply {
+            moveTo(cx, oy - 18)
+            lineTo(cx + 18, oy)
+            lineTo(cx, oy + 18)
+            lineTo(cx - 18, oy)
+            close()
+        }
+        canvas.drawPath(path, outline)
         fill.color = argb(255, p.accent)
-        diamond(canvas, WIDTH / 2f, oy, 14f, fill)
-        fill.color = argb(200, p.accent)
-        diamond(canvas, WIDTH / 2f - 236, oy, 6f, fill)
-        diamond(canvas, WIDTH / 2f + 236, oy, 6f, fill)
+        diamond(canvas, cx, oy, 8f, fill)
     }
 
     private fun centeredLine(
