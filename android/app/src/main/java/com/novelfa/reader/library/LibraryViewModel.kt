@@ -434,6 +434,28 @@ class LibraryViewModel(
             val hash = uriHash()
             if (hash != null) {
                 duplicate = existingBooks.firstOrNull { it.contentHash == hash }
+                // In-place books may still have no persisted hash
+                // (fast import defers it): hash what they point at
+                // — the materialized working copy, else the source
+                // Uri itself — so re-opening the same file in
+                // place lands on the same row and its position.
+                if (duplicate == null) {
+                    for (candidate in existingBooks.filter {
+                        it.contentHash.isNullOrBlank()
+                    }) {
+                        val stored = File(candidate.filePath)
+                        val candidateHash = when {
+                            stored.isFile -> imp.sha256OfStoredFile(stored)
+                            !candidate.sourceUri.isNullOrBlank() ->
+                                imp.sha256OfUri(Uri.parse(candidate.sourceUri))
+                            else -> null
+                        }
+                        if (candidateHash == hash) {
+                            duplicate = candidate
+                            break
+                        }
+                    }
+                }
             }
         }
         if (duplicate != null) return@withContext OpenExternalResult.Opened(duplicate.id)

@@ -1958,15 +1958,24 @@ internal fun NativeImageBookViewer(
                     // in both RTL and LTR layouts (reverseLayout
                     // already mirrors it); in dual mode the whole
                     // pair tilts as one spread.
-                    val pageOffset = (pagerState.currentPage - pagerIdx) +
-                        pagerState.currentPageOffsetFraction
+                    // The offset is read INSIDE the graphicsLayer
+                    // block (draw phase), never in composition:
+                    // reading currentPageOffsetFraction here used
+                    // to recompose every composed pager item (five,
+                    // with the prefetch) on every scroll frame —
+                    // the slide lag on the phone (2026-12-14). The
+                    // turn itself is deliberately plain now: no 3D
+                    // tilt (it re-rasters the whole page layer each
+                    // frame on a weak GPU), just a slight shrink
+                    // and fade as the page leaves.
                     val turnModifier = Modifier.graphicsLayer {
-                        val abs = kotlin.math.abs(pageOffset)
-                        rotationY = pageOffset * -20f
-                        cameraDistance = 12f * density.density
-                        scaleX = 1f - 0.08f * abs
-                        scaleY = 1f - 0.08f * abs
-                        alpha = 1f - 0.15f * abs
+                        val pageOffset = (pagerState.currentPage - pagerIdx) +
+                            pagerState.currentPageOffsetFraction
+                        val abs = kotlin.math.abs(pageOffset).coerceAtMost(1f)
+                        val scale = 1f - 0.04f * abs
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = 1f - 0.25f * abs
                     }
                     if (!useDual) {
                         Box(turnModifier.fillMaxSize()) {
