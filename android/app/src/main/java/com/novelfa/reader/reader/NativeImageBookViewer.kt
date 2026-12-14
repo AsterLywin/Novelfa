@@ -79,6 +79,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -1335,6 +1336,34 @@ internal fun NativeImageBookViewer(
                 }
             }
             onClose()
+        }
+    }
+
+    // System back / gesture close never passes closeViewer, and
+    // the throttled tracking save can be up to 500ms stale: save
+    // the final page on dispose too, on an IO scope that outlives
+    // the composition (same pattern as the XP flush).
+    val latestProgressPage = rememberUpdatedState(progressPage)
+    val latestPageCount = rememberUpdatedState(pageCount)
+    DisposableEffect(book.id) {
+        onDispose {
+            val page = latestProgressPage.value
+            val count = latestPageCount.value
+            if (count > 0) {
+                xpFlushScope.launch {
+                    runCatching {
+                        val current = repo.book(book.id) ?: book
+                        repo.update(
+                            current.copy(
+                                lastChapterIndex = page.coerceIn(0, count - 1),
+                                totalChapters = count,
+                                lastOpenedDate = Instant.now().toString(),
+                                lastAnchor = null
+                            )
+                        )
+                    }
+                }
+            }
         }
     }
 

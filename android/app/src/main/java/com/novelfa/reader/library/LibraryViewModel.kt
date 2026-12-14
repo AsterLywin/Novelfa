@@ -423,6 +423,19 @@ class LibraryViewModel(
                 }
             }
         }
+        // Last duplicate screen, by content hash alone: a Telegram
+        // open may carry no display name and no declared size, so
+        // both screens above can miss and every re-open imported a
+        // fresh copy at page 0 — the reading position was never
+        // restored because it lived on the previous copy (phone
+        // report 2026-12-14). Persisted hashes make this cheap:
+        // hash the incoming file once, compare strings.
+        if (duplicate == null) {
+            val hash = uriHash()
+            if (hash != null) {
+                duplicate = existingBooks.firstOrNull { it.contentHash == hash }
+            }
+        }
         if (duplicate != null) return@withContext OpenExternalResult.Opened(duplicate.id)
         try {
             val newId = imp.importBook(
