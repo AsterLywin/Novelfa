@@ -162,6 +162,16 @@
     <string name="deselect_all">لغو انتخاب همه</string>
     <string name="n_deleted">%1$d کتاب حذف شد</string>
     <string name="undo">بازگردانی</string>
+    <string name="format_all">همه‌ی فرمت‌ها</string>
+    <string name="format_epub">EPUB</string>
+    <string name="format_pdf">PDF</string>
+    <string name="format_comic">کمیک</string>
+    <string name="format_markdown">Markdown</string>
+    <string name="format_txt">TXT</string>
+    <string name="format_docx">DOCX</string>
+    <string name="quotes_export">خروجی نقل‌قول‌ها</string>
+    <string name="quotes_export_md">Markdown</string>
+    <string name="quotes_export_txt">متن ساده</string>
     <string name="delete_n_books">حذف %1$d کتاب؟</string>
     <string name="choose_avatar">انتخاب آواتار</string>
     <string name="default_avatar">آواتار پیش‌فرض ناول‌فا</string>

@@ -129,6 +129,8 @@ import com.novelfa.reader.data.BookRepository
 import com.novelfa.reader.data.FontStore
 import com.novelfa.reader.data.PrefsStore
 import com.novelfa.reader.data.ReaderExtrasStore
+import com.novelfa.reader.domain.localizedDigits
+import com.novelfa.reader.domain.rememberPersianUi
 import com.novelfa.reader.data.TextBookmark
 import com.novelfa.reader.data.TextHighlight
 import com.novelfa.reader.data.TextQuote
@@ -182,7 +184,7 @@ import com.novelfa.reader.theme.characterPages
  * R.string messages (fa "خطا در نمایش فصل:\n" equivalents, Task 4 map).
  */
 /** Highlight colors offered for text highlights (light fills, so the mark text stays dark). */
-private val HIGHLIGHT_COLORS = listOf("#FFE45E", "#F8BBD0", "#C8E6C9", "#BBDEFB")
+private val HIGHLIGHT_COLORS = listOf("#FFE45E", "#F8BBD0", "#C8E6C9", "#BBDEFB", "#E1BEE7")
 
 /**
  * Mutable machinery for the vertical in-section restore (see
@@ -221,6 +223,7 @@ fun ReaderScreen(
     support: SupportTracker? = null
 ) {
     val context = LocalContext.current
+    val faUi = rememberPersianUi()
     val clipboard = LocalClipboardManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
@@ -818,8 +821,29 @@ fun ReaderScreen(
 
     fun toggleCurrentBookmark() {
         val pos = currentBookmarkPosition() ?: return
-        scope.launch {
-            extrasStore.toggleTextBookmark(bookId, pos.chapter, pos.fraction)
+        val v = vm
+        if (v != null && v.readingMode == ReadingMode.PAGED_HORIZONTAL) {
+            // Capture the exact text point (li:tok) so the bookmark
+            // lands on the same sentence after font/page changes
+            // (upstream 1.3.6), not just the same fraction.
+            webView?.evaluateJavascript(
+                "(function(){try{return window.rdrCurrentAnchor ? window.rdrCurrentAnchor() : '';}catch(e){return '';}})();"
+            ) { raw ->
+                val anchor = raw?.trim()?.trim('"')?.takeIf {
+                    it.matches(Regex("\\d+:\\d+"))
+                }
+                scope.launch {
+                    extrasStore.toggleTextBookmark(
+                        bookId, pos.chapter, pos.fraction, anchor
+                    )
+                }
+            } ?: scope.launch {
+                extrasStore.toggleTextBookmark(bookId, pos.chapter, pos.fraction)
+            }
+        } else {
+            scope.launch {
+                extrasStore.toggleTextBookmark(bookId, pos.chapter, pos.fraction)
+            }
         }
     }
 
@@ -1489,6 +1513,30 @@ fun ReaderScreen(
      * __rdrAfterBuild instead (see HtmlBuilder) — the call below
      * does not need to know which case it is.
      */
+    // Quotes export (upstream 1.3.6): Markdown or plain text via
+    // the system share sheet.
+    fun shareQuotesExport(markdown: Boolean) {
+        val title = vm?.bookTitle ?: return
+        val text = if (markdown) {
+            formatQuotesMarkdown(title, quotes) { vm?.chapters?.getOrNull(it)?.title }
+        } else {
+            formatQuotesPlain(title, quotes) { vm?.chapters?.getOrNull(it)?.title }
+        }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        runCatching {
+            context.startActivity(
+                Intent.createChooser(
+                    intent,
+                    context.getString(R.string.quotes_export)
+                )
+            )
+        }
+    }
+
     fun goToQuote(q: TextQuote) {
         val needle = HtmlText.escapeForJs(q.text.take(60))
         webView?.evaluateJavascript(
@@ -1828,8 +1876,20 @@ fun ReaderScreen(
                 return@launch
             }
             if (v.readingMode == ReadingMode.PAGED_HORIZONTAL && bm.chapter == v.index) {
-                goToBookmarkPage(bm.fraction)
+                if (bm.anchor != null) {
+                    webView?.evaluateJavascript(
+                        "window.rdrGoToAnchorFrag && window.rdrGoToAnchorFrag('${bm.anchor}');",
+                        null
+                    )
+                } else {
+                    goToBookmarkPage(bm.fraction)
+                }
                 return@launch
+            }
+            if (bm.anchor != null &&
+                v.readingMode == ReadingMode.PAGED_HORIZONTAL
+            ) {
+                pendingAnchorFrag = bm.anchor
             }
             pendingBookmarkPos = pos
             gotoChapter(v, bm.chapter)
@@ -3302,9 +3362,9 @@ fun ReaderScreen(
                     }
                     Text(
                         text = when (val n = bookNumbers) {
-                            null -> stringResource(R.string.page_indicator, pagedPage, pagedPageCount)
-                            else -> if (n.exact) stringResource(R.string.page_indicator, n.page, n.total)
-                            else stringResource(R.string.page_indicator_approx, n.page, n.total)
+                            null -> stringResource(R.string.page_indicator, pagedPage, pagedPageCount).localizedDigits(faUi)
+                            else -> if (n.exact) stringResource(R.string.page_indicator, n.page, n.total).localizedDigits(faUi)
+                            else stringResource(R.string.page_indicator_approx, n.page, n.total).localizedDigits(faUi)
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -3362,8 +3422,8 @@ fun ReaderScreen(
                     Text(
                         text = when (val n = verticalBookNumbers) {
                             null -> ""
-                            else -> if (n.exact) stringResource(R.string.page_indicator, n.page, n.total)
-                            else stringResource(R.string.page_indicator_approx, n.page, n.total)
+                            else -> if (n.exact) stringResource(R.string.page_indicator, n.page, n.total).localizedDigits(faUi)
+                            else stringResource(R.string.page_indicator_approx, n.page, n.total).localizedDigits(faUi)
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -3995,6 +4055,18 @@ fun ReaderScreen(
             confirmButton = {
                 TextButton(onClick = { quotesOpen = false }) {
                     Text(stringResource(R.string.close))
+                }
+            },
+            dismissButton = {
+                if (quotes.isNotEmpty()) {
+                    Row {
+                        TextButton(onClick = {
+                            shareQuotesExport(markdown = true)
+                        }) { Text(stringResource(R.string.quotes_export_md)) }
+                        TextButton(onClick = {
+                            shareQuotesExport(markdown = false)
+                        }) { Text(stringResource(R.string.quotes_export_txt)) }
+                    }
                 }
             }
         )

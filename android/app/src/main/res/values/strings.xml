@@ -162,6 +162,16 @@
     <string name="deselect_all">Deselect all</string>
     <string name="n_deleted">%1$d deleted</string>
     <string name="undo">Undo</string>
+    <string name="format_all">All formats</string>
+    <string name="format_epub">EPUB</string>
+    <string name="format_pdf">PDF</string>
+    <string name="format_comic">Comic</string>
+    <string name="format_markdown">Markdown</string>
+    <string name="format_txt">TXT</string>
+    <string name="format_docx">DOCX</string>
+    <string name="quotes_export">Export quotes</string>
+    <string name="quotes_export_md">Markdown</string>
+    <string name="quotes_export_txt">Plain text</string>
     <string name="delete_n_books">Delete %1$d books?</string>
     <string name="choose_avatar">Choose avatar</string>
     <string name="default_avatar">Default Novelfa avatar</string>

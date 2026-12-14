@@ -120,6 +120,8 @@ import androidx.compose.foundation.layout.offset
 import com.novelfa.reader.theme.EmblemWatermark
 import com.novelfa.reader.theme.LocalAppPaletteExtras
 import com.novelfa.reader.theme.ParticleLayer
+import com.novelfa.reader.domain.localizedDigits
+import com.novelfa.reader.domain.rememberPersianUi
 
 internal val TABS = listOf(
     Tab.ALL to R.string.all_books,
@@ -178,6 +180,7 @@ fun LibraryScreen(
     // Task 9: tab + query survive rotation/process death (DB is NOT
     // involved here — this is pure UI state).
     var tab by rememberSaveable { mutableStateOf(Tab.ALL) }
+    var format by rememberSaveable { mutableStateOf(FormatFilter.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
     // Debounce the search: typing filters the full list on every keystroke;
     // wait 300ms after the last keystroke before filtering.
@@ -230,7 +233,7 @@ fun LibraryScreen(
     // launch and then popped the real books in. Content below renders
     // only once BOTH flows have really emitted (libraryReady); until
     // then the screen is just the (correctly themed) background.
-    val booksState by remember(tab, debouncedQuery) { viewModel.filtered(tab, debouncedQuery) }
+    val booksState by remember(tab, debouncedQuery, format) { viewModel.filtered(tab, debouncedQuery, format) }
         .collectAsState(initial = null)
     val allBooksState by viewModel.books.collectAsState(initial = null)
     val libraryReady = booksState != null && allBooksState != null
@@ -794,7 +797,7 @@ fun LibraryScreen(
                 TopAppBar(
                     title = {
                         Text(
-                            stringResource(R.string.n_selected, selection.size),
+                            stringResource(R.string.n_selected, selection.size).localizedDigits(rememberPersianUi()),
                             style = MaterialTheme.typography.titleMedium
                         )
                     },
@@ -986,6 +989,8 @@ fun LibraryScreen(
                     onView = { gridView = it },
                     tab = tab,
                     onTab = { tab = it },
+                    format = format,
+                    onFormat = { format = it },
                     query = query,
                     onQuery = ::handleQuery
                 )
@@ -1082,6 +1087,8 @@ fun LibraryScreen(
                     onView = { gridView = it },
                     tab = tab,
                     onTab = { tab = it },
+                    format = format,
+                    onFormat = { format = it },
                     query = query,
                     onQuery = ::handleQuery
                 )

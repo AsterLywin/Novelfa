@@ -543,20 +543,53 @@ fun contrastHistEq(src: Bitmap): Bitmap {
 
 /** Invert (ComicScreen's invert filter): 255 - value per channel, alpha kept. */
 fun invertColors(src: Bitmap): Bitmap {
+    // Night invert by HSL lightness, not per-channel (upstream
+    // 1.3.6): a beige scan's paper (high lightness, warm hue)
+    // becomes dark warm gray instead of the blue-ish negative a
+    // channel invert produces, black text becomes white, and
+    // coloured art keeps its hue.
     val w = src.width
     val h = src.height
     val pixels = IntArray(w * h)
     src.getPixels(pixels, 0, w, 0, 0, w, h)
+    val hsv = FloatArray(3)
     for (i in pixels.indices) {
         val px = pixels[i]
-        pixels[i] = (px and -0x1000000) or
-            ((255 - ((px ushr 16) and 0xFF)) shl 16) or
-            ((255 - ((px ushr 8) and 0xFF)) shl 8) or
-            (255 - (px and 0xFF))
+        val r = (px ushr 16) and 0xFF
+        val g = (px ushr 8) and 0xFF
+        val b = px and 0xFF
+        val max = maxOf(r, g, b)
+        val min = minOf(r, g, b)
+        val l = (max + min) / 510f
+        val d = (max - min) / 255f
+        val sat = when {
+            d == 0f -> 0f
+            l > 0.5f -> d / (2f - max / 255f - min / 255f)
+            else -> d / (max / 255f + min / 255f)
+        }
+        android.graphics.Color.RGBToHSV(r, g, b, hsv)
+        val out = hslToRgb(hsv[0], sat, 1f - l)
+        pixels[i] = (px and -0x1000000) or out
     }
     val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     out.setPixels(pixels, 0, w, 0, 0, w, h)
     return out
+}
+
+private fun hslToRgb(hue: Float, sat: Float, light: Float): Int {
+    val c = (1f - kotlin.math.abs(2f * light - 1f)) * sat
+    val x = c * (1f - kotlin.math.abs((hue / 60f) % 2f - 1f))
+    val m = light - c / 2f
+    val (r, g, b) = when {
+        hue < 60f -> Triple(c, x, 0f)
+        hue < 120f -> Triple(x, c, 0f)
+        hue < 180f -> Triple(0f, c, x)
+        hue < 240f -> Triple(0f, x, c)
+        hue < 300f -> Triple(x, 0f, c)
+        else -> Triple(c, 0f, x)
+    }
+    fun ch(v: Float) = ((v + m) * 255f).toInt().coerceIn(0, 255)
+    return (ch(r) shl 16) or (ch(g) shl 8) or ch(b)
 }
 
 /**

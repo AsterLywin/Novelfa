@@ -41,10 +41,15 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.TextButton
+import com.novelfa.reader.domain.localizedDigits
+import com.novelfa.reader.domain.rememberPersianUi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -148,6 +153,8 @@ internal fun LazyGridScope.libraryHeaderSpan(
     onView: (Boolean) -> Unit,
     tab: Tab,
     onTab: (Tab) -> Unit,
+    format: FormatFilter = FormatFilter.ALL,
+    onFormat: (FormatFilter) -> Unit = {},
     query: String,
     onQuery: (String) -> Unit,
     useFileNameTitle: Boolean = false
@@ -192,6 +199,9 @@ internal fun LazyGridScope.libraryHeaderSpan(
     item(key = "tabs", span = { GridItemSpan(maxLineSpan) }) {
         LibraryTabs(tab = tab, onTab = onTab)
     }
+    item(key = "format", span = { GridItemSpan(maxLineSpan) }) {
+        FormatFilterRow(format = format, onFormat = onFormat)
+    }
     item(key = "search", span = { GridItemSpan(maxLineSpan) }) {
         OutlinedTextField(
             value = query,
@@ -228,6 +238,8 @@ internal fun LazyListScope.libraryHeaderList(
     onView: (Boolean) -> Unit,
     tab: Tab,
     onTab: (Tab) -> Unit,
+    format: FormatFilter = FormatFilter.ALL,
+    onFormat: (FormatFilter) -> Unit = {},
     query: String,
     onQuery: (String) -> Unit,
     useFileNameTitle: Boolean = false
@@ -267,6 +279,7 @@ internal fun LazyListScope.libraryHeaderList(
         SortViewRow(sort = sort, onSort = onSort, gridView = gridView, onView = onView)
     }
     item(key = "tabs") { LibraryTabs(tab = tab, onTab = onTab) }
+    item(key = "format") { FormatFilterRow(format = format, onFormat = onFormat) }
     item(key = "search") {
         OutlinedTextField(
             value = query,
@@ -292,6 +305,31 @@ private fun LibraryTabs(tab: Tab, onTab: (Tab) -> Unit) {
                 selected = tab == t,
                 onClick = { onTab(t) },
                 text = { Text(stringResource(label)) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun FormatFilterRow(format: FormatFilter, onFormat: (FormatFilter) -> Unit) {
+    val labels = listOf(
+        FormatFilter.ALL to R.string.format_all,
+        FormatFilter.EPUB to R.string.format_epub,
+        FormatFilter.PDF to R.string.format_pdf,
+        FormatFilter.COMIC to R.string.format_comic,
+        FormatFilter.MARKDOWN to R.string.format_markdown,
+        FormatFilter.TXT to R.string.format_txt,
+        FormatFilter.DOCX to R.string.format_docx
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        labels.forEach { (f, label) ->
+            FilterChip(
+                selected = format == f,
+                onClick = { onFormat(f) },
+                label = { Text(stringResource(label)) }
             )
         }
     }
@@ -334,7 +372,7 @@ private fun StatsStrip(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Text("$count", style = MaterialTheme.typography.titleLarge)
+                        Text(count.localizedDigits(rememberPersianUi()), style = MaterialTheme.typography.titleLarge)
                         Text(
                             stringResource(labelRes),
                             style = MaterialTheme.typography.labelSmall,
@@ -1381,7 +1419,10 @@ internal fun AboutDialog(onDismiss: () -> Unit, onShowGuide: () -> Unit) {
                                 style = MaterialTheme.typography.labelMedium
                             )
                             Text(
-                                text = display,
+                                // LTR isolate: in the RTL dialog a
+                                // leading @ would otherwise jump to
+                                // the end ("Aster_Leywin@").
+                                text = "\u2066" + display + "\u2069",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
                             )

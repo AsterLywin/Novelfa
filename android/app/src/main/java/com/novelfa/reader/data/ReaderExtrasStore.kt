@@ -166,7 +166,14 @@ internal fun serializeBookmarkPages(pages: Set<Int>): String {
  * The `bm_` page store is untouched: native bookmark semantics
  * do not change.
  */
-data class TextBookmark(val chapter: Int, val fraction: Float)
+data class TextBookmark(
+    val chapter: Int,
+    val fraction: Float,
+    /** Paged text-point anchor "li:tok" (upstream 1.3.6 sentence
+     * bookmark): lands on the same text after font/page changes.
+     * Null for vertical-mode and pre-anchor bookmarks. */
+    val anchor: String? = null
+)
 
 /**
  * Pure text-bookmark codec, unit-testable without DataStore.
@@ -178,15 +185,24 @@ data class TextBookmark(val chapter: Int, val fraction: Float)
 internal fun parseTextBookmarks(raw: String?): List<TextBookmark> {
     if (raw.isNullOrBlank()) return emptyList()
     return raw.split(';')
-        .mapNotNull { parseSectionPosition(it.trim()) }
-        .map { TextBookmark(it.chapter, it.fraction) }
+        .mapNotNull { entry ->
+            val parts = entry.trim().split('|')
+            val pos = parseSectionPosition(
+                if (parts.size >= 2) parts[0] + "|" + parts[1] else entry.trim()
+            ) ?: return@mapNotNull null
+            val anchor = parts.getOrNull(2)?.takeIf {
+                it.matches(Regex("\\d+:\\d+"))
+            }
+            TextBookmark(pos.chapter, pos.fraction, anchor)
+        }
         .sortedBy { it.chapter }
 }
 
 internal fun serializeTextBookmarks(bookmarks: List<TextBookmark>): String {
     return bookmarks.sortedBy { it.chapter }
         .joinToString(";") {
-            serializeSectionPosition(SectionPosition(it.chapter, it.fraction))
+            serializeSectionPosition(SectionPosition(it.chapter, it.fraction)) +
+                (it.anchor?.let { a -> "|$a" } ?: "")
         }
 }
 
@@ -200,14 +216,15 @@ internal fun serializeTextBookmarks(bookmarks: List<TextBookmark>): String {
 internal fun toggleTextBookmark(
     bookmarks: List<TextBookmark>,
     chapter: Int,
-    fraction: Float
+    fraction: Float,
+    anchor: String? = null
 ): List<TextBookmark> {
     if (bookmarks.any { it.chapter == chapter }) {
         return bookmarks.filterNot { it.chapter == chapter }
     }
     val pos = runCatching { SectionPosition(chapter, fraction) }.getOrNull()
         ?: return bookmarks
-    return (bookmarks + TextBookmark(pos.chapter, pos.fraction))
+    return (bookmarks + TextBookmark(pos.chapter, pos.fraction, anchor))
         .sortedBy { it.chapter }
 }
 
@@ -426,11 +443,11 @@ class ReaderExtrasStore(private val context: Context) {
             parseTextBookmarks(it[textBookmarksKey(bookId)])
         }
 
-    suspend fun toggleTextBookmark(bookId: String, chapter: Int, fraction: Float) {
+    suspend fun toggleTextBookmark(bookId: String, chapter: Int, fraction: Float, anchor: String? = null) {
         context.readerExtrasDataStore.edit { prefs ->
             val key = textBookmarksKey(bookId)
             prefs[key] = serializeTextBookmarks(
-                toggleTextBookmark(parseTextBookmarks(prefs[key]), chapter, fraction)
+                toggleTextBookmark(parseTextBookmarks(prefs[key]), chapter, fraction, anchor)
             )
         }
     }

@@ -65,6 +65,29 @@ private data class BatchImportOutcome(
 )
 
 /** Library tabs. Predicates mirror WPF Book.cs: IsCompleted / IsInProgress. */
+/**
+ * Library format filter (upstream 1.3.6): EPUB, PDF, Comic,
+ * Markdown, TXT, DOCX. Classified by the original file name's
+ * extension (the stored copy may carry a working extension).
+ */
+enum class FormatFilter(val extensions: Set<String>) {
+    ALL(emptySet()),
+    EPUB(setOf("epub")),
+    PDF(setOf("pdf")),
+    COMIC(setOf("cbz", "cbr", "zip", "rar", "cb7", "7z")),
+    MARKDOWN(setOf("md", "markdown")),
+    TXT(setOf("txt")),
+    DOCX(setOf("docx"))
+}
+
+fun bookMatchesFormat(book: Book, format: FormatFilter): Boolean {
+    if (format == FormatFilter.ALL) return true
+    val name = book.originalFileName?.takeIf { it.isNotBlank() }
+        ?: book.filePath.substringAfterLast('/')
+    val ext = name.substringAfterLast('.', "").lowercase()
+    return ext in format.extensions
+}
+
 enum class Tab {
     ALL,
     READING,
@@ -287,9 +310,13 @@ class LibraryViewModel(
         }
     }
 
-    fun filtered(tab: Tab, query: String): Flow<List<Book>> =
+    fun filtered(
+        tab: Tab,
+        query: String,
+        format: FormatFilter = FormatFilter.ALL
+    ): Flow<List<Book>> =
         combine(repo.books(), fileNameTitle) { list, useFileName ->
-            applyFilter(list, tab, query, useFileName)
+            applyFilter(list, tab, query, useFileName, format)
         }
 
     fun byCollection(name: String): Flow<List<Book>> = repo.booksInCollection(name)
@@ -893,7 +920,8 @@ internal fun applyFilter(
     all: List<Book>,
     tab: Tab,
     query: String,
-    useFileName: Boolean = false
+    useFileName: Boolean = false,
+    format: FormatFilter = FormatFilter.ALL
 ): List<Book> {
     var list = if (tab == Tab.PRIVATE) {
         all.filter { it.isPrivate }
@@ -908,6 +936,9 @@ internal fun applyFilter(
                 .sortedByDescending { it.lastOpenedDate }
             Tab.ALL, Tab.PRIVATE -> visible
         }
+    }
+    if (format != FormatFilter.ALL) {
+        list = list.filter { bookMatchesFormat(it, format) }
     }
     val titles = displayTitleMap(all, useFileName)
     val q = query.trim()

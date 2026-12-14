@@ -129,6 +129,8 @@ import com.novelfa.reader.R
 import com.novelfa.reader.data.BookRepository
 import com.novelfa.reader.data.InPlaceSource
 import com.novelfa.reader.domain.Book
+import com.novelfa.reader.domain.localizedDigits
+import com.novelfa.reader.domain.rememberPersianUi
 import com.novelfa.reader.data.PrefsStore
 import com.novelfa.reader.data.ReaderExtrasStore
 import com.novelfa.reader.data.sha256OfFile
@@ -804,6 +806,7 @@ internal fun NativeImageBookViewer(
         (chapters.size == 1 && chapters[0].firstPageIndex > 0)
     var showChapters by remember { mutableStateOf(false) }
     var showPageJump by remember { mutableStateOf(false) }
+    val faUi = rememberPersianUi()
     val savedPage = book.lastChapterIndex
     var restoredPage by remember { mutableStateOf(false) }
     val initialPage = 0
@@ -2405,7 +2408,7 @@ internal fun NativeImageBookViewer(
                             Text(
                                 text = stringResource(
                                     R.string.page_indicator,
-                                    (preview ?: progressPage) + 1, pageCount
+                                    (preview ?: progressPage).localizedDigits(faUi) + 1, pageCount
                                 ),
                                 // Tap the indicator for a direct page
                                 // jump (Windows parity: cur/tot input).
@@ -2617,7 +2620,7 @@ internal fun NativeImageBookViewer(
                         Text(
                             stringResource(
                                 R.string.page_indicator, currentPage + 1, pageCount
-                            )
+                            ).localizedDigits(faUi)
                         )
                     }
                 )
@@ -2668,7 +2671,7 @@ internal fun NativeImageBookViewer(
                                 Text(
                                     text = stringResource(
                                         R.string.page_indicator, page + 1, pageCount
-                                    ),
+                                    ).localizedDigits(faUi),
                                     modifier = Modifier.fillMaxWidth(),
                                     textAlign = TextAlign.Start,
                                     color = if (page == currentPage) {
