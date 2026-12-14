@@ -426,6 +426,8 @@ fun ReaderScreen(
     // must not dismiss it in the same instant (vertical mode —
     // the bubble "never appeared", phone report 2026-12-13).
     var footnoteOpenedAt by remember { mutableLongStateOf(0L) }
+    var lastFootnoteHref by remember { mutableStateOf("") }
+    var lastFootnoteTapAt by remember { mutableLongStateOf(0L) }
     // Spring pop-in/out for the footnote bubble (Moon+ Reader's jelly
     // scale, stiffness 200 / damping 0.625, pivoting at the tail).
     // One animator only: dismissing just clears footnoteNote and
@@ -1667,6 +1669,12 @@ fun ReaderScreen(
      * to it.
      */
     suspend fun handleFootnoteTap(v: ReaderViewModel, href: String, chap: Int, label: String, tap: Offset) {
+        // The native hit test and LINK_JS can both report the same
+        // tap (vertical mode): open once.
+        val nowMs = System.currentTimeMillis()
+        if (href == lastFootnoteHref && nowMs - lastFootnoteTapAt < 900) return
+        lastFootnoteHref = href
+        lastFootnoteTapAt = nowMs
         val note = v.footnoteFor(href, chap, label)
         if (note == null) {
             // The tap was on a marked footnote link but the note could
@@ -1680,6 +1688,10 @@ fun ReaderScreen(
         }
         footnoteTap = tap
         footnoteOpenedAt = System.currentTimeMillis()
+        // Baseline for the scroll-dismiss: the next onScroll only
+        // records where we are, it must not dismiss (the -1 initial
+        // value made the first report look like a scroll).
+        lastFootnoteScrollTop = -2
         footnoteNote = note
     }
 
@@ -1806,7 +1818,9 @@ fun ReaderScreen(
                 // Only a scrollTop change counts: a height-only
                 // change (images settling) must not close the note
                 // the user is reading.
-                if (t != lastFootnoteScrollTop &&
+                if (lastFootnoteScrollTop == -2) {
+                    // First report after opening: baseline only.
+                } else if (t != lastFootnoteScrollTop &&
                     System.currentTimeMillis() - footnoteOpenedAt > 700
                 ) {
                     footnoteNote = null
@@ -2974,6 +2988,18 @@ fun ReaderScreen(
                             }
                         },
                         selectionActive = selectionActive,
+                        onFootnoteTap = { href, chap, label, x, y ->
+                            val v = vm
+                            if (v != null) {
+                                val scale = webView?.scale?.takeIf { it > 0f } ?: 1f
+                                scope.launch {
+                                    handleFootnoteTap(
+                                        v, href, chap, label,
+                                        Offset(x / scale, y / scale)
+                                    )
+                                }
+                            }
+                        },
                         onHighlightTap = { id -> tappedHighlightId = id },
                         // Floating selection menu (Quote / Translate):
                         // resolves the live selection, then acts.

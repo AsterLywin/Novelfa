@@ -344,7 +344,17 @@ fun ReaderWebView(
     // page-turn gestures must not fire then, or a drag would turn
     // the page instead of extending the selection, and a tap would
     // cancel the selection instead of clearing it natively.
-    selectionActive: Boolean = false
+    selectionActive: Boolean = false,
+    // Footnote-reference tap (href, chapter idx, label, cssX, cssY),
+    // resolved by the native hit test below. The popup must not
+    // depend on a synthetic el.click() reaching LINK_JS: on the
+    // phone that chain silently never opened the bubble for a
+    // standard EPUB (Ougimonogatari, fn-ref/noteref/#fn_10_1 —
+    // marking and note resolution verified against the real file,
+    // 2026-12-14), while the native hit test already knows exactly
+    // which link was tapped. LINK_JS stays as the vertical-mode
+    // path; the caller dedupes the two.
+    onFootnoteTap: (String, Int, String, Float, Float) -> Unit = { _, _, _, _, _ -> }
 ) {
     val loaded = remember { mutableStateOf<String?>(null) }
     // The WebView factory runs once; the mode and callbacks can change afterwards.
@@ -360,6 +370,7 @@ fun ReaderWebView(
     val onPageFinishedNow = rememberUpdatedState(onPageFinished)
     val onErrorNow = rememberUpdatedState(onError)
     val selectionActiveNow = rememberUpdatedState(selectionActive)
+    val onFootnoteTapNow = rememberUpdatedState(onFootnoteTap)
     // Tracks the mode the WebView settings below were last applied for.
     // These settings only take full effect on page load / when changed,
     // so they must be refreshed whenever the mode flips (mode switches
@@ -574,11 +585,32 @@ fun ReaderWebView(
                                     "var dy=Math.max(rr.top-$cssY,0,$cssY-rr.bottom);" +
                                     "var dd=Math.sqrt(dx*dx+dy*dy);" +
                                     "if(dd<bd){bd=dd;a=refs[ri];}}}" +
+                                    "if(a&&window.__rdrFootnotePopup&&a.getAttribute('data-novelfa-footnote')!==null){" +
+                                    "var cd=a.closest?a.closest('.rdr-chap'):null;" +
+                                    "var ci=cd?parseInt(cd.getAttribute('data-idx'),10):-1;" +
+                                    "return 'footnote:'+encodeURIComponent(a.getAttribute('href')||'')+" +
+                                    "'|'+(isNaN(ci)?-1:ci)+'|'+encodeURIComponent(a.textContent||'');}" +
                                     "return a?'link':'notlink';})();"
                             ) { result ->
                                 val hit = result?.trim()?.trim { it == '"' } ?: ""
                                 Log.d("NovelfaTouch", "tap hit=$hit zone=$zone paged=$paged")
-                                if (!paged) {
+                                if (hit.startsWith("footnote:")) {
+                                    val parts = hit.removePrefix("footnote:").split("|")
+                                    if (parts.size == 3) {
+                                        val href = runCatching {
+                                            java.net.URLDecoder.decode(parts[0], "UTF-8")
+                                        }.getOrDefault(parts[0])
+                                        val label = runCatching {
+                                            java.net.URLDecoder.decode(parts[2], "UTF-8")
+                                        }.getOrDefault(parts[2])
+                                        onFootnoteTapNow.value(
+                                            href,
+                                            parts[1].toIntOrNull() ?: -1,
+                                            label,
+                                            cssX.toFloat(), cssY.toFloat()
+                                        )
+                                    }
+                                } else if (!paged) {
                                     // Vertical mode: the WebView handles
                                     // links, images and highlights
                                     // natively (this tap was not
