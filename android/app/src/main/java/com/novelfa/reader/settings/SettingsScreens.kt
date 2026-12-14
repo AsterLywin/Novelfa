@@ -685,9 +685,87 @@ private fun SmartSection(viewModel: SettingsViewModel) {
     val brightness by viewModel.smartBrightness.collectAsState(initial = 100)
     val wpm by viewModel.smartWpm.collectAsState(initial = 210)
     val dailyGoal by viewModel.smartDailyGoalMin.collectAsState(initial = 30)
+    val perfProfile by viewModel.perfProfile.collectAsState(initial = "auto")
+    val libraryUiMode by viewModel.libraryUiMode.collectAsState(initial = "standard")
+    val readerUiMode by viewModel.readerUiMode.collectAsState(initial = "standard")
     val scope = rememberCoroutineScope()
 
     SectionCard(title = stringResource(R.string.smart_reading), icon = AppIconKind.Sparkle) {
+        Text(stringResource(R.string.smart_perf_profile))
+        SegmentedChoice(
+            options = listOf(
+                SegmentOption(stringResource(R.string.smart_perf_auto)),
+                SegmentOption(stringResource(R.string.smart_perf_turbo)),
+                SegmentOption(stringResource(R.string.smart_perf_rich))
+            ),
+            selected = when (perfProfile) {
+                "turbo" -> 1
+                "rich" -> 2
+                else -> 0
+            },
+            onSelect = { index ->
+                scope.launch {
+                    viewModel.setPerfProfile(
+                        when (index) {
+                            1 -> "turbo"
+                            2 -> "rich"
+                            else -> "auto"
+                        }
+                    )
+                }
+            }
+        )
+        RowDivider()
+        Text(stringResource(R.string.smart_library_ui))
+        SegmentedChoice(
+            options = listOf(
+                SegmentOption(stringResource(R.string.smart_ui_standard)),
+                SegmentOption(stringResource(R.string.smart_ui_compact)),
+                SegmentOption(stringResource(R.string.smart_ui_smart))
+            ),
+            selected = when (libraryUiMode) {
+                "compact" -> 1
+                "smart" -> 2
+                else -> 0
+            },
+            onSelect = { index ->
+                scope.launch {
+                    viewModel.setLibraryUiMode(
+                        when (index) {
+                            1 -> "compact"
+                            2 -> "smart"
+                            else -> "standard"
+                        }
+                    )
+                }
+            }
+        )
+        RowDivider()
+        Text(stringResource(R.string.smart_reader_ui))
+        SegmentedChoice(
+            options = listOf(
+                SegmentOption(stringResource(R.string.smart_ui_standard)),
+                SegmentOption(stringResource(R.string.smart_ui_focus)),
+                SegmentOption(stringResource(R.string.smart_ui_smart))
+            ),
+            selected = when (readerUiMode) {
+                "focus" -> 1
+                "smart" -> 2
+                else -> 0
+            },
+            onSelect = { index ->
+                scope.launch {
+                    viewModel.setReaderUiMode(
+                        when (index) {
+                            1 -> "focus"
+                            2 -> "smart"
+                            else -> "standard"
+                        }
+                    )
+                }
+            }
+        )
+        RowDivider()
         SegmentedChoice(
             options = listOf(
                 SegmentOption(stringResource(R.string.smart_autoscroll_off)),

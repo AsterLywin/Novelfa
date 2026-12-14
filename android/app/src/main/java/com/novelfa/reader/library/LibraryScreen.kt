@@ -121,6 +121,10 @@ import com.novelfa.reader.theme.EmblemWatermark
 import com.novelfa.reader.theme.LocalAppPaletteExtras
 import com.novelfa.reader.theme.ParticleLayer
 import com.novelfa.reader.domain.localizedDigits
+import com.novelfa.reader.domain.perfProfileOf
+import com.novelfa.reader.domain.particlesAllowed
+import com.novelfa.reader.domain.libraryUiModeOf
+import com.novelfa.reader.domain.LibraryUiMode
 import com.novelfa.reader.domain.rememberPersianUi
 
 internal val TABS = listOf(
@@ -744,6 +748,21 @@ fun LibraryScreen(
     val charThemeId by prefs.charTheme.collectAsState(initial = "")
     val particlesOn by prefs.themeParticles.collectAsState(initial = false)
     val particlesLowEnd by prefs.themeParticlesLowEnd.collectAsState(initial = false)
+    val perfProfileRaw by prefs.perfProfile.collectAsState(initial = "auto")
+    val libraryUiModeRaw by prefs.libraryUiMode.collectAsState(initial = "standard")
+    val lowRamDevice = remember {
+        val am = context.getSystemService(android.app.ActivityManager::class.java)
+        am?.isLowRamDevice == true
+    }
+    // Smart UI mode picks the starting layout (compact = list,
+    // smart = grid); standard leaves the user's toggle alone.
+    LaunchedEffect(libraryUiModeRaw) {
+        when (libraryUiModeOf(libraryUiModeRaw)) {
+            LibraryUiMode.COMPACT -> gridView = false
+            LibraryUiMode.SMART -> gridView = true
+            LibraryUiMode.STANDARD -> Unit
+        }
+    }
     val particleType = remember(charThemeId) {
         CharacterThemes.find(charThemeId)?.particle.orEmpty()
     }
@@ -753,7 +772,8 @@ fun LibraryScreen(
     Box(modifier = Modifier.fillMaxSize()) {
         ParticleLayer(
             type = particleType,
-            enabled = particlesOn,
+            enabled = particlesOn &&
+                particlesAllowed(perfProfileOf(perfProfileRaw), lowRamDevice),
             theme = particleTheme,
             light = appThemeKey == "light",
             lowEnd = particlesLowEnd

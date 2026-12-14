@@ -172,6 +172,16 @@
     <string name="quotes_export">خروجی نقل‌قول‌ها</string>
     <string name="quotes_export_md">Markdown</string>
     <string name="quotes_export_txt">متن ساده</string>
+    <string name="smart_perf_profile">پروفایل عملکرد</string>
+    <string name="smart_perf_auto">هوشمند</string>
+    <string name="smart_perf_turbo">توربو</string>
+    <string name="smart_perf_rich">پر‌جلوه</string>
+    <string name="smart_library_ui">چیدمان کتابخانه</string>
+    <string name="smart_ui_standard">استاندارد</string>
+    <string name="smart_ui_compact">فشرده</string>
+    <string name="smart_ui_smart">هوشمند</string>
+    <string name="smart_reader_ui">چیدمان مطالعه</string>
+    <string name="smart_ui_focus">تمرکز</string>
     <string name="delete_n_books">حذف %1$d کتاب؟</string>
     <string name="choose_avatar">انتخاب آواتار</string>
     <string name="default_avatar">آواتار پیش‌فرض ناول‌فا</string>

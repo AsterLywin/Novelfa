@@ -4,7 +4,10 @@ import com.novelfa.reader.data.TextBookmark
 import com.novelfa.reader.data.TextQuote
 import com.novelfa.reader.data.parseTextBookmarks
 import com.novelfa.reader.data.serializeTextBookmarks
+import com.novelfa.reader.domain.PerfProfile
 import com.novelfa.reader.domain.localizedDigits
+import com.novelfa.reader.domain.particlesAllowed
+import com.novelfa.reader.domain.perfProfileOf
 import com.novelfa.reader.library.FormatFilter
 import com.novelfa.reader.library.bookMatchesFormat
 import com.novelfa.reader.domain.Book
@@ -47,6 +50,15 @@ class Upstream136PortTest {
         assertTrue(md.contains("— Chapter 1"))
         val plain = formatQuotesPlain("Book", quotes) { null }
         assertTrue(plain.contains("«hello\nworld»"))
+    }
+
+    @Test
+    fun perfProfile_particlesGate() {
+        assertFalse(particlesAllowed(PerfProfile.TURBO, lowRamDevice = false))
+        assertTrue(particlesAllowed(PerfProfile.RICH, lowRamDevice = true))
+        assertFalse(particlesAllowed(PerfProfile.AUTO, lowRamDevice = true))
+        assertTrue(particlesAllowed(PerfProfile.AUTO, lowRamDevice = false))
+        assertEquals(PerfProfile.AUTO, perfProfileOf("junk"))
     }
 
     @Test

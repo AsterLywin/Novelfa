@@ -55,6 +55,9 @@ class SettingsViewModel(
     val lang: Flow<String> = prefs.lang
     val supportEnabled: Flow<Boolean> = prefs.supportEnabled
     val themeParticles: Flow<Boolean> = prefs.themeParticles
+    val perfProfile: Flow<String> = prefs.perfProfile
+    val libraryUiMode: Flow<String> = prefs.libraryUiMode
+    val readerUiMode: Flow<String> = prefs.readerUiMode
     val themeParticlesLowEnd: Flow<Boolean> = prefs.themeParticlesLowEnd
     val fastImport: Flow<Boolean> = prefs.fastImport
     val diagLogEnabled: Flow<Boolean> = prefs.diagLogEnabled
@@ -134,6 +137,9 @@ class SettingsViewModel(
     }
 
     suspend fun setThemeParticles(value: Boolean) = prefs.setThemeParticles(value)
+    suspend fun setPerfProfile(value: String) = prefs.setPerfProfile(value)
+    suspend fun setLibraryUiMode(value: String) = prefs.setLibraryUiMode(value)
+    suspend fun setReaderUiMode(value: String) = prefs.setReaderUiMode(value)
     suspend fun setThemeParticlesLowEnd(value: Boolean) = prefs.setThemeParticlesLowEnd(value)
 
     suspend fun setFastImport(value: Boolean) = prefs.setFastImport(value)

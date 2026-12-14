@@ -172,6 +172,16 @@
     <string name="quotes_export">Export quotes</string>
     <string name="quotes_export_md">Markdown</string>
     <string name="quotes_export_txt">Plain text</string>
+    <string name="smart_perf_profile">Performance profile</string>
+    <string name="smart_perf_auto">Auto</string>
+    <string name="smart_perf_turbo">Turbo</string>
+    <string name="smart_perf_rich">Rich</string>
+    <string name="smart_library_ui">Library layout</string>
+    <string name="smart_ui_standard">Standard</string>
+    <string name="smart_ui_compact">Compact</string>
+    <string name="smart_ui_smart">Smart</string>
+    <string name="smart_reader_ui">Reader layout</string>
+    <string name="smart_ui_focus">Focus</string>
     <string name="delete_n_books">Delete %1$d books?</string>
     <string name="choose_avatar">Choose avatar</string>
     <string name="default_avatar">Default Novelfa avatar</string>

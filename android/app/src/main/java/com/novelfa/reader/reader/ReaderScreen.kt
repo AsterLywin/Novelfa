@@ -130,6 +130,10 @@ import com.novelfa.reader.data.FontStore
 import com.novelfa.reader.data.PrefsStore
 import com.novelfa.reader.data.ReaderExtrasStore
 import com.novelfa.reader.domain.localizedDigits
+import com.novelfa.reader.domain.readerUiModeOf
+import com.novelfa.reader.domain.perfProfileOf
+import com.novelfa.reader.domain.particlesAllowed
+import com.novelfa.reader.domain.ReaderUiMode
 import com.novelfa.reader.domain.rememberPersianUi
 import com.novelfa.reader.data.TextBookmark
 import com.novelfa.reader.data.TextHighlight
@@ -2722,6 +2726,18 @@ fun ReaderScreen(
         // (ThemeParticles.cs draws over the whole window including reader).
         val particlesOn by prefs.themeParticles.collectAsState(initial = false)
         val particlesLowEnd by prefs.themeParticlesLowEnd.collectAsState(initial = false)
+        val perfProfileRaw by prefs.perfProfile.collectAsState(initial = "auto")
+        val readerUiModeRaw by prefs.readerUiMode.collectAsState(initial = "standard")
+        val lowRamDevice = remember {
+            val am = context.getSystemService(android.app.ActivityManager::class.java)
+            am?.isLowRamDevice == true
+        }
+        // Focus/smart reader layout starts fullscreen.
+        LaunchedEffect(readerUiModeRaw) {
+            if (readerUiModeOf(readerUiModeRaw) != ReaderUiMode.STANDARD) {
+                fullscreenUi = true
+            }
+        }
         val readerCharThemeId by prefs.charTheme.collectAsState(initial = "")
         val readerParticleType = remember(readerCharThemeId) {
             CharacterThemes.find(readerCharThemeId)?.particle.orEmpty()
@@ -2733,7 +2749,8 @@ fun ReaderScreen(
         Box(modifier = Modifier.fillMaxSize()) {
             ParticleLayer(
                 type = readerParticleType,
-                enabled = particlesOn,
+                enabled = particlesOn &&
+                    particlesAllowed(perfProfileOf(perfProfileRaw), lowRamDevice),
                 theme = readerParticleTheme,
                 light = readerThemeKey == "light",
                 lowEnd = particlesLowEnd

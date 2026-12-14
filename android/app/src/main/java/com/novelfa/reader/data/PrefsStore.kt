@@ -58,6 +58,9 @@ class PrefsStore(private val context: Context) {
         // WPF parity: animated character-theme particle layer (default off,
         // like the desktop client's "0").
         val THEME_PARTICLES = booleanPreferencesKey("themeParticles")
+        val PERF_PROFILE = stringPreferencesKey("smartPerfProfile")
+        val LIBRARY_UI_MODE = stringPreferencesKey("smartLibraryUiMode")
+        val READER_UI_MODE = stringPreferencesKey("smartReaderUiMode")
         val THEME_PARTICLES_LOW_END = booleanPreferencesKey("themeParticlesLowEnd")
         // Status preset collections seeded once (upstream CollectionPresets flag).
         val COLLECTION_PRESETS = booleanPreferencesKey("collectionPresets")
@@ -238,6 +241,11 @@ class PrefsStore(private val context: Context) {
         context.dataStore.data.map { it[FINISHED_BOOKS_RESTORED] ?: 0 }
     /** Animated character-theme particles behind the library (default off). */
     val themeParticles: Flow<Boolean> = context.dataStore.data.map { it[THEME_PARTICLES] ?: false }
+    val perfProfile: Flow<String> = context.dataStore.data.map { it[PERF_PROFILE] ?: "auto" }
+    val libraryUiMode: Flow<String> =
+        context.dataStore.data.map { it[LIBRARY_UI_MODE] ?: "standard" }
+    val readerUiMode: Flow<String> =
+        context.dataStore.data.map { it[READER_UI_MODE] ?: "standard" }
     /** Weak-phone mode: halve the particle count, like WPF PerfHint.LowEnd (default off). */
     val themeParticlesLowEnd: Flow<Boolean> =
         context.dataStore.data.map { it[THEME_PARTICLES_LOW_END] ?: false }
@@ -473,6 +481,18 @@ class PrefsStore(private val context: Context) {
 
     suspend fun setThemeParticles(value: Boolean) {
         context.dataStore.edit { it[THEME_PARTICLES] = value }
+    }
+
+    suspend fun setPerfProfile(value: String) {
+        context.dataStore.edit { it[PERF_PROFILE] = value }
+    }
+
+    suspend fun setLibraryUiMode(value: String) {
+        context.dataStore.edit { it[LIBRARY_UI_MODE] = value }
+    }
+
+    suspend fun setReaderUiMode(value: String) {
+        context.dataStore.edit { it[READER_UI_MODE] = value }
     }
 
     suspend fun setThemeParticlesLowEnd(value: Boolean) {
