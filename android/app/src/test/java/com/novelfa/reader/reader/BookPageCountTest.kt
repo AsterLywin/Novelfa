@@ -130,4 +130,25 @@ class BookPageCountTest {
         val nums = bookPageNumbers(counts, listOf(100L, 20_000L, 5_000L), 2, 1)
         assertEquals(BookPageNumbers(page = 22, total = 26, exact = false), nums)
     }
+
+    @Test
+    fun calibrationSample_freezesOnlyOnDecentSample() {
+        val w = List(100) { 10_000L }
+        // 2 of 100 chapters: not decent, estimate must not freeze
+        // (and the pill shows no book total yet).
+        assertEquals(false, calibrationSampleReady(mapOf(0 to 10, 1 to 10), w))
+        // 5 chapters: decent.
+        assertEquals(
+            true,
+            calibrationSampleReady((0..4).associateWith { 10 }, w)
+        )
+        // One huge chapter = a tenth of the book: decent.
+        val skewed = listOf(100_000L) + List(9) { 1_000L }
+        assertEquals(true, calibrationSampleReady(mapOf(0 to 50), skewed))
+        // Everything measured: ready (exact).
+        assertEquals(
+            true,
+            calibrationSampleReady(mapOf(0 to 1, 1 to 2), listOf(100L, 100L))
+        )
+    }
 }

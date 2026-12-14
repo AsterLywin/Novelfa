@@ -531,6 +531,43 @@ fun ReaderScreen(
     // itself a visible total jump (2026-12-13). No pill / chapter-
     // local numbers until the real weights are ready.
     val estimateWeights = chapterWeights?.takeIf { it.size == chapterBytes.size }
+    // Frozen estimate models (2026-12-14): while chapters are
+    // still being measured, the pill computes from a snapshot
+    // taken once the calibration sample is decent — otherwise
+    // every background batch recalibrated the ratio and the
+    // total staircased upward while scrolling. The snapshot is
+    // dropped only when the live map is complete (exact), so the
+    // total moves at most once: estimate -> exact.
+    var frozenPagedCounts by remember(pageCountFp) {
+        mutableStateOf<Map<Int, Int>?>(null)
+    }
+    var frozenVerticalCounts by remember(verticalFp) {
+        mutableStateOf<Map<Int, Int>?>(null)
+    }
+    LaunchedEffect(chapterCounts, estimateWeights) {
+        val w = estimateWeights ?: return@LaunchedEffect
+        if (frozenPagedCounts == null &&
+            calibrationSampleReady(chapterCounts, w)
+        ) {
+            frozenPagedCounts = chapterCounts
+        }
+    }
+    LaunchedEffect(verticalChapterCounts, estimateWeights) {
+        val w = estimateWeights ?: return@LaunchedEffect
+        if (frozenVerticalCounts == null &&
+            calibrationSampleReady(verticalChapterCounts, w)
+        ) {
+            frozenVerticalCounts = verticalChapterCounts
+        }
+    }
+    val pagedCountsForPill = if (
+        estimateWeights != null &&
+        chapterCounts.size >= estimateWeights.size
+    ) chapterCounts else frozenPagedCounts ?: emptyMap()
+    val verticalCountsForPill = if (
+        estimateWeights != null &&
+        verticalChapterCounts.size >= estimateWeights.size
+    ) verticalChapterCounts else frozenVerticalCounts ?: emptyMap()
     // Exact book-wide page numbers (2026-11-23: "the total page
     // count changes every time I scroll" — see BookPageCount.kt's
     // doc comment and BackgroundPaginator's). Once the real WebView
@@ -3261,7 +3298,7 @@ fun ReaderScreen(
                     // not yet counted); without any calibration the
                     // pill falls back to the chapter-local numbers.
                     val bookNumbers = estimateWeights?.let { w ->
-                        vm?.let { v -> bookPageNumbers(chapterCounts, w, v.index, pagedPage) }
+                        vm?.let { v -> bookPageNumbers(pagedCountsForPill, w, v.index, pagedPage) }
                     }
                     Text(
                         text = when (val n = bookNumbers) {
@@ -3314,7 +3351,7 @@ fun ReaderScreen(
                     val viewportH = canonicalViewport?.second?.toFloat() ?: 0f
                     estimateWeights?.let { w ->
                         verticalBookPageNumbers(
-                            verticalChapterCounts, w,
+                            verticalCountsForPill, w,
                             sec.chapter, sec.fraction, viewportH
                         )
                     }

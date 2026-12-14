@@ -191,3 +191,28 @@ fun verticalBookPageNumbers(
     val exact = chapterWeights.indices.all { (heightsPx[it] ?: 0) > 0 }
     return BookPageNumbers(page = page, total = total, exact = exact)
 }
+
+/**
+ * Whether the measured chapters are a big enough sample to freeze
+ * the estimate on (2026-12-14: the estimated total jumped every
+ * time the background pass landed a batch, because each batch
+ * recalibrated the ratio and replaced estimated chapters with
+ * measured ones). The pill now freezes its estimate model once
+ * the sample is decent and only switches when every chapter is
+ * measured (exact) — one correction instead of a staircase.
+ * Decent = at least 5 measured chapters, or measured text weight
+ * at least a tenth of the book, or everything measured.
+ */
+fun calibrationSampleReady(
+    counts: Map<Int, Int>,
+    chapterWeights: List<Long>,
+): Boolean {
+    if (chapterWeights.isEmpty()) return false
+    val measured = counts.filter { (i, v) -> i in chapterWeights.indices && v > 0 }
+    if (measured.size >= chapterWeights.size) return true
+    if (measured.size >= 5) return true
+    val totalWeight = chapterWeights.sum()
+    if (totalWeight <= 0L) return measured.isNotEmpty()
+    val measuredWeight = measured.keys.sumOf { chapterWeights[it] }
+    return measuredWeight * 10 >= totalWeight
+}
