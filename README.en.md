@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/Android-Kotlin%202.0.20%20%7C%20Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white" alt="Android stack"/>
   <img src="https://img.shields.io/badge/Android-Min%20SDK%2029%20%7C%20Target%2035-3DDC84?logo=android&logoColor=white" alt="Android SDK"/>
   <img src="https://img.shields.io/badge/Version-1.0.0.0-4C8DFF" alt="Version"/>
-  <img src="https://img.shields.io/badge/Status-In%20Development-F48C06" alt="Status"/>
+  <img src="https://img.shields.io/badge/Status-Released-2EA043" alt="Status"/>
   <img src="https://img.shields.io/badge/UI-FA%20%7C%20EN-2EA043" alt="UI languages"/>
   <img src="https://img.shields.io/badge/License-GPL--3.0-4C8DFF" alt="License"/>
 </p>
@@ -50,7 +50,11 @@ This repository holds the **Android version** of Novelfa, developed by **[AsterL
 | 🌐 **UI languages** | Persian (RTL) · English (LTR) |
 | 💾 **Backup file** | ‎`.novelfabak` — portable between devices |
 | ⭐ **Progression** | XP and 12 rank titles + eternity marks |
-| 🚧 **Status** | In development — version 1.0.0.0 |
+| ✅ **Status** | Official release 1.0.0.0 — [Download APK](https://github.com/AsterLywin/Novelfa/releases/tag/v1.0.0.0) |
+
+### 📥 Download
+
+Get the latest official release from the [Releases page](https://github.com/AsterLywin/Novelfa/releases) (Android 9+, arm64 and armeabi-v7a).
 
 ### Contents
 
@@ -72,7 +76,12 @@ This repository holds the **Android version** of Novelfa, developed by **[AsterL
 
 - Full EPUB rendering with automatic direction and layout from the book's own language (RTL / LTR)
 - TXT, Markdown, DOCX, FB2/FBZ and RTF books are read too, converted into the same text-reading flow; formats are also detected from file content, not just the extension
-- In-book search, highlights and notes on the text, and quote cards built from a selection
+- In-book search with Persian/Arabic normalization (ی/ي, ک/ك, diacritics, ZWNJ, digits) and search history, five-color highlights and notes on the text
+- Footnotes two ways: jump to the note or a floating popup, without losing your place
+- Selection menu: copy, quote, translate and quote card; quotes are saved per book and export to Markdown or plain text
+- **Dialogue cards:** turn any sentence or dialogue into a styled image card with speaker and book name, a chosen marker and several styles, ready to save and share
+- Sentence-precise bookmarks and a bookmarks/highlights list that jumps straight to the point
+- Whole-book page numbers next to "section X of N", and digits matched to the UI language (Persian/Latin) in every viewer
 - Two reading modes: **vertical** (continuous scroll or single-section) and **horizontal paged** (page-by-page)
 - Images sized to the page in paged mode — no blank pages, no cropped images
 - Per-book settings: font, text size (A+/A− buttons and numeric box, with a notice at the 10–72 limits), line spacing and margins
@@ -81,7 +90,7 @@ This repository holds the **Android version** of Novelfa, developed by **[AsterL
 - Chapter list with a number chip per chapter and the current chapter highlighted
 - Page-turn by finger drag and by tap (outer quarters turn, middle half is inert, links never turn) with automatic pagination recovery on failure
 - **Native page viewer for PDF and comics (CBZ/ZIP and CBR/RAR):** native PDFium rendering — scanned pages as images, PDF outline, a PDF password asked in the viewer itself (session-only, never stored), and ZIP passwords opened there too; nested archives (chapter inside chapter) open as well
-- Native viewer modes: paged, vertical and horizontal strips, dual-page with solo cover; finger zoom applies to all pages (not just the current one), animated double-tap zoom, manual margin crop, filters (grey/contrast/invert) and page rotation
+- Native viewer modes: paged, vertical and horizontal strips, dual-page with solo cover; finger zoom applies to all pages (not just the current one), animated double-tap zoom, manual margin crop, filters (grey/contrast/invert), a night mode that works on beige-paper scans, and page rotation
 - AVIF comics use a native decoder; prebuilt libraries ship in the repo, so no NDK is needed to build
 
 ### 🗂️ Library & Collections
@@ -91,14 +100,15 @@ This repository holds the **Android version** of Novelfa, developed by **[AsterL
 - **Series-folder import:** pick one folder and every book inside it (subfolders included) is registered in place, with no copying — picking the same folder again adds only the new chapters
 - A Storage section in Settings: cache size by kind, cleared with one tap
 - Open a file directly from Android's file manager with automatic import; optional in-place reading (off by default) opens a book without copying it and never touches the original file
-- Multi-select and batch delete
+- Library format filter (EPUB, PDF, Comic, Markdown, TXT, DOCX)
+- Multi-select with select-all and batch delete with Undo
 - Personal collections: create, rename, pin, per-collection stats, and "continue reading" inside each collection
 - A "continue reading" card and live library stats on the home screen
 - A 5-page first-run guide (welcome, adding books, reading modes, XP ranks, backup & themes), re-openable from the About dialog
 
 ### 🎨 Themes & Personalization
 
-- 7 day/night character themes, each with its own 16-color palette
+- Day/night character themes (Subaru, Ram, Rem, Beatrice, Otto Suwen, Emilia, Julius Juukulius, GTA 6, Echidna, …), each with its own palette
 - Emblem watermark, background aura glow, and themed animated particles — butterflies, petals, snow, and more (the app warns you if you enable particles while no theme is active)
 - The "Tsugi" theme: decorative stitching on cards and covers, and a tear effect beside the book being read
 - A bite effect on the covers of finished books
