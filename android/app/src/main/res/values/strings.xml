@@ -160,6 +160,8 @@
     <string name="n_selected">%1$d selected</string>
     <string name="select_all">Select all</string>
     <string name="deselect_all">Deselect all</string>
+    <string name="n_deleted">%1$d deleted</string>
+    <string name="undo">Undo</string>
     <string name="delete_n_books">Delete %1$d books?</string>
     <string name="choose_avatar">Choose avatar</string>
     <string name="default_avatar">Default Novelfa avatar</string>

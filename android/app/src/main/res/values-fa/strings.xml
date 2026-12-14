@@ -160,6 +160,8 @@
     <string name="n_selected">%1$d انتخاب شده</string>
     <string name="select_all">انتخاب همه</string>
     <string name="deselect_all">لغو انتخاب همه</string>
+    <string name="n_deleted">%1$d کتاب حذف شد</string>
+    <string name="undo">بازگردانی</string>
     <string name="delete_n_books">حذف %1$d کتاب؟</string>
     <string name="choose_avatar">انتخاب آواتار</string>
     <string name="default_avatar">آواتار پیش‌فرض ناول‌فا</string>

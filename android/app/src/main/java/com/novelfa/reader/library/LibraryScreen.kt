@@ -40,6 +40,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -232,7 +234,12 @@ fun LibraryScreen(
         .collectAsState(initial = null)
     val allBooksState by viewModel.books.collectAsState(initial = null)
     val libraryReady = booksState != null && allBooksState != null
-    val books = booksState.orEmpty()
+    // Books pending deletion (undo window): hidden from the list
+    // at once, actually removed only when the snackbar times out
+    // without Undo. Killing the app inside the window keeps them
+    // — the safe direction for a bulk delete (2026-12-14).
+    var pendingDeleteIds by remember { mutableStateOf(emptySet<String>()) }
+    val books = booksState.orEmpty().filterNot { it.id in pendingDeleteIds }
     val allBooks = allBooksState.orEmpty()
     val visible = remember(allBooks) { allBooks.filter { !it.isPrivate } }
     val shown = remember(books, allBooks, sort, fileNameTitle) {
@@ -240,6 +247,24 @@ fun LibraryScreen(
     }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    // Deferred delete with Undo, shared by single and bulk delete.
+    fun deleteWithUndo(doomed: List<Book>) {
+        if (doomed.isEmpty()) return
+        pendingDeleteIds = pendingDeleteIds + doomed.map { it.id }
+        scope.launch {
+            val result = snackbar.showSnackbar(
+                message = context.getString(R.string.n_deleted, doomed.size),
+                actionLabel = context.getString(R.string.undo),
+                duration = SnackbarDuration.Long
+            )
+            if (result != SnackbarResult.ActionPerformed) {
+                withContext(Dispatchers.IO) {
+                    doomed.forEach { viewModel.removeBook(it) }
+                }
+            }
+            pendingDeleteIds = pendingDeleteIds - doomed.map { it.id }.toSet()
+        }
+    }
     val missingFileMsg = stringResource(R.string.book_file_missing)
     val subaruGiftMsg = stringResource(R.string.subaru_gift_message)
     val addedFmt = stringResource(R.string.import_summary_added)
@@ -1527,10 +1552,8 @@ fun LibraryScreen(
             text = { Text(displayTitle(target, allBooks, fileNameTitle)) },
             confirmButton = {
                 TextButton(onClick = {
-                    scope.launch {
-                        viewModel.removeBook(target)
-                        removeFor = null
-                    }
+                    removeFor = null
+                    deleteWithUndo(listOf(target))
                 }) { Text(stringResource(R.string.yes)) }
             },
             dismissButton = {
@@ -1552,17 +1575,10 @@ fun LibraryScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    scope.launch {
-                        val ids = targets.map { it.id }
-                        selection = emptySet()
-                        deleteConfirm = false
-                        withContext(Dispatchers.IO) {
-                            ids.forEach { id ->
-                                allBooks.firstOrNull { it.id == id }
-                                    ?.let { viewModel.removeBook(it) }
-                            }
-                        }
-                    }
+                    val doomed = targets
+                    selection = emptySet()
+                    deleteConfirm = false
+                    deleteWithUndo(doomed)
                 }) { Text(stringResource(R.string.yes)) }
             },
             dismissButton = {
