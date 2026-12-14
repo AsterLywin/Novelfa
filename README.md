@@ -261,7 +261,7 @@ cd android
 gradlew.bat assembleDebug
 ```
 
-> 📦 پکیج: `com.novelfa.reader` · ‎`minSdk 29` · ‎`targetSdk 35` · نسخه‌ی ۱٫۰٫۰٫۰
+> 📦 پکیج: `com.novelfa.reader` · ‎`minSdk 29` · ‎`targetSdk 35` · نسخه‌ی ۱٫۰٫۰٫۱
 
 > ⚠️ خروجی‌های Release بدون keystore **امضا نشده** هستند؛ هرگز APK امضانشده را در Play آپلود نکنید (راهنما: [`docs/PLAY-RELEASE.md`](docs/PLAY-RELEASE.md)).
 
