@@ -82,4 +82,51 @@ class BackupRoundTripTest {
             7, restored.lastChapterIndex
         )
     }
+
+    @Test
+    fun apply_finishedRecordsWithoutBooks_keepsRankFloor() = runBlocking {
+        // User report 2026-12-14: restoring on a fresh install
+        // (books not re-imported yet) reset the rank to zero,
+        // because only books present on the device were counted.
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val app = context.applicationContext as NovelfaApplication
+        val prefs = PrefsStore(context.applicationContext)
+        val dao = app.db.bookDao()
+        val service = BackupService(
+            context.applicationContext, prefs, dao, PrefsStoreRankPrefs(prefs)
+        )
+        val records = (1..14).map { i ->
+            ReadingRecord(
+                sha256 = "%064x".format(i),
+                title = "Book $i",
+                fileName = "book$i.epub",
+                chapterIndex = 9,
+                totalChapters = 10,
+                percent = 100.0,
+                finished = true,
+                updatedAt = 1_700_000_000_000L + i
+            )
+        }
+        val preview = BackupPreview(
+            createdAt = "2026-12-14T00:00:00Z",
+            platform = "android",
+            appVersion = "1.0.0",
+            profileName = "Madara",
+            maxRank = 0,
+            finishedBooks = 1,
+            totalXp = 578,
+            xpLedger = "",
+            secretThemes = emptyList(),
+            avatar = null,
+            fonts = emptyList(),
+            records = records,
+            payloadDir = File(context.cacheDir, "preview-test").apply { mkdirs() }
+        )
+        val applied = service.applyBackup(preview)
+        assertEquals(
+            "rank floor lost on restore without books (applied=$applied)",
+            3, applied.rankAfter
+        )
+        assertEquals(14, prefs.getFinishedBooksRestored())
+    }
 }

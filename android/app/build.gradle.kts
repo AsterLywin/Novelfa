@@ -45,6 +45,18 @@ android {
     // no getIdentifier/dynamic resource lookup exists in the app, so
     // every kept resource is referenced statically from code or XML.
     buildTypes { release { isMinifyEnabled = true; isShrinkResources = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"); if (releaseKeystorePath != null) { signingConfig = signingConfigs.getByName("release") } } }
+    // Beta installs side by side with the official release
+    // (separate applicationId = separate data), so testing a
+    // beta never touches the release library.
+    flavorDimensions += "channel"
+    productFlavors {
+        create("stable") { dimension = "channel" }
+        create("beta") {
+            dimension = "channel"
+            applicationIdSuffix = ".beta"
+            versionNameSuffix = "-beta"
+        }
+    }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }

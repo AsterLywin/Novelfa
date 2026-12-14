@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Typeface
 import com.novelfa.reader.domain.RankService
+import com.novelfa.reader.domain.XpRank
 import com.novelfa.reader.domain.XpStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -1014,13 +1015,33 @@ class BackupService(
             }
             val finishedTotal = dao.allBooks().first()
                 .count { !it.isPrivate && isCompleted(it) }
-            val targetRank = RankService.rankIndexForStatic(finishedTotal)
+            // A restore must never DEMOTE: on a fresh install the
+            // books are not back yet, so finishedTotal is 0 and the
+            // ledger entries are all pending — counting only the
+            // device wiped the rank and XP until every book was
+            // re-imported (user report 2026-12-14). Finished
+            // records inside the backup are evidence too, and the
+            // previously restored floor never goes down.
+            val finishedEvidence = maxOf(
+                finishedTotal,
+                keptRecords.count { it.finished },
+                prefs.getFinishedBooksRestored()
+            )
+            val targetRank = RankService.rankIndexForStatic(finishedEvidence)
             service.maxRank = targetRank
-            prefs.setFinishedBooksRestored(finishedTotal)
+            prefs.setFinishedBooksRestored(finishedEvidence)
             val totalBefore = xpStore.totalXp
-            val totalAfter = xpStore.recomputeTotalFromLedger(
+            val recomputed = xpStore.recomputeTotalFromLedger(
                 xpStore.migrated, targetRank
             )
+            // Same rule for XP: the recompute derives from books
+            // present now; pending entries claim later and only
+            // raise. Never lower this device's own total.
+            val totalAfter = maxOf(
+                recomputed, totalBefore,
+                XpRank.oldRankToMinXp(targetRank)
+            )
+            if (totalAfter != recomputed) xpStore.totalXp = totalAfter
             if (totalAfter != totalBefore || targetRank != rankBefore) {
                 DiagLog.w(
                     "NovelfaBackup",

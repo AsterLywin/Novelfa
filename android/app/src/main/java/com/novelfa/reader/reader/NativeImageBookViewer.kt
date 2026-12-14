@@ -2408,8 +2408,8 @@ internal fun NativeImageBookViewer(
                             Text(
                                 text = stringResource(
                                     R.string.page_indicator,
-                                    (preview ?: progressPage).localizedDigits(faUi) + 1, pageCount
-                                ),
+                                    (preview ?: progressPage) + 1, pageCount
+                                ).localizedDigits(faUi),
                                 // Tap the indicator for a direct page
                                 // jump (Windows parity: cur/tot input).
                                 modifier = Modifier.clickable { showPageJump = true },
