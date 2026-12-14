@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/Platform-Android-3DDC84?logo=android&logoColor=white" alt="Platform"/>
   <img src="https://img.shields.io/badge/Android-Kotlin%202.0.20%20%7C%20Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white" alt="Android stack"/>
   <img src="https://img.shields.io/badge/Android-Min%20SDK%2029%20%7C%20Target%2035-3DDC84?logo=android&logoColor=white" alt="Android SDK"/>
-  <img src="https://img.shields.io/badge/Version-1.0.0.0-4C8DFF" alt="Version"/>
+  <img src="https://img.shields.io/badge/Version-1.0.0.1-4C8DFF" alt="Version"/>
   <img src="https://img.shields.io/badge/Status-Released-2EA043" alt="Status"/>
   <img src="https://img.shields.io/badge/UI-FA%20%7C%20EN-2EA043" alt="UI languages"/>
   <img src="https://img.shields.io/badge/License-GPL--3.0-4C8DFF" alt="License"/>
@@ -50,7 +50,7 @@
 | 🌐 **زبان رابط کاربری** | فارسی (راست‌به‌چپ) · انگلیسی (چپ‌به‌راست) |
 | 💾 **فایل پشتیبان** | ‎`.novelfabak` — قابل انتقال بین دستگاه‌ها |
 | ⭐ **سیستم پیشرفت** | XP و ۱۲ عنوان رتبه + نشانه‌های ابدیت |
-| ✅ **وضعیت** | نسخه‌ی رسمی ۱٫۰٫۰٫۰ منتشر شده — [دانلود APK](https://github.com/AsterLywin/Novelfa/releases/tag/v1.0.0.0) |
+| ✅ **وضعیت** | نسخه‌ی رسمی ۱٫۰٫۰٫۱ منتشر شده — [دانلود APK](https://github.com/AsterLywin/Novelfa/releases/tag/v1.0.0.1) |
 
 ### 📥 دانلود
 
