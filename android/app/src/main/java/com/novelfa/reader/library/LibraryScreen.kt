@@ -786,6 +786,27 @@ fun LibraryScreen(
                         containerColor = MaterialTheme.colorScheme.background
                     ),
                     actions = {
+                        // Select all visible books (2026-12-14: a
+                        // library grown large had to be tapped book
+                        // by book to clear it). Visible = the
+                        // current tab/search filter, so a filtered
+                        // view never selects books it is hiding.
+                        val allVisibleSelected = books.isNotEmpty() &&
+                            books.all { it.id in selection }
+                        TextButton(onClick = {
+                            selection = if (allVisibleSelected) {
+                                selection - books.map { it.id }.toSet()
+                            } else {
+                                selection + books.map { it.id }
+                            }
+                        }) {
+                            Text(
+                                stringResource(
+                                    if (allVisibleSelected) R.string.deselect_all
+                                    else R.string.select_all
+                                )
+                            )
+                        }
                         IconButton(onClick = { deleteConfirm = true }) {
                             AppIcon(
                                 AppIconKind.Trash,
