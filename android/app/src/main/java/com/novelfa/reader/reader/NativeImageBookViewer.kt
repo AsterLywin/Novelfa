@@ -56,6 +56,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -1493,6 +1494,23 @@ internal fun NativeImageBookViewer(
             snapshotFlow { pagerState.currentPage }.collect { pagerIdx ->
                 if (first) {
                     first = false
+                    // Sync the anchor to where the pager actually
+                    // sits (dual/split items may have loaded after
+                    // the user already paged, restarting this
+                    // effect): skipping without syncing left
+                    // currentPage stale while the counter/slider
+                    // followed the pager. No save here — the
+                    // position is already the saved one.
+                    val anchor = when {
+                        dualPage && dualPairs != null ->
+                            dualPairs!!.getOrNull(pagerIdx)?.firstPage
+                        useSplit ->
+                            splitItems!!.getOrNull(pagerIdx)?.page
+                        else -> pagerIdx
+                    }
+                    if (anchor != null && anchor in 0 until pageCount) {
+                        currentPage = anchor
+                    }
                     return@collect
                 }
                 // Dual: progress is the spread's LAST page, so the
@@ -1548,6 +1566,9 @@ internal fun NativeImageBookViewer(
                 stripProgressPage = leading
                 if (first) {
                     first = false
+                    // Anchor = first visible item, synced even on
+                    // the skipped first emission (see paged twin).
+                    if (page in 0 until pageCount) currentPage = page
                     return@collect
                 }
                 if (page in 0 until pageCount) {
@@ -3154,12 +3175,12 @@ internal fun NativeImageBookViewer(
                         )
                         if (showPageNumbers && pageCount > 0) {
                             Text(
-                                text = "${progressPage + 1} / $pageCount".localizedDigits(faUi),
+                                text = "\u2066${progressPage + 1} / $pageCount\u2069".localizedDigits(faUi),
                                 modifier = Modifier.clip(RoundedCornerShape(8.dp))
                                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f))
                                     .clickable { showPageJump = true }
-                                    .padding(horizontal = 8.dp, vertical = 5.dp),
-                                style = MaterialTheme.typography.labelMedium,
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                style = MaterialTheme.typography.labelLarge,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -3270,7 +3291,7 @@ internal fun NativeImageBookViewer(
                         ) {
                             if (showPageNumbers) {
                                 Text(
-                                    text = "${(preview ?: progressPage) + 1} / $pageCount"
+                                    text = "\u2066${(preview ?: progressPage) + 1} / $pageCount\u2069"
                                         .localizedDigits(faUi),
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
@@ -3771,7 +3792,7 @@ internal fun NativeImageBookViewer(
                         // Centre the current page in the strip
                         // (item ~74dp wide incl. spacing).
                         thumbListState.scrollToItem(
-                            currentPage.coerceIn(0, pageCount - 1),
+                            progressPage.coerceIn(0, pageCount - 1),
                             -220
                         )
                     }
@@ -3782,7 +3803,7 @@ internal fun NativeImageBookViewer(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     items(pageCount) { page ->
-                        val active = page == currentPage
+                        val active = page == progressPage
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.clip(RoundedCornerShape(12.dp))
@@ -4771,7 +4792,16 @@ internal fun NativeImageBookViewer(
             onDismissRequest = { showOverview = false },
             title = { Text(stringResource(R.string.comic_overview)) },
             text = {
+                val overviewState = rememberLazyGridState()
+                LaunchedEffect(showOverview) {
+                    if (showOverview && pageCount > 0) {
+                        overviewState.scrollToItem(
+                            progressPage.coerceIn(0, pageCount - 1)
+                        )
+                    }
+                }
                 LazyVerticalGrid(
+                    state = overviewState,
                     columns = GridCells.Fixed(3),
                     modifier = Modifier.fillMaxWidth()
                         .heightIn(max = 420.dp),
@@ -4784,8 +4814,8 @@ internal fun NativeImageBookViewer(
                                 .aspectRatio(0.7f)
                                 .clip(RoundedCornerShape(8.dp))
                                 .border(
-                                    width = if (page == currentPage) 2.dp else 0.dp,
-                                    color = if (page == currentPage) {
+                                    width = if (page == progressPage) 2.dp else 0.dp,
+                                    color = if (page == progressPage) {
                                         MaterialTheme.colorScheme.primary
                                     } else {
                                         Color.Transparent

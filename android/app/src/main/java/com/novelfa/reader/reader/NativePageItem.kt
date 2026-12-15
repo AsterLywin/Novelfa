@@ -1129,16 +1129,40 @@ internal fun NativePageItem(
                 // note above).
                 val displayWidthPx = renderWidthPx
                     .let { if (halfSide != 0) it / 2 else it }
+                // Effective fit, SAME guard the display branch
+                // uses (pagedFitMode): a tall strip page under
+                // fit-height DISPLAYS fit-width (full screen
+                // width), so resizing it to the fit-height
+                // column width (screenHeight x ratio — ~135px
+                // for a 900x16000 page on a 1080x2400 screen)
+                // and then stretching that across 1080px was
+                // the paged-mode blur (2026-12-15 report:
+                // horizontal blurry, vertical sharp — strip
+                // always resized to screen width). Resize must
+                // match what is actually displayed.
+                val effectiveFit = if (paged) {
+                    pagedFitMode(
+                        fitMode,
+                        current.width.toFloat() / current.height.toFloat(),
+                        if (screenHeightPx > 0) {
+                            screenWidthPx.toFloat() / screenHeightPx
+                        } else {
+                            0f
+                        }
+                    )
+                } else {
+                    fitMode
+                }
                 val resizeTarget: Pair<Int, Int>? = when {
                     !paged && displayWidthPx > 0 ->
                         displayWidthPx to
                             (displayWidthPx.toLong() * current.height / current.width)
                                 .toInt().coerceAtLeast(1)
-                    paged && fitMode == "width" && displayWidthPx > 0 ->
+                    paged && effectiveFit == "width" && displayWidthPx > 0 ->
                         displayWidthPx to
                             (displayWidthPx.toLong() * current.height / current.width)
                                 .toInt().coerceAtLeast(1)
-                    paged && fitMode == "height" && screenHeightPx > 0 ->
+                    paged && effectiveFit == "height" && screenHeightPx > 0 ->
                         (screenHeightPx.toLong() * current.width / current.height)
                             .toInt().coerceAtLeast(1) to screenHeightPx
                     else -> null
