@@ -526,12 +526,21 @@ class XpLedger {
      * after the book itself was deleted (the caller supplies the
      * confidential deleted-private hash list for that case).
      */
-    fun serializeContentOnly(excludedContentHashes: Set<String> = emptySet()): String {
+    fun serializeContentOnly(
+        excludedContentHashes: Set<String> = emptySet(),
+        allowedContentHashes: Set<String>? = null
+    ): String {
         val filtered = XpLedger()
         for ((key, entry) in books) {
             if (!isContentKey(key)) continue
             if (excludedContentHashes.isNotEmpty() &&
                 key.drop(1) in excludedContentHashes
+            ) continue
+            // Fail-closed export: when the caller could not identify
+            // every private book, only entries anchored to a known
+            // non-private book may travel.
+            if (allowedContentHashes != null &&
+                key.drop(1) !in allowedContentHashes
             ) continue
             filtered.books[key] = BookLedger(
                 entry.upTo, entry.extras.toMutableSet(), entry.bookXp,
@@ -909,11 +918,14 @@ class XpStore(private val prefs: RankPrefs) {
     fun recomputeTotalFromLedger(migrated: Boolean, rankForFloor: Int): Int =
         synchronized(ledgerLock) {
             val derived = ledger.derivedTotal()
-            val total = if (migrated) {
-                maxOf(derived, XpRank.oldRankToMinXp(rankForFloor))
-            } else {
-                derived
-            }
+            // The old-rank floor applies whether or not the XP
+            // migration flag landed: rankForFloor is derived by the
+            // caller from real finished-book evidence (and the
+            // monotonic stored maxRank), never from a backup
+            // manifest, so flooring on it cannot preserve a forgery
+            // — while skipping it when `migrated` was lost demoted
+            // a legitimate reader whose books were since deleted.
+            val total = maxOf(derived, XpRank.oldRankToMinXp(rankForFloor))
             totalXp = total
             if (celebratedXp > total) celebratedXp = total
             total
@@ -922,6 +934,36 @@ class XpStore(private val prefs: RankPrefs) {
     /** Portable (content-keyed) ledger only, for backup export. */
     fun contentLedgerSerialized(excludedContentHashes: Set<String> = emptySet()): String =
         ledger.serializeContentOnly(excludedContentHashes)
+
+    /**
+     * Everything portable for backup export: the main ledger PLUS
+     * the pending ledger. Pending entries (restored XP waiting for
+     * a book not yet on this device) used to be left out, so
+     * restoring on a fresh device and exporting again before
+     * re-importing the books lost that XP for good. The two are
+     * merged with the usual max rule, so a book present in both
+     * (should not happen) is never double-counted. On restore the
+     * combined ledger goes through the same anchored merge, which
+     * re-pends whatever still has no book here.
+     */
+    fun exportableLedgerSerialized(
+        excludedContentHashes: Set<String> = emptySet(),
+        allowedContentHashes: Set<String>? = null
+    ): String = synchronized(ledgerLock) {
+        val combined = XpLedger.parse(
+            ledger.serializeContentOnly(excludedContentHashes, allowedContentHashes)
+        )
+        val pendingRaw = prefs.getString(PENDING_KEY, "")
+        if (pendingRaw.isNotEmpty()) {
+            combined.mergeContentFrom(
+                XpLedger.parse(
+                    XpLedger.parse(pendingRaw)
+                        .serializeContentOnly(excludedContentHashes, allowedContentHashes)
+                )
+            )
+        }
+        combined.serialize()
+    }
 
     /** XP at the last celebration shown on the home screen (see spec §6). */
     var celebratedXp: Int

@@ -53,6 +53,43 @@ class PrefsStoreRankPrefs(
          * the mutex, writes land in call order.
          */
         private val writeMutex = Mutex()
+
+        /**
+         * Tail of the write chain: each new write joins the previous
+         * one before persisting, so writes land in CALL order (mutex
+         * acquisition order alone is scheduling order, not call
+         * order) and [flush] can await the whole chain. Guarded by
+         * [chainLock]; shared across instances like the cache.
+         */
+        private val chainLock = Any()
+        private var writeTail: kotlinx.coroutines.Job? = null
+    }
+
+    /** Enqueue [block] after every previously enqueued write. */
+    private fun enqueueWrite(block: suspend () -> Unit) {
+        synchronized(chainLock) {
+            val prev = writeTail
+            writeTail = scope.launch {
+                prev?.join()
+                block()
+            }
+        }
+    }
+
+    /**
+     * Suspends until every rank/XP write enqueued so far has landed
+     * in DataStore. Callers that report success to the user (backup
+     * restore, one-time recompute) await this first, so a process
+     * death right after the success dialog cannot lose the writes
+     * the dialog just claimed.
+     */
+    suspend fun flush() {
+        while (true) {
+            val tail = synchronized(chainLock) { writeTail } ?: return
+            tail.join()
+            // A write enqueued while we waited extends the chain.
+            if (synchronized(chainLock) { writeTail } === tail) return
+        }
     }
 
     private val cache: ConcurrentHashMap<String, String> get() = sharedCache
@@ -93,7 +130,7 @@ class PrefsStoreRankPrefs(
 
     override fun setString(key: String, value: String) {
         cache[key] = value
-        scope.launch { persistString(key, value) }
+        enqueueWrite { persistString(key, value) }
     }
 
     /** Serialized DataStore write (see writeMutex). */
@@ -158,7 +195,7 @@ class PrefsStoreRankPrefs(
     override fun setXpState(ledgerValue: String, totalValue: String) {
         cache[XpStore.LEDGER_KEY] = ledgerValue
         cache[XpStore.TOTAL_XP_KEY] = totalValue
-        scope.launch {
+        enqueueWrite {
             writeMutex.withLock {
                 // Explicit Pair: the `to` infix here would otherwise resolve
                 // to DataStore's Key.to(value) (a Preferences.Pair), not a

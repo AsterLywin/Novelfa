@@ -120,6 +120,21 @@ object RankHook {
             if (unitsRead <= 0) continue
             val bookXp = unitsRead
             val bonus = if (finished) XpRank.bookBonus(bookXp) else 0
+            // A backup restored before this first library visit may
+            // already carry this book's content-keyed entry. Writing
+            // a second, UUID-keyed legacy entry for the same book
+            // would double-count it in derivedTotal until a transfer
+            // merged them. Count the existing entry instead and
+            // leave the ledger with one entry per book.
+            val contentKey = book.contentHash?.takeIf { it.isNotBlank() }
+                ?.let { XpLedger.contentKeyFor(it) }
+            val existingXp = contentKey?.let { ledger.bookXp(it) } ?: 0
+            if (contentKey != null && existingXp > 0) {
+                val existingBonus =
+                    if (ledger.isBonusAwarded(contentKey)) XpRank.bookBonus(existingXp) else 0
+                estimate += maxOf(bookXp + bonus, existingXp + existingBonus)
+                continue
+            }
             estimate += bookXp + bonus
             ledger.setLegacy(book.id, unitsRead, bookXp, bonus > 0)
         }
@@ -203,11 +218,21 @@ object RankHook {
         val oldRank = service.maxRank
         val oldTotal = store.totalXp
         val finished = repo.books().first().count { !it.isPrivate && isCompleted(it) }
-        val rank = RankService.rankIndexForStatic(finished)
+        // Evidence, not just the current shelf: books finished and
+        // since deleted still count via the restored floor, and the
+        // monotonic stored maxRank is itself evidence of a rank
+        // once reached. Flooring only on today's finished count
+        // demoted readers who had cleaned their library.
+        val evidence = maxOf(finished, prefs?.getFinishedBooksRestored() ?: 0)
+        val rank = maxOf(oldRank, RankService.rankIndexForStatic(evidence))
         service.maxRank = rank
-        prefs?.setFinishedBooksRestored(finished)
+        prefs?.setFinishedBooksRestored(evidence)
         val total = store.recomputeTotalFromLedger(store.migrated, rank)
         store.recomputed = true
+        // The flag is only meaningful once the recomputed values
+        // are durable; otherwise a kill could leave flag-set +
+        // stale values, and the one-time pass would never re-run.
+        (rankPrefs as? com.novelfa.reader.data.PrefsStoreRankPrefs)?.flush()
         DiagLog.w(
             "NovelfaXp",
             "one-time anti-cheat recompute: rank $oldRank -> $rank, " +
@@ -232,7 +257,17 @@ object RankHook {
         for (book in books) {
             val hash = book.contentHash?.takeIf { it.isNotBlank() }
                 ?: hashBookFileOnDemand(repo, book)
-            if (hash != null) hashes += hash
+            if (hash != null) {
+                hashes += hash
+                // Merge any UUID-keyed entry for this same book into
+                // its content key BEFORE the pending entry lands
+                // there, so derivedTotal never counts the book twice
+                // (once per key). Same-content proof: the hash is
+                // the row's own or was just computed from its file
+                // and noted on the row.
+                val contentKey = XpLedger.contentKeyFor(hash)
+                if (contentKey != book.id) store.transferLedger(book.id, contentKey)
+            }
         }
         val gained = store.claimPending(hashes)
         if (gained > 0) {

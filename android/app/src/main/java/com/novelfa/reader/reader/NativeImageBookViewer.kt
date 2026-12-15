@@ -145,9 +145,14 @@ import android.content.Context
 import android.net.Uri
 import java.io.File
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -637,6 +642,17 @@ internal fun NativeImageBookViewer(
     // Open on IO: renderer/zip construction parses the file header
     // and must never block the main thread on a big book.
     LaunchedEffect(book.id, book.filePath, bookPassword) {
+        // Cancellation ownership: exiting (or a password change)
+        // while the IO open/probe hops run must not discard a
+        // live source unclosed — for a PDF that leaks the render
+        // document + descriptor and keeps the PDFium library
+        // refcount up. openedRef is set inside the IO hop, so
+        // it survives withContext throwing CancellationException
+        // instead of delivering the value; the catch below
+        // closes it unless ownership was handed to `source`.
+        var openedRef: NativePageSource? = null
+        var handedOff = false
+        try {
         DiagLog.i(
             "NovelfaViewer",
             "open native book pdf=$isPdf file=${book.originalFileName}"
@@ -647,6 +663,7 @@ internal fun NativeImageBookViewer(
                     DiagLog.e("NovelfaViewer", "native open failed", it)
                 }
                 .getOrNull()
+                .also { openedRef = it }
         }
         DiagLog.i(
             "NovelfaViewer",
@@ -693,7 +710,16 @@ internal fun NativeImageBookViewer(
                 showPasswordDialog = true
             } else {
                 source = opened
+                handedOff = true
             }
+        }
+        } catch (e: CancellationException) {
+            if (!handedOff) {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    runCatching { openedRef?.close() }
+                }
+            }
+            throw e
         }
     }
     // Declared here, BEFORE the source effect below: the source's
@@ -703,6 +729,17 @@ internal fun NativeImageBookViewer(
     // there. The searcher itself is built by the LaunchedEffect
     // further down; this is only the slot.
     var pdfSearcher by remember { mutableStateOf<PdfTextSearcher?>(null) }
+    // Exit-while-creating gate for the searcher below: creation
+    // runs on IO, so the user can leave while the bridge
+    // document is still opening. The holder makes a created
+    // searcher visible to the source's onDispose before the
+    // state assignment lands, and the gate (checked and
+    // cleared under PdfiumLock, the same lock the searcher
+    // constructor and source close take) stops a creation
+    // that starts after dispose from opening a bridge
+    // document into the destroyed PDFium library.
+    val pdfSearcherHolder = remember { AtomicReference<PdfTextSearcher?>(null) }
+    val pdfSearcherGate = remember { AtomicBoolean(true) }
 
     // THE "zip file closed" FIX: `source` is a MutableState, so
     // reading it inside onDispose reads its CURRENT value, not
@@ -718,6 +755,10 @@ internal fun NativeImageBookViewer(
     // source only when the viewer actually leaves.
     DisposableEffect(source) {
         val toClose = source
+        // A live source re-arms searcher creation (the previous
+        // source's dispose cleared the gate); on exit no new
+        // effect runs, so the gate stays cleared.
+        if (toClose != null) pdfSearcherGate.set(true)
         // A throw inside onDispose kills the app, so closing a
         // source that is already half-dead must never throw out.
         onDispose {
@@ -734,8 +775,18 @@ internal fun NativeImageBookViewer(
             // must be the source this effect started with.
             // The searcher's own effect may close it again
             // afterwards; PdfTextSearcher.close() is idempotent.
-            runCatching { pdfSearcher?.close() }
-            runCatching { toClose?.close() }
+            // Under PdfiumLock so this serializes with a
+            // searcher creation still in flight on IO: either
+            // creation finished first (holder is set, its
+            // bridge doc closes here, before the source) or
+            // dispose wins and the cleared gate makes the
+            // pending creation skip opening entirely.
+            synchronized(PdfiumLock) {
+                pdfSearcherGate.set(false)
+                runCatching { pdfSearcherHolder.getAndSet(null)?.close() }
+                runCatching { pdfSearcher?.close() }
+                runCatching { toClose?.close() }
+            }
         }
     }
 
@@ -772,8 +823,47 @@ internal fun NativeImageBookViewer(
         if (source == null) return@LaunchedEffect
         val file = resolvedFile ?: return@LaunchedEffect
         if (!file.isFile) return@LaunchedEffect
-        pdfSearcher = withContext(Dispatchers.IO) {
-            PdfTextSearcher(file, bookPassword)
+        // Created under PdfiumLock behind the gate (see the
+        // holder declaration): if the viewer left while this
+        // was queued on IO, the gate is cleared and no bridge
+        // document opens into the destroyed library; if
+        // creation wins the lock, the holder lets onDispose
+        // close it before the source. Cancellation after
+        // creation (effect restart) closes it here instead of
+        // leaking it unassigned — the CAS keeps this from
+        // double-closing one onDispose already took.
+        var createdRef: PdfTextSearcher? = null
+        try {
+            val created = withContext(Dispatchers.IO) {
+                synchronized(PdfiumLock) {
+                    if (!pdfSearcherGate.get()) null
+                    else PdfTextSearcher(file, bookPassword)
+                        .also {
+                            createdRef = it
+                            pdfSearcherHolder.set(it)
+                        }
+                }
+            }
+            if (!isActive) {
+                created?.let {
+                    if (pdfSearcherHolder.compareAndSet(it, null)) {
+                        withContext(NonCancellable + Dispatchers.IO) {
+                            runCatching { it.close() }
+                        }
+                    }
+                }
+                return@LaunchedEffect
+            }
+            pdfSearcher = created
+        } catch (e: CancellationException) {
+            createdRef?.let {
+                if (pdfSearcherHolder.compareAndSet(it, null)) {
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        runCatching { it.close() }
+                    }
+                }
+            }
+            throw e
         }
     }
     DisposableEffect(pdfSearcher) {

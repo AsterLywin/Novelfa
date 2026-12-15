@@ -32,6 +32,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Batch-import parallelism cap (step 4): 2 in flight. SAF copies
@@ -253,6 +255,15 @@ class LibraryViewModel(
 ) : ViewModel() {
     val books: Flow<List<Book>> = repo.books()
 
+    /**
+     * Serializes every import entry point (external open, manual
+     * batch, overwrite). Without it, two concurrent opens/imports
+     * of the same file both passed the duplicate screen against
+     * the same snapshot and created two rows; the position then
+     * lived on whichever row happened to be picked later.
+     */
+    private val importMutex = Mutex()
+
     /** Library file-name titles (Settings switch; false when no prefs exist, e.g. unit tests). */
     val fileNameTitle: Flow<Boolean> = prefs?.fileNameTitle ?: flowOf(false)
 
@@ -282,6 +293,9 @@ class LibraryViewModel(
     )
 
     init {
+        // Resume deferred content hashes lost to process death
+        // (once per process inside Importer; null hash = pending).
+        importer?.backfillDeferredHashes()
         // Upstream CollectionRegistry.EnsurePresets parity: the 5
         // ready-made status collections are created once, in the
         // current UI language; a preset the user deletes never
@@ -394,6 +408,13 @@ class LibraryViewModel(
     }
 
     suspend fun openExternal(
+        uri: Uri,
+        passwordProvider: PdfPasswordProvider? = null
+    ): OpenExternalResult = importMutex.withLock {
+        openExternalLocked(uri, passwordProvider)
+    }
+
+    private suspend fun openExternalLocked(
         uri: Uri,
         passwordProvider: PdfPasswordProvider? = null
     ): OpenExternalResult = withContext(Dispatchers.IO) {
@@ -518,6 +539,20 @@ class LibraryViewModel(
         // each file, so the dialog names the file it is actually on
         // instead of the previous file or none at all.
         onFile: ((Int, String?) -> Unit)? = null
+    ): ImportSummary = importMutex.withLock {
+        importMultipleLocked(
+            uris, overwriteDuplicates, passwordProvider,
+            forceInPlace, onStage, onFile
+        )
+    }
+
+    private suspend fun importMultipleLocked(
+        uris: List<Uri>,
+        overwriteDuplicates: Boolean = false,
+        passwordProvider: PdfPasswordProvider? = null,
+        forceInPlace: Boolean = false,
+        onStage: ((String?) -> Unit)? = null,
+        onFile: ((Int, String?) -> Unit)? = null
     ): ImportSummary = withContext(Dispatchers.IO) {
         // The whole batch runs off the main thread: the callers
         // launch from a Compose scope (Main), and the duplicate
@@ -539,7 +574,12 @@ class LibraryViewModel(
         // re-read same-size files for hashing — O(n·m) full-file
         // reads on a bulk import, on top of the main-thread stall.
         val bySize = booksBySize(existingBooks)
-        val batchAddedNames = mutableSetOf<String>()
+        // Content hashes already accepted in this batch: in-batch
+        // dedupe is by hash, not name — two different books that
+        // share a file name (season1/book.cbz, season2/book.cbz)
+        // both import, and the same file under two names imports
+        // once. The old name rule did both backwards.
+        val batchHashes = mutableSetOf<String>()
         var added = 0
         var duplicates = 0
         var failed = 0
@@ -549,9 +589,14 @@ class LibraryViewModel(
         val duplicateBookIds = mutableListOf<String?>()
         val addedNames = mutableListOf<String>()
         val failedDetails = mutableListOf<FailedImport>()
-        // Lazily hashed once per URI, only when a candidate exists:
-        // hashing every pick unconditionally would re-read every book.
+        // Hashed once per URI and cached: the final hash screen
+        // and in-batch dedupe need every pick's hash, and the
+        // name/size screens reuse the same value.
         val uriHashes = mutableMapOf<Uri, String?>()
+        // Hashless-candidate hashes, computed once per batch:
+        // the final screen would otherwise re-hash every
+        // deferred-hash row for every pick.
+        val candidateHashes = mutableMapOf<String, String?>()
         suspend fun hashOf(uri: Uri): String? {
             if (uri !in uriHashes) uriHashes[uri] = imp.sha256OfUri(uri)
             return uriHashes[uri]
@@ -589,11 +634,9 @@ class LibraryViewModel(
         coroutineScope {
             for (chunk in uris.withIndex().chunked(BATCH_PARALLELISM)) {
                 // Sequential screen for the whole chunk first: a
-                // same-name repeat inside one chunk must be caught
-                // here, because the two imports would otherwise
-                // both pass the screen before either updates
-                // batchAddedNames.
-                val chunkReserved = mutableSetOf<String>()
+                // repeat inside one chunk must be caught here,
+                // because the two imports would otherwise both
+                // pass the screen before either is aggregated.
                 val chunkNames = mutableMapOf<Int, String?>()
                 val toImport = mutableListOf<Triple<Int, Uri, String?>>()
                 for ((index, uri) in chunk) {
@@ -602,73 +645,112 @@ class LibraryViewModel(
                     chunkNames[index] = displayName
                     val key = displayName?.lowercase()
                     var skip = false
-                    if (!overwriteDuplicates) {
-                        if (key != null && (key in batchAddedNames || key in chunkReserved)) {
-                            // Repeated inside this batch: the first pick already
-                            // imported it; the name rule is enough here.
-                            duplicates++
-                            // Recorded once per URI: the same URI picked
-                            // twice would otherwise arm the dialog twice
-                            // and overwrite itself twice.
-                            if (uri !in duplicateUris) {
-                                duplicateUris.add(uri)
-                                duplicateNames.add(displayName)
-                                // No pre-existing book: the first pick
-                                // is the match, found by name on overwrite.
-                                duplicateBookIds.add(null)
+                    // Hash once per pick: the final screen below
+                    // needs it even when name/size nominate nobody
+                    // (a renamed in-place book that was never
+                    // opened has neither a matching name nor a
+                    // stored file for the size index).
+                    val incomingHash = hashOf(uri)
+                    if (incomingHash != null && incomingHash in batchHashes) {
+                        // Same content already accepted in this
+                        // batch, whatever name it wears now.
+                        duplicates++
+                        if (uri !in duplicateUris) {
+                            duplicateUris.add(uri)
+                            duplicateNames.add(displayName.orEmpty())
+                            // No pre-existing book: the first pick
+                            // is the match, found by name on overwrite.
+                            duplicateBookIds.add(null)
+                        }
+                        skip = true
+                    } else if (!overwriteDuplicates) {
+                        var duplicate: Book? = null
+                        if (key != null && key in known) {
+                            for (candidate in knownByName[key].orEmpty()) {
+                                when (isSameContent(uri, candidate)) {
+                                    true -> { duplicate = candidate; break }
+                                    false -> Unit
+                                    null -> { duplicate = candidate; break }
+                                }
                             }
-                            skip = true
-                        } else {
-                            var duplicate: Book? = null
-                            if (key != null && key in known) {
-                                for (candidate in knownByName[key].orEmpty()) {
+                        }
+                        if (duplicate == null) {
+                            // No name match (or name match had different content):
+                            // nominate by declared size, then hash.
+                            val size = imp.displaySizeOf(uri)
+                            if (size != null) {
+                                for (candidate in bySize[size].orEmpty()) {
                                     when (isSameContent(uri, candidate)) {
-                                        true -> { duplicate = candidate; break }
-                                        false -> Unit
-                                        null -> { duplicate = candidate; break }
+                                        true -> {
+                                            duplicate = candidate
+                                            break
+                                        }
+                                        false, null -> Unit
                                     }
                                 }
+                            }
+                        }
+                        if (duplicate == null && incomingHash != null) {
+                            // Final screen by content hash alone,
+                            // mirroring openExternal: persisted
+                            // hashes compare as strings; hashless
+                            // (deferred-hash in-place) rows are
+                            // hashed via their working copy or
+                            // source Uri.
+                            duplicate = existingBooks.firstOrNull {
+                                it.contentHash == incomingHash
                             }
                             if (duplicate == null) {
-                                // No name match (or name match had different content):
-                                // nominate by declared size, then hash.
-                                val size = imp.displaySizeOf(uri)
-                                if (size != null) {
-                                    for (candidate in bySize[size].orEmpty()) {
-                                        when (isSameContent(uri, candidate)) {
-                                            true -> {
-                                                duplicate = candidate
-                                                break
+                                for (candidate in existingBooks.filter {
+                                    it.contentHash.isNullOrBlank()
+                                }) {
+                                    val candidateHash =
+                                        if (candidate.id in candidateHashes) {
+                                            candidateHashes[candidate.id]
+                                        } else {
+                                            val stored = File(candidate.filePath)
+                                            val computed = when {
+                                                stored.isFile ->
+                                                    imp.sha256OfStoredFile(stored)
+                                                !candidate.sourceUri.isNullOrBlank() ->
+                                                    imp.sha256OfUri(
+                                                        Uri.parse(candidate.sourceUri)
+                                                    )
+                                                else -> null
                                             }
-                                            false, null -> Unit
+                                            candidateHashes[candidate.id] = computed
+                                            computed
                                         }
+                                    if (candidateHash == incomingHash) {
+                                        duplicate = candidate
+                                        break
                                     }
                                 }
                             }
-                            if (duplicate != null) {
-                                duplicates++
-                                // EVERY skipped duplicate is recorded for
-                                // the overwrite-confirmation dialog — proven
-                                // same-content matches included. The old code
-                                // recorded only undecided (unhashable)
-                                // collisions, so re-importing a book already
-                                // in the library skipped it silently and the
-                                // dialog's arming condition (duplicates > 0
-                                // AND duplicateUris non-empty) never fired:
-                                // the dialog never appeared.
-                                if (uri !in duplicateUris) {
-                                    duplicateUris.add(uri)
-                                    duplicateNames.add(
-                                        displayName ?: uri.lastPathSegment ?: uri.toString()
-                                    )
-                                    duplicateBookIds.add(duplicate.id)
-                                }
-                                skip = true
+                        }
+                        if (duplicate != null) {
+                            duplicates++
+                            // EVERY skipped duplicate is recorded for
+                            // the overwrite-confirmation dialog — proven
+                            // same-content matches included. The old code
+                            // recorded only undecided (unhashable)
+                            // collisions, so re-importing a book already
+                            // in the library skipped it silently and the
+                            // dialog's arming condition (duplicates > 0
+                            // AND duplicateUris non-empty) never fired:
+                            // the dialog never appeared.
+                            if (uri !in duplicateUris) {
+                                duplicateUris.add(uri)
+                                duplicateNames.add(
+                                    displayName ?: uri.lastPathSegment ?: uri.toString()
+                                )
+                                duplicateBookIds.add(duplicate.id)
                             }
+                            skip = true
                         }
                     }
                     if (!skip) {
-                        if (key != null) chunkReserved.add(key)
+                        if (incomingHash != null) batchHashes.add(incomingHash)
                         toImport.add(Triple(index, uri, key))
                     }
                 }
@@ -710,7 +792,6 @@ class LibraryViewModel(
                         if (r.restored) restored++
                         if (r.key != null) {
                             known.add(r.key)
-                            batchAddedNames.add(r.key)
                             addedNames.add(r.key)
                         }
                     } else {
@@ -746,6 +827,18 @@ class LibraryViewModel(
      * removes the other's fresh row).
      */
     suspend fun overwriteDuplicates(
+        uris: List<Uri>,
+        existingIds: List<String?> = emptyList(),
+        passwordProvider: PdfPasswordProvider? = null,
+        onStage: ((String?) -> Unit)? = null,
+        onFile: ((Int, String?) -> Unit)? = null
+    ): ImportSummary = importMutex.withLock {
+        overwriteDuplicatesLocked(
+            uris, existingIds, passwordProvider, onStage, onFile
+        )
+    }
+
+    private suspend fun overwriteDuplicatesLocked(
         uris: List<Uri>,
         existingIds: List<String?> = emptyList(),
         passwordProvider: PdfPasswordProvider? = null,
@@ -792,8 +885,38 @@ class LibraryViewModel(
                 val newId = imp.importBook(
                     uri, passwordProvider = passwordProvider, onStage = onStage
                 )
+                // Carry the old book's user state onto the new row
+                // DIRECTLY, not only via the reading record: when
+                // the replacement's hash differs, no record matches
+                // and position/favorite/collection/private used to
+                // be lost (a private book even came back public).
+                // Re-read both rows: the snapshot may be stale.
+                if (existing != null) {
+                    val oldRow = repo.book(existing.id) ?: existing
+                    val newRow = repo.book(newId)
+                    if (newRow != null) {
+                        val clampedChapter = if (newRow.totalChapters > 0) {
+                            oldRow.lastChapterIndex
+                                .coerceIn(0, newRow.totalChapters - 1)
+                        } else {
+                            oldRow.lastChapterIndex
+                        }
+                        repo.update(
+                            newRow.copy(
+                                lastChapterIndex = clampedChapter,
+                                lastAnchor = oldRow.lastAnchor,
+                                lastOpenedDate = oldRow.lastOpenedDate,
+                                isFavorite = oldRow.isFavorite,
+                                collectionName = oldRow.collectionName,
+                                isPrivate = oldRow.isPrivate
+                            )
+                        )
+                    }
+                }
                 // Only once the new file is safely in: remove the
-                // old book the user agreed to replace.
+                // old book the user agreed to replace. The checked
+                // permission release inside removeBook keeps the
+                // grant when the new row shares the same source Uri.
                 if (existing != null) {
                     removeBook(existing)
                 }

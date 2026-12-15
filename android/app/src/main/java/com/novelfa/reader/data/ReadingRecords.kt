@@ -396,58 +396,77 @@ class ReadingRecordStore(context: Context) {
     private val lock = Any()
     private var cache: MutableList<ReadingRecord>? = null
 
-    private fun loaded(): MutableList<ReadingRecord> {
+    /**
+     * The loaded records, or null when the file exists but could
+     * not be read (transient IO error, or corruption whose
+     * quarantine rename failed). Null is NOT an empty store:
+     * callers must not mutate or persist on top of it, because
+     * persisting the empty stand-in would overwrite a good file
+     * with nothing. The failure is not cached, so the next call
+     * retries the read.
+     */
+    private fun loadedOrNull(): MutableList<ReadingRecord>? {
         cache?.let { return it }
-        val list = if (file.isFile) {
-            try {
-                val bytes = file.readBytes()
-                // A file that is not even valid JSON is corruption,
-                // not an empty store: quarantine it (keeping the
-                // evidence) instead of silently dropping every
-                // record it held. A valid envelope with no books
-                // is still just an empty store.
-                val validJson = try {
-                    JSONObject(String(bytes, Charsets.UTF_8))
-                    true
-                } catch (e: Exception) {
-                    false
-                }
-                if (!validJson && bytes.isNotEmpty()) {
-                    DiagLog.w(
-                        TAG,
-                        "reading_records.json is not valid JSON; " +
-                            "quarantining to ${corruptFile.name} and starting empty"
-                    )
-                    runCatching {
-                        if (corruptFile.exists()) corruptFile.delete()
-                        file.renameTo(corruptFile)
-                    }
-                    mutableListOf()
-                } else {
-                    ReadingRecord.listFromJson(bytes).toMutableList()
-                }
-            } catch (e: Exception) {
-                DiagLog.w(TAG, "Failed to read reading_records.json", e)
-                mutableListOf()
-            }
-        } else {
-            mutableListOf()
+        if (!file.isFile) {
+            val empty = mutableListOf<ReadingRecord>()
+            cache = empty
+            return empty
         }
+        val bytes = try {
+            file.readBytes()
+        } catch (e: Exception) {
+            DiagLog.w(TAG, "Failed to read reading_records.json; not overwriting it", e)
+            return null
+        }
+        // A file that is not even valid JSON is corruption,
+        // not an empty store: quarantine it (keeping the
+        // evidence) instead of silently dropping every
+        // record it held. A valid envelope with no books
+        // is still just an empty store.
+        val validJson = try {
+            JSONObject(String(bytes, Charsets.UTF_8))
+            true
+        } catch (e: Exception) {
+            false
+        }
+        if (!validJson && bytes.isNotEmpty()) {
+            DiagLog.w(
+                TAG,
+                "reading_records.json is not valid JSON; " +
+                    "quarantining to ${corruptFile.name} and starting empty"
+            )
+            val quarantined = runCatching {
+                if (corruptFile.exists()) corruptFile.delete()
+                file.renameTo(corruptFile)
+            }.getOrDefault(false)
+            if (!quarantined) return null // keep the evidence untouched
+            val empty = mutableListOf<ReadingRecord>()
+            cache = empty
+            return empty
+        }
+        val list = ReadingRecord.listFromJson(bytes).toMutableList()
         cache = list
         return list
     }
 
     private fun persist() {
+        // Never publish over a file we failed to read.
+        val current = cache ?: return
         try {
             // Atomic publish: a crash mid-write leaves either the
             // old file or the new one, never a torn half-file.
-            tmpFile.writeBytes(ReadingRecord.listToJson(cache.orEmpty()))
+            // fsync before the rename so the renamed file is durable,
+            // not just buffered.
+            java.io.FileOutputStream(tmpFile).use { out ->
+                out.write(ReadingRecord.listToJson(current))
+                out.fd.sync()
+            }
             if (!tmpFile.renameTo(file)) {
                 // Same-directory rename should not fail; fall
                 // back to a direct write rather than losing the
                 // update, and drop the temp file.
                 runCatching { tmpFile.delete() }
-                file.writeBytes(ReadingRecord.listToJson(cache.orEmpty()))
+                file.writeBytes(ReadingRecord.listToJson(current))
             }
         } catch (e: Exception) {
             // A failed store write only loses orphan records — never fatal.
@@ -455,13 +474,13 @@ class ReadingRecordStore(context: Context) {
         }
     }
 
-    fun all(): List<ReadingRecord> = synchronized(lock) { loaded().toList() }
+    fun all(): List<ReadingRecord> = synchronized(lock) { loadedOrNull()?.toList() ?: emptyList() }
 
-    fun isEmpty(): Boolean = synchronized(lock) { loaded().isEmpty() }
+    fun isEmpty(): Boolean = synchronized(lock) { loadedOrNull()?.isEmpty() ?: true }
 
     /** Exact-key lookup: sha256 first, then epubId. */
     fun find(sha256: String, epubId: String?): ReadingRecord? = synchronized(lock) {
-        val list = loaded()
+        val list = loadedOrNull() ?: return@synchronized null
         if (sha256.isNotBlank()) {
             list.firstOrNull { it.sha256.isNotBlank() && it.sha256 == sha256 }
                 ?.let { return@synchronized it }
@@ -476,7 +495,7 @@ class ReadingRecordStore(context: Context) {
     /** Insert or merge one record. */
     fun upsert(record: ReadingRecord) {
         synchronized(lock) {
-            val list = loaded()
+            val list = loadedOrNull() ?: return // unreadable file: keep it, drop this write
             val idx = list.indexOfFirst { it.sameBookAs(record) }
             if (idx >= 0) list[idx] = ReadingRecord.merge(list[idx], record)
             else list += record
@@ -488,7 +507,8 @@ class ReadingRecordStore(context: Context) {
     fun mergeAll(incoming: List<ReadingRecord>) {
         if (incoming.isEmpty()) return
         synchronized(lock) {
-            cache = ReadingRecord.mergeAll(loaded(), incoming).toMutableList()
+            val base = loadedOrNull() ?: return // unreadable file: keep it, drop this merge
+            cache = ReadingRecord.mergeAll(base, incoming).toMutableList()
             persist()
         }
     }
@@ -504,7 +524,7 @@ class ReadingRecordStore(context: Context) {
     fun removeMatching(hashes: Set<String>, epubIds: Set<String>): Boolean {
         if (hashes.isEmpty() && epubIds.isEmpty()) return false
         synchronized(lock) {
-            val list = loaded()
+            val list = loadedOrNull() ?: return false
             val before = list.size
             list.removeAll { rec ->
                 (rec.sha256.isNotBlank() && rec.sha256 in hashes) ||

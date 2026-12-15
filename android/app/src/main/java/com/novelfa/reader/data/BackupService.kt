@@ -124,7 +124,14 @@ class BackupService(
         const val MAX_TOTAL_BYTES = 120L * 1024 * 1024
         const val MAX_FONT_BYTES = 25L * 1024 * 1024
         const val MAX_AVATAR_BYTES = 15L * 1024 * 1024
-        const val MAX_MANIFEST_BYTES = 64L * 1024
+        // The XP ledger rides inside the manifest (~75 bytes per
+        // book), so the old 64KB cap made a backup unrestorable
+        // past roughly 900 books — the app rejected its own file.
+        // 4MB covers ~50k ledger entries plus 200 font metas, and
+        // export enforces the same caps it validates (below), so
+        // an exported backup always restores.
+        const val MAX_MANIFEST_BYTES = 4L * 1024 * 1024
+        const val MAX_XP_LEDGER_CHARS = 3_500_000
         const val MAX_FONTS = 200
         const val MAX_FINISHED_BOOKS = 100000
         const val MAX_RECORDS_BYTES = 16L * 1024 * 1024
@@ -246,14 +253,19 @@ class BackupService(
     private suspend fun privateContentKeys(): PrivateContentKeys {
         val hashes = mutableSetOf<String>()
         val epubIds = mutableSetOf<String>()
-        val books = try {
-            dao.allBooks().first()
-        } catch (e: Exception) {
-            emptyList()
-        }
+        // Fail closed: if the library cannot even be read, we
+        // cannot know what is private — abort instead of exporting
+        // or merging unfiltered (the old code returned an empty
+        // filter and leaked).
+        val books = dao.allBooks().first()
+        var complete = true
         for (book in books) {
             if (!book.isPrivate) continue
-            book.contentHash?.takeIf { it.isNotBlank() }?.let { hashes += it }
+            var identified = false
+            book.contentHash?.takeIf { it.isNotBlank() }?.let {
+                hashes += it
+                identified = true
+            }
             val direct = File(book.filePath)
             val f = when {
                 direct.isFile -> direct
@@ -262,12 +274,19 @@ class BackupService(
                 else -> null
             }
             if (f != null) {
-                runCatching { sha256Of(f) }.getOrNull()?.let { hashes += it }
+                runCatching { sha256Of(f) }.getOrNull()?.let {
+                    hashes += it
+                    identified = true
+                }
                 runCatching { readEpubIdentifier(f) }.getOrNull()?.let { epubIds += it }
             }
+            // A private book we cannot identify by hash might still
+            // own orphan records / ledger entries we cannot filter.
+            if (!identified) complete = false
         }
-        runCatching { prefs.privateContentHashesNow() }.getOrNull()?.let { hashes += it }
-        return PrivateContentKeys(hashes, epubIds)
+        val deletedPrivate = runCatching { prefs.privateContentHashesNow() }.getOrNull()
+        if (deletedPrivate == null) complete = false else hashes += deletedPrivate
+        return PrivateContentKeys(hashes, epubIds, complete)
     }
 
     /**
@@ -281,11 +300,7 @@ class BackupService(
      */
     private suspend fun libraryContentHashes(): Set<String> {
         val hashes = mutableSetOf<String>()
-        val books = try {
-            dao.allBooks().first()
-        } catch (e: Exception) {
-            emptyList()
-        }
+        val books = dao.allBooks().first()
         for (book in books) {
             if (book.isPrivate) continue
             val stored = book.contentHash?.takeIf { it.isNotBlank() }
@@ -304,13 +319,26 @@ class BackupService(
         return hashes
     }
 
-    /** Private-content keys for backup filtering (see [privateContentKeys]). */
+    /**
+     * Private-content keys for backup filtering (see
+     * [privateContentKeys]). [complete] is false when some private
+     * book (or the deleted-private list) could not be identified:
+     * callers then fail closed — orphan records are dropped and
+     * only ledger entries anchored to known non-private books move.
+     */
     private data class PrivateContentKeys(
         val hashes: Set<String>,
-        val epubIds: Set<String>
+        val epubIds: Set<String>,
+        val complete: Boolean = true
     )
 
-    suspend fun exportBackup(out: OutputStream) = withContext(Dispatchers.IO) {
+    /**
+     * Writes the backup; returns how many library books were
+     * skipped because their file could not be read (their records
+     * are missing from this backup — reported, never silent).
+     * Throws instead of writing a file restore would reject.
+     */
+    suspend fun exportBackup(out: OutputStream): Int = withContext(Dispatchers.IO) {
         // --- collect payload ---
         val bundled = bundledFontNames()
         val seenHashes = mutableSetOf<String>()
@@ -331,10 +359,12 @@ class BackupService(
         val payloads = mutableListOf<Payload>()
         val pathHashes = mutableMapOf<String, String>()
         var avatarIncluded = false
-        if (avatarFile != null) {
+        var payloadBytes = 0L
+        if (avatarFile != null && avatarFile.length() <= MAX_AVATAR_BYTES) {
             val ext = avatarFile.extension.lowercase().ifBlank { "jpg" }
             val zp = "avatar.$ext"
             if (AVATAR_NAME.matches(zp)) {
+                payloadBytes += avatarFile.length()
                 val sha = sha256Of(avatarFile)
                 payloads += Payload(zp, avatarFile, sha)
                 pathHashes[zp] = sha
@@ -343,9 +373,20 @@ class BackupService(
         }
         var fontIndex = 0
         val fontMeta = mutableListOf<JSONObject>()
-        for (f in fontFiles) {
-            val sha = sha256Of(f)
+        for (f in fontFiles.sortedBy { it.name.lowercase() }) {
+            // Enforce the same caps inspectBackup validates, so an
+            // exported backup always restores: per-font size, font
+            // count and total payload. Oversize/overflow fonts are
+            // skipped (logged), never written unrestorably.
+            if (fontMeta.size >= MAX_FONTS || f.length() > MAX_FONT_BYTES ||
+                payloadBytes + f.length() > MAX_TOTAL_BYTES
+            ) {
+                DiagLog.w("NovelfaBackup", "export skipped font ${f.name} (restore cap)")
+                continue
+            }
+            val sha = runCatching { sha256Of(f) }.getOrNull() ?: continue
             if (!seenHashes.add(sha)) continue // same font twice on disk -> once in backup
+            payloadBytes += f.length()
             fontIndex++
             val zp = "fonts/%03d.%s".format(Locale.US, fontIndex, f.extension.lowercase())
             payloads += Payload(zp, f, sha)
@@ -369,10 +410,15 @@ class BackupService(
         // not currently in the library. Private books are excluded on
         // purpose: the backup file is not encrypted.
         val recordStore = ReadingRecordStore.getInstance(context)
-        val libraryRecords = try {
-            dao.allBooks().first()
-                .filter { !it.isPrivate }
-                .mapNotNull { book ->
+        // Per-book isolation: one unreadable file used to kill
+        // EVERY record in the export while it still reported
+        // success. Now only that book is skipped and counted.
+        // A library-query failure still aborts the export.
+        var recordsSkipped = 0
+        val libraryRecords = dao.allBooks().first()
+            .filter { !it.isPrivate }
+            .mapNotNull { book ->
+                try {
                     val direct = File(book.filePath)
                     val f = when {
                         direct.isFile -> direct
@@ -387,10 +433,17 @@ class BackupService(
                             readingRecordFor(book, book.contentHash, null)
                         else -> null
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    recordsSkipped++
+                    DiagLog.w(
+                        "NovelfaBackup",
+                        "export skipped record for book ${book.id}: ${e.message}"
+                    )
+                    null
                 }
-        } catch (e: Exception) {
-            emptyList()
-        }
+            }
         // Phase 2 (ADR-4 / DB-01): orphan records are filtered
         // against private content BEFORE merging — the old code
         // merged the store unfiltered, so a record restored from
@@ -399,15 +452,50 @@ class BackupService(
         // later backup. Library records are already non-private
         // by the filter above.
         val privateKeys = privateContentKeys()
-        val safeOrphans = filterPrivateRecords(
-            recordStore.all(), privateKeys.hashes, privateKeys.epubIds
-        )
-        val allRecords = ReadingRecord.mergeAll(safeOrphans, libraryRecords)
+        // Fail closed: when a private book could not be identified,
+        // orphan records (which we cannot prove are public) stay
+        // out entirely.
+        val safeOrphans = if (privateKeys.complete) {
+            filterPrivateRecords(recordStore.all(), privateKeys.hashes, privateKeys.epubIds)
+        } else {
+            DiagLog.w("NovelfaBackup", "export dropped orphan records (private filter incomplete)")
+            emptyList()
+        }
+        val mergedRecords = ReadingRecord.mergeAll(safeOrphans, libraryRecords)
+        // Restore caps, enforced at export: keep the most recently
+        // read records when over the count cap.
+        val cappedRecords = if (mergedRecords.size > MAX_RECORDS) {
+            DiagLog.w(
+                "NovelfaBackup",
+                "export capped records ${mergedRecords.size} -> $MAX_RECORDS"
+            )
+            mergedRecords.sortedByDescending { it.updatedAt }.take(MAX_RECORDS)
+        } else {
+            mergedRecords
+        }
+        val allRecords = cappedRecords
             .sortedWith(compareBy({ it.title.lowercase() }, { it.sha256 }))
         var recordsPayload: Payload? = null
         var recordsBytes = 0L
         if (allRecords.isNotEmpty()) {
-            val bytes = ReadingRecord.listToJson(allRecords)
+            var bytes = ReadingRecord.listToJson(allRecords)
+            // Byte/total caps: drop least-recently-read records
+            // until the payload fits what restore accepts.
+            var kept = allRecords
+            while (kept.isNotEmpty() &&
+                (bytes.size > MAX_RECORDS_BYTES ||
+                    payloadBytes + bytes.size > MAX_TOTAL_BYTES)
+            ) {
+                kept = kept.sortedByDescending { it.updatedAt }
+                    .dropLast(maxOf(1, kept.size / 10))
+                bytes = ReadingRecord.listToJson(kept)
+            }
+            if (kept.size != allRecords.size) {
+                DiagLog.w(
+                    "NovelfaBackup",
+                    "export capped records bytes: kept ${kept.size}/${allRecords.size}"
+                )
+            }
             val tmp = File(context.cacheDir, "novelfa_records_out.json")
             tmp.writeBytes(bytes)
             val sha = sha256Hex(bytes)
@@ -440,7 +528,20 @@ class BackupService(
         // Phase 2 (ADR-4 / DB-01): private books' ledger entries
         // are excluded — including entries of private books that
         // were deleted since (via the confidential hash list).
-        val xpLedger = XpStore(rankPrefs).contentLedgerSerialized(privateKeys.hashes)
+        // Main + pending ledger (pending XP must survive a
+        // restore-then-export cycle). Fail closed when the private
+        // filter is incomplete: only entries anchored to a known
+        // non-private book travel.
+        val xpLedger = XpStore(rankPrefs).exportableLedgerSerialized(
+            excludedContentHashes = privateKeys.hashes,
+            allowedContentHashes = if (privateKeys.complete) null
+            else libraryContentHashes()
+        )
+        if (xpLedger.length > MAX_XP_LEDGER_CHARS) {
+            throw IllegalStateException(
+                "XP ledger too large for a restorable backup (${xpLedger.length} chars)"
+            )
+        }
         val profileName = prefs.profileName.first()
 
         val avatarPayload = if (avatarIncluded) payloads.firstOrNull() else null
@@ -494,10 +595,17 @@ class BackupService(
             )
 
         // --- write the zip ---
+        val manifestBytes = manifest.toString(2).toByteArray(Charsets.UTF_8)
+        if (manifestBytes.size > MAX_MANIFEST_BYTES) {
+            recordsPayload?.src?.delete()
+            throw IllegalStateException(
+                "Backup manifest too large to restore (${manifestBytes.size} bytes)"
+            )
+        }
         try {
             ZipOutputStream(out.buffered()).use { zip ->
                 zip.putNextEntry(ZipEntry("manifest.json"))
-                zip.write(manifest.toString(2).toByteArray(Charsets.UTF_8))
+                zip.write(manifestBytes)
                 zip.closeEntry()
                 for (p in payloads) {
                     zip.putNextEntry(ZipEntry(p.zipPath))
@@ -508,6 +616,7 @@ class BackupService(
         } finally {
             recordsPayload?.src?.delete()
         }
+        recordsSkipped
     }
 
     // ------------------------------------------------------------------
@@ -601,7 +710,7 @@ class BackupService(
             // lenient and skips bad entries anyway). Length-capped
             // so a hostile backup cannot smuggle a huge string in.
             val xpLedger = profile.optString("xpLedger", "")
-                .takeIf { it.length <= 1_000_000 } ?: ""
+                .takeIf { it.length <= MAX_XP_LEDGER_CHARS } ?: ""
             if (maxRank !in -1..RankService.Ranks.lastIndex) {
                 return@withContext fail(BackupError.CORRUPT)
             }
@@ -848,6 +957,12 @@ class BackupService(
 
     suspend fun applyBackup(preview: BackupPreview): BackupApplyResult =
         withContext(Dispatchers.IO) {
+            // Compute the private filter and library anchors BEFORE
+            // mutating anything: a failure here aborts the restore
+            // cleanly instead of half-applying it, and the merge
+            // below can fail closed on an incomplete filter.
+            val privateKeys = privateContentKeys()
+            val libraryHashes = libraryContentHashes()
             var added = 0
             var skipped = 0
             var failed = 0
@@ -926,11 +1041,10 @@ class BackupService(
             val finishedBefore = dao.allBooks().first()
                 .count { !it.isPrivate && isCompleted(it) }
             preview.secretThemes.forEach { service.secretUnlock(it) }
-            // Phase 2 (ADR-4 / DB-01): the private-content keys are
-            // computed once here and reused by the records merge
-            // below, so both the ledger and the records of a
-            // private book are refused on the same restore.
-            val privateKeys = privateContentKeys()
+            // Phase 2 (ADR-4 / DB-01): privateKeys were computed
+            // before any mutation (top of this function) and are
+            // reused by the records/ledger merges below, so both
+            // are refused for a private book on the same restore.
 
             // --- reading records (format v2) ---
             // Merge into the on-device store first (orphans included),
@@ -946,9 +1060,21 @@ class BackupService(
             // The filtered list is the one the store actually receives
             // — count "kept" over it too, so private records (never
             // stored) are not reported as kept.
-            val keptRecords = filterPrivateRecords(
-                preview.records, privateKeys.hashes, privateKeys.epubIds
-            )
+            // Fail closed: an incomplete private filter means we
+            // cannot prove a restored record is public, so none of
+            // them enter the store.
+            val keptRecords = if (privateKeys.complete) {
+                filterPrivateRecords(
+                    preview.records, privateKeys.hashes, privateKeys.epubIds
+                )
+            } else {
+                DiagLog.w(
+                    "NovelfaBackup",
+                    "restore dropped ${preview.records.size} records " +
+                        "(private filter incomplete)"
+                )
+                emptyList()
+            }
             recordStore.mergeAll(keptRecords)
             var recordsApplied = 0
             val matchedKeys = mutableSetOf<String>()
@@ -1001,11 +1127,32 @@ class BackupService(
             // a book the user never had still cannot mint XP: the
             // entries only ever apply to a real book on this device.
             val xpStore = XpStore(rankPrefs)
-            val pendingLedger = if (preview.xpLedger.isNotBlank()) {
+            // Dedupe: fold each on-device book's UUID-keyed entry
+            // into its content key before the backup's content
+            // entry lands there, so the book is never counted
+            // twice (once per key) in derivedTotal.
+            for (book in dao.allBooks().first()) {
+                if (book.isPrivate) continue
+                val hash = book.contentHash?.takeIf { it.isNotBlank() } ?: continue
+                val contentKey = com.novelfa.reader.domain.XpLedger.contentKeyFor(hash)
+                if (contentKey != book.id) xpStore.transferLedger(book.id, contentKey)
+            }
+            // Fail closed: with an incomplete private filter the
+            // pending side could park a private book's entry, so
+            // the ledger merge is skipped entirely.
+            val pendingLedger = if (preview.xpLedger.isNotBlank() && privateKeys.complete) {
                 xpStore.mergeBackupLedger(
-                    preview.xpLedger, libraryContentHashes(), privateKeys.hashes
+                    preview.xpLedger, libraryHashes, privateKeys.hashes
                 )
-            } else 0
+            } else {
+                if (preview.xpLedger.isNotBlank()) {
+                    DiagLog.w(
+                        "NovelfaBackup",
+                        "restore skipped XP ledger merge (private filter incomplete)"
+                    )
+                }
+                0
+            }
             if (pendingLedger > 0) {
                 DiagLog.w(
                     "NovelfaBackup",
@@ -1050,6 +1197,15 @@ class BackupService(
                         "(finished=$finishedTotal)"
                 )
             }
+
+            // Durable before success: rank/XP writes go through the
+            // bridge's background chain; await it so the result
+            // dialog never claims a restore a process death then
+            // rolls back. (Prefs/DB/record writes above are already
+            // suspend-durable; fonts/avatar are files on disk. The
+            // merge steps are idempotent, so a retry after a
+            // mid-apply failure converges instead of duplicating.)
+            (rankPrefs as? PrefsStoreRankPrefs)?.flush()
 
             discard(preview)
             BackupApplyResult(

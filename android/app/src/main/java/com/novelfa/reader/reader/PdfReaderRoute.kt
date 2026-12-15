@@ -79,7 +79,12 @@ fun PdfReaderRoute(
     var directCbz by remember { mutableStateOf<SeekableZip?>(null) }
     var routeReady by remember { mutableStateOf(false) }
     DisposableEffect(directCbz) {
-        onDispose { directCbz?.close() }
+        // Capture the archive this effect started with: reading
+        // the state inside onDispose would read its CURRENT
+        // value, so the null -> opened transition would close
+        // the freshly opened archive before a page renders.
+        val toClose = directCbz
+        onDispose { toClose?.close() }
     }
     LaunchedEffect(bookId) {
         val found = withContext(Dispatchers.IO) {

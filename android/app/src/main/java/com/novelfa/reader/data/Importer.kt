@@ -44,9 +44,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.CoroutineContext
 
 /**
@@ -193,6 +195,11 @@ class Importer(
      */
     private val importHashes = ConcurrentHashMap<String, String>()
 
+    companion object {
+        /** Once-per-process guard for [backfillDeferredHashes]. */
+        private val backfillStarted = AtomicBoolean(false)
+    }
+
     /** Settings toggle, read once per import (default ON when no prefs). */
     private suspend fun fastImportEnabled(): Boolean =
         prefs?.fastImportNow() ?: true
@@ -201,8 +208,22 @@ class Importer(
     private suspend fun inPlaceImportEnabled(): Boolean =
         prefs?.inPlaceImportNow() ?: false
 
-    /** Best-effort release of an in-place book's persistable permission (see InPlaceSource). */
-    fun releaseInPlacePermission(sourceUri: String?) {
+    /**
+     * Best-effort release of an in-place book's persistable
+     * permission (see InPlaceSource) — but ONLY when no remaining
+     * library row still points at the same Uri. Duplicate rows can
+     * share one source (re-import before dedupe, relink onto an
+     * already-imported file); releasing on delete/replace/failed
+     * import used to strand the surviving row with a dead grant.
+     * Callers delete/update their own row first, so any row still
+     * matching here is a different book that needs the grant.
+     */
+    suspend fun releaseInPlacePermission(sourceUri: String?) {
+        if (sourceUri.isNullOrBlank()) return
+        val stillUsed = runCatching {
+            db.bookDao().allBooks().first().any { it.sourceUri == sourceUri }
+        }.getOrDefault(true)
+        if (stillUsed) return
         // A folder-imported book's child-document Uri holds
         // no grant of its own, so this release is a no-op for
         // it — deliberately: the shared tree grant must
@@ -249,6 +270,12 @@ class Importer(
     suspend fun relinkBook(bookId: String, uri: Uri): Boolean = withContext(Dispatchers.IO) {
         val book = db.bookDao().getById(bookId) ?: return@withContext false
         if (!book.isInPlace()) return@withContext false
+        // Validate BEFORE touching the row: the new source must
+        // exist, be readable, and sniff as the same format family
+        // as the book. The old code accepted any Uri and cleared
+        // the hash, so picking the wrong file kept the old book's
+        // progress on a different book with no reset.
+        if (!isReadableRelinkTarget(book, uri)) return@withContext false
         if (uri.scheme == "content") {
             val persisted = runCatching {
                 context.contentResolver.takePersistableUriPermission(
@@ -281,9 +308,79 @@ class Importer(
                 .takeIf { it.isDirectory }?.deleteRecursively()
         }
         if (oldSource != null && oldSource != uri.toString()) {
-            InPlaceSource.releasePermission(context, oldSource)
+            // Checked release: another row may share the old Uri.
+            releaseInPlacePermission(oldSource)
         }
         true
+    }
+
+    /**
+     * Relink target check: readable head sample whose sniffed
+     * format matches the book's expected format (from its
+     * original file name, else its stored path). Zip-container
+     * formats (EPUB/CBZ/ZIP/DOCX/FBZ) sniff interchangeably from
+     * the head alone, so they form one family; the extension of
+     * the picked file must still agree with the book's when both
+     * are known. A book with no known format only needs a
+     * readable, sniffable file.
+     */
+    private fun isReadableRelinkTarget(book: BookEntity, uri: Uri): Boolean {
+        val head = ByteArray(8192)
+        var headLen = 0
+        val readOk = runCatching {
+            when (uri.scheme) {
+                "file" -> {
+                    val f = uri.path?.let { File(it) } ?: return@runCatching false
+                    if (!f.isFile || !f.canRead()) return@runCatching false
+                    f.inputStream().use { input ->
+                        while (headLen < head.size) {
+                            val n = input.read(head, headLen, head.size - headLen)
+                            if (n < 0) break
+                            headLen += n
+                        }
+                    }
+                    true
+                }
+                "content" -> {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        while (headLen < head.size) {
+                            val n = input.read(head, headLen, head.size - headLen)
+                            if (n < 0) break
+                            headLen += n
+                        }
+                    } ?: return@runCatching false
+                    true
+                }
+                else -> false
+            }
+        }.getOrDefault(false)
+        if (!readOk || headLen == 0) return false
+        val pickedName = displayNameOf(uri) ?: uri.lastPathSegment ?: ""
+        val sniffed = InPlaceSource.sniffFormat(head, headLen, pickedName)
+            ?: return false
+        val expectedName = book.originalFileName?.takeIf { it.isNotBlank() }
+            ?: book.filePath.substringAfterLast('/')
+        val expected = BookFormat.fromExtension(expectedName) ?: return true
+        val zipFamily = setOf(
+            BookFormat.EPUB, BookFormat.CBZ, BookFormat.ZIP,
+            BookFormat.DOCX, BookFormat.FBZ
+        )
+        if (expected in zipFamily && sniffed in zipFamily) {
+            // Container family matches; still require the picked
+            // extension to agree when it names a known format, so
+            // an EPUB cannot silently become a CBZ (or vice versa).
+            val pickedFormat = BookFormat.fromExtension(pickedName)
+            return pickedFormat == null || pickedFormat == expected ||
+                (expected == BookFormat.ZIP && pickedFormat == BookFormat.CBZ) ||
+                (expected == BookFormat.CBZ && pickedFormat == BookFormat.ZIP)
+        }
+        if (expected == BookFormat.CBR || expected == BookFormat.RAR) {
+            return sniffed == BookFormat.CBR || sniffed == BookFormat.RAR
+        }
+        if (expected == BookFormat.TXT || expected == BookFormat.MARKDOWN) {
+            return sniffed == BookFormat.TXT || sniffed == BookFormat.MARKDOWN
+        }
+        return sniffed == expected
     }
 
     /**
@@ -772,6 +869,17 @@ class Importer(
                         )
                     }
                     destFile.writeBytes(decrypted)
+                    // The stored file is now the DECRYPTED bytes,
+                    // so the content hash must be theirs, not the
+                    // encrypted copy-pass hash. Keeping the old
+                    // hash made the first open's resolve report a
+                    // "changed" hash and reset the position, and
+                    // record restore keyed on bytes that no longer
+                    // exist anywhere.
+                    copyHash = MessageDigest.getInstance("SHA-256")
+                        .digest(decrypted)
+                        .joinToString("") { "%02x".format(it) }
+                    importHashes[id] = copyHash
                 }
                 ioCtx.ensureActive()
                 reportStage("validate")
@@ -1457,43 +1565,7 @@ class Importer(
             // import-hash map — which this path never fills
             // any more.
             backgroundScope.launch {
-                runCatching {
-                    val digest = MessageDigest.getInstance("SHA-256")
-                    var total = 0L
-                    context.contentResolver.openInputStream(sourceUri)?.use { input ->
-                        val buf = ByteArray(COPY_BUFFER_SIZE)
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            total += n
-                            if (total > MAX_BOOK_BYTES) return@runCatching
-                            digest.update(buf, 0, n)
-                        }
-                    } ?: return@runCatching
-                    val h = digest.digest().joinToString("") { "%02x".format(it) }
-                    val current = db.bookDao().getById(id) ?: return@runCatching
-                    // Phase 2 (ADR-3 / F2): the single content-hash
-                    // rule — first knowledge persists, a real change
-                    // persists AND resets progress (the row cannot
-                    // keep a stale hash after an edit). The old
-                    // null-only guard left exactly that staleness.
-                    when (contentHashChange(current.contentHash, h)) {
-                        ContentHashChange.FIRST_KNOWN ->
-                            db.bookDao().update(current.copy(contentHash = h))
-                        ContentHashChange.CHANGED ->
-                            db.bookDao().update(
-                                current.copy(
-                                    contentHash = h,
-                                    lastChapterIndex = 0,
-                                    lastOpenedDate = null,
-                                    lastAnchor = null
-                                )
-                            )
-                        ContentHashChange.UNCHANGED,
-                        ContentHashChange.NO_BOOK -> Unit
-                    }
-                    restoreRecordForHash(id, h)
-                }
+                runCatching { computeAndStoreHash(id, sourceUri) }
             }
             val deferredTitle = bookTitle
             val deferredPath = workingPath
@@ -1535,6 +1607,95 @@ class Importer(
         }
         timer.finish()
         id
+    }
+
+    /**
+     * One streaming hash pass over an in-place source, persisted
+     * under the single F2 rule (first knowledge persists, a real
+     * change persists AND resets progress), then the delayed
+     * record restore. Shared by the import-time deferred job and
+     * the startup backfill below, so both behave identically.
+     */
+    private suspend fun computeAndStoreHash(bookId: String, sourceUri: Uri) {
+        val digest = MessageDigest.getInstance("SHA-256")
+        var total = 0L
+        context.contentResolver.openInputStream(sourceUri)?.use { input ->
+            val buf = ByteArray(COPY_BUFFER_SIZE)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                total += n
+                if (total > MAX_BOOK_BYTES) return
+                digest.update(buf, 0, n)
+            }
+        } ?: return
+        val h = digest.digest().joinToString("") { "%02x".format(it) }
+        val current = db.bookDao().getById(bookId) ?: return
+        when (contentHashChange(current.contentHash, h)) {
+            ContentHashChange.FIRST_KNOWN ->
+                db.bookDao().update(current.copy(contentHash = h))
+            ContentHashChange.CHANGED ->
+                db.bookDao().update(
+                    current.copy(
+                        contentHash = h,
+                        lastChapterIndex = 0,
+                        lastOpenedDate = null,
+                        lastAnchor = null
+                    )
+                )
+            ContentHashChange.UNCHANGED,
+            ContentHashChange.NO_BOOK -> Unit
+        }
+        restoreRecordForHash(bookId, h)
+    }
+
+    /**
+     * Startup backfill for deferred hashes (process-death hole):
+     * the import-time background job dies with the process, and
+     * nothing used to resume it — the row kept a null hash
+     * forever, so duplicate detection missed it and its saved
+     * reading record never applied. Once per process, every
+     * hashless book that still has a reachable source (in-place
+     * Uri, else its stored file) gets its hash computed and its
+     * record restored, sequentially off the UI path. The null
+     * hash itself is the persisted pending marker, so no schema
+     * change is needed. Best-effort per book: one unreadable
+     * source never blocks the rest.
+     */
+    fun backfillDeferredHashes() {
+        if (!backfillStarted.compareAndSet(false, true)) return
+        backgroundScope.launch {
+            runCatching {
+                val pending = db.bookDao().allBooks().first()
+                    .filter { it.contentHash.isNullOrBlank() }
+                for (book in pending) {
+                    runCatching {
+                        val uri = book.sourceUri
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { Uri.parse(it) }
+                        when {
+                            uri != null && uri.scheme == "content" ->
+                                computeAndStoreHash(book.id, uri)
+                            File(book.filePath).isFile -> {
+                                val h = sha256OfStoredFile(File(book.filePath))
+                                if (h != null) {
+                                    val current = db.bookDao().getById(book.id)
+                                    if (current != null &&
+                                        current.contentHash.isNullOrBlank()
+                                    ) {
+                                        db.bookDao().update(
+                                            current.copy(contentHash = h)
+                                        )
+                                        restoreRecordForHash(book.id, h)
+                                    }
+                                }
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /**

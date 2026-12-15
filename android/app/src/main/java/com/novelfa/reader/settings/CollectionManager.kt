@@ -152,7 +152,13 @@ class CollectionManager(
         // (The persistable permission for `content://` in-place
         // books is released by the ViewModel, which owns the
         // Context; this class is deliberately Context-free.)
-        if (!repo.isExternalFile(book)) {
+        // Shared-file guard: another row may point at the same
+        // stored file (duplicate rows); deleting it would make
+        // that book unreadable. Fail closed on lookup error.
+        val sharedElsewhere = runCatching {
+            repo.books().first().any { it.id != id && it.filePath == book.filePath }
+        }.getOrDefault(true)
+        if (!repo.isExternalFile(book) && !sharedElsewhere) {
             runCatching { File(book.filePath).takeIf { it.isFile }?.delete() }
         }
         // The transient working copy of a `content://` in-place
