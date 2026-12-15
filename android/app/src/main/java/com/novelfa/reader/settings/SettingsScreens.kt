@@ -3,6 +3,7 @@ package com.novelfa.reader.settings
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -87,10 +88,17 @@ import com.novelfa.reader.theme.RankIcon
 import com.novelfa.reader.theme.rankIconBaselineModifier
 import com.novelfa.reader.theme.StarRow
 import com.novelfa.reader.domain.XpRank
+import com.novelfa.reader.domain.localizedDigits
+import com.novelfa.reader.domain.rememberPersianUi
+import java.io.File
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -210,7 +218,7 @@ private fun fnPlural(id: Int, count: Int, vararg args: Any): String {
     val raw = stringResource(id)
     val parts = raw.split("|")
     val form = if (count == 1) parts.first() else parts.last()
-    return form.format(*args)
+    return form.format(*args).localizedDigits(rememberPersianUi())
 }
 
 @Composable
@@ -401,7 +409,7 @@ private fun NavRow(
             Spacer(Modifier.width(6.dp))
         }
         AppIcon(
-            if (isRtl) AppIconKind.ArrowForward else AppIconKind.ArrowBack,
+            if (isRtl) AppIconKind.ArrowBack else AppIconKind.ArrowForward,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             size = 15.dp
         )
@@ -573,8 +581,8 @@ private fun ReaderDefaultsSection(
     var fontSelectOpen by remember { mutableStateOf(false) }
     var selectError by remember { mutableStateOf<String?>(null) }
     val invalidFontMsg = stringResource(R.string.invalid_font_name)
-    val fontMinMsg = stringResource(R.string.font_size_min, 10)
-    val fontMaxMsg = stringResource(R.string.font_size_max, 72)
+    val fontMinMsg = stringResource(R.string.font_size_min, 10).localizedDigits(rememberPersianUi())
+    val fontMaxMsg = stringResource(R.string.font_size_max, 72).localizedDigits(rememberPersianUi())
 
     SectionCard(title = stringResource(R.string.reading_page), icon = AppIconKind.Reading) {
         IntStepper(
@@ -1015,6 +1023,7 @@ private fun StorageSection(notify: (String) -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     val clearedFmt = stringResource(R.string.storage_cleared)
+    val faUi = rememberPersianUi()
 
     LaunchedEffect(Unit) {
         report = withContext(Dispatchers.IO) {
@@ -1094,7 +1103,7 @@ private fun StorageSection(notify: (String) -> Unit) {
                                 CacheStorage.report(context.cacheDir)
                             }
                             busy = false
-                            notify(clearedFmt.format(CacheStorage.formatBytes(freed)))
+                            notify(clearedFmt.format(CacheStorage.formatBytes(freed)).localizedDigits(faUi))
                         }
                     }
                 ) { Text(stringResource(R.string.storage_clear_cache)) }
@@ -1246,13 +1255,13 @@ private fun RankSection(viewModel: SettingsViewModel) {
             StarRow(fill = level.starFill, starSize = 18.dp)
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = stringResource(R.string.xp_total_label, s.totalXp),
+                text = stringResource(R.string.xp_total_label, s.totalXp).localizedDigits(rememberPersianUi()),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = stringResource(R.string.xp_title_of, level.titleIndex + 1),
+                text = stringResource(R.string.xp_title_of, level.titleIndex + 1).localizedDigits(rememberPersianUi()),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1302,7 +1311,7 @@ private fun RankSection(viewModel: SettingsViewModel) {
                     level.xpIntoStep,
                     level.xpStepTotal,
                     nextStepName
-                ),
+                ).localizedDigits(rememberPersianUi()),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1336,7 +1345,7 @@ private fun RankSection(viewModel: SettingsViewModel) {
                     text = stringResource(
                         R.string.theme_unlock_xp,
                         s.totalXp, xpTitle.minXp, xpTitle.displayName(isEnglishUi)
-                    ),
+                    ).localizedDigits(rememberPersianUi()),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1346,7 +1355,7 @@ private fun RankSection(viewModel: SettingsViewModel) {
                         R.string.theme_unlock_books,
                         s.finishedBooks, legacyRank.minBooks,
                         legacyRank.displayName(isEnglishUi)
-                    ),
+                    ).localizedDigits(rememberPersianUi()),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1369,7 +1378,14 @@ private fun RankSection(viewModel: SettingsViewModel) {
 @Composable
 private fun BackupSection(viewModel: SettingsViewModel, notify: (String) -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    // Backup export/apply must outlive this composition: in the
+    // composition scope, pressing Back mid-export cancelled the
+    // write and left a partial .novelfabak at the user's chosen
+    // destination, and Back mid-apply stopped the merge halfway.
+    // A detached scope keeps the work running to completion even
+    // if the user leaves Settings; BackHandler below also holds
+    // Back while busy so the result dialog is not lost.
+    val scope = remember { CoroutineScope(SupervisorJob() + Dispatchers.Main) }
     val lang by viewModel.lang.collectAsState(initial = "fa")
     val isEnglishUi = lang.startsWith("en")
     val rankPrefs = remember(viewModel.prefs) { PrefsStoreRankPrefs(viewModel.prefs) }
@@ -1377,6 +1393,7 @@ private fun BackupSection(viewModel: SettingsViewModel, notify: (String) -> Unit
         BackupService(context.applicationContext, viewModel.prefs, (context.applicationContext as NovelfaApplication).db.bookDao(), rankPrefs)
     }
     var busy by remember { mutableStateOf(false) }
+    BackHandler(enabled = busy) { /* backup in flight: hold Back */ }
     var preview by remember { mutableStateOf<BackupPreview?>(null) }
     var result by remember { mutableStateOf<BackupApplyResult?>(null) }
 
@@ -1406,15 +1423,23 @@ private fun BackupSection(viewModel: SettingsViewModel, notify: (String) -> Unit
         if (uri == null) return@rememberLauncherForActivityResult
         busy = true
         scope.launch {
+            // Build into a temp file first, then copy to the
+            // chosen destination: a failed export never truncates
+            // or half-writes the user's file (SAF has no rename).
+            val tmp = File(context.cacheDir, "backup-export.tmp")
             try {
+                FileOutputStream(tmp).use { service.exportBackup(it) }
                 val ok = context.contentResolver.openOutputStream(uri)?.use { out ->
-                    service.exportBackup(out)
+                    tmp.inputStream().use { it.copyTo(out) }
                     true
                 } ?: false
                 notify(if (ok) createdMsg else exportFailedMsg)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 notify(exportFailedMsg)
             } finally {
+                tmp.delete()
                 busy = false
             }
         }
@@ -1432,6 +1457,8 @@ private fun BackupSection(viewModel: SettingsViewModel, notify: (String) -> Unit
                     is InspectResult.Failed -> notify(errorText(result.error))
                     null -> notify(errUnreadable)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 notify(errUnreadable)
             } finally {
@@ -1497,10 +1524,10 @@ private fun BackupSection(viewModel: SettingsViewModel, notify: (String) -> Unit
                         Text(p.profileName)
                     }
                     Text(stringResource(R.string.backup_summary_rank, rankName))
-                    Text(stringResource(R.string.backup_summary_books, p.finishedBooks))
-                    Text(stringResource(R.string.backup_summary_fonts, p.fonts.size))
+                    Text(stringResource(R.string.backup_summary_books, p.finishedBooks).localizedDigits(rememberPersianUi()))
+                    Text(stringResource(R.string.backup_summary_fonts, p.fonts.size).localizedDigits(rememberPersianUi()))
                     if (p.records.isNotEmpty()) {
-                        Text(stringResource(R.string.backup_summary_records, p.records.size))
+                        Text(stringResource(R.string.backup_summary_records, p.records.size).localizedDigits(rememberPersianUi()))
                     }
                     Text(
                         stringResource(
@@ -1517,6 +1544,9 @@ private fun BackupSection(viewModel: SettingsViewModel, notify: (String) -> Unit
                     scope.launch {
                         try {
                             result = service.applyBackup(p)
+                        } catch (e: CancellationException) {
+                            service.discard(p)
+                            throw e
                         } catch (e: Exception) {
                             // The preview payload must not linger in the
                             // cache after a failed apply (success already
@@ -1569,24 +1599,24 @@ private fun BackupSection(viewModel: SettingsViewModel, notify: (String) -> Unit
                     } else {
                         Text(stringResource(R.string.backup_result_rank, rankAfterName))
                     }
-                    Text(stringResource(R.string.backup_result_books_total, r.finishedTotal))
+                    Text(stringResource(R.string.backup_result_books_total, r.finishedTotal).localizedDigits(rememberPersianUi()))
                     if (r.fontsAdded > 0) {
-                        Text(stringResource(R.string.backup_result_fonts_added, r.fontsAdded))
+                        Text(stringResource(R.string.backup_result_fonts_added, r.fontsAdded).localizedDigits(rememberPersianUi()))
                     }
                     if (r.fontsSkipped > 0) {
-                        Text(stringResource(R.string.backup_result_fonts_skipped, r.fontsSkipped))
+                        Text(stringResource(R.string.backup_result_fonts_skipped, r.fontsSkipped).localizedDigits(rememberPersianUi()))
                     }
                     if (r.fontsFailed > 0) {
-                        Text(stringResource(R.string.backup_result_fonts_failed, r.fontsFailed))
+                        Text(stringResource(R.string.backup_result_fonts_failed, r.fontsFailed).localizedDigits(rememberPersianUi()))
                     }
                     if (r.recordsApplied > 0) {
-                        Text(stringResource(R.string.backup_result_records_applied, r.recordsApplied))
+                        Text(stringResource(R.string.backup_result_records_applied, r.recordsApplied).localizedDigits(rememberPersianUi()))
                     }
                     if (r.recordsKept > 0) {
-                        Text(stringResource(R.string.backup_result_records_kept, r.recordsKept))
+                        Text(stringResource(R.string.backup_result_records_kept, r.recordsKept).localizedDigits(rememberPersianUi()))
                     }
                     if (r.ledgerPending > 0) {
-                        Text(stringResource(R.string.backup_result_ledger_pending, r.ledgerPending))
+                        Text(stringResource(R.string.backup_result_ledger_pending, r.ledgerPending).localizedDigits(rememberPersianUi()))
                     }
                 }
             },
@@ -1719,7 +1749,7 @@ private fun IntStepper(
 ) {
     StepperShell(
         label = label,
-        valueText = value.toString(),
+        valueText = value.toString().localizedDigits(rememberPersianUi()),
         onMinus = {
             val next = value - step
             if (next < range.first) onMinLimit?.invoke() else onSet(next)
@@ -1742,8 +1772,8 @@ private fun DoubleStepper(
     fun Double.round1(): Double = kotlin.math.round(this * 10) / 10.0
     StepperShell(
         label = label,
-        valueText = if (value % 1.0 == 0.0) value.toInt().toString()
-        else value.toString(),
+        valueText = (if (value % 1.0 == 0.0) value.toInt().toString()
+        else value.toString()).localizedDigits(rememberPersianUi()),
         onMinus = { onSet((value - step).round1().coerceIn(range)) },
         onPlus = { onSet((value + step).round1().coerceIn(range)) }
     )

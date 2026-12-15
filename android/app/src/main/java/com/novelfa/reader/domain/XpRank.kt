@@ -366,18 +366,50 @@ class XpLedger {
         return true
     }
 
+    /** Credited-unit count of one entry (range + extras above it). */
+    private fun unitCount(b: BookLedger): Int =
+        (if (b.upTo >= 0) b.upTo + 1 else 0) + b.extras.count { it > b.upTo }
+
+    /** Units credited in BOTH entries (the merge overlap). */
+    private fun overlapCount(a: BookLedger, b: BookLedger): Int {
+        var overlap = if (a.upTo >= 0 && b.upTo >= 0) minOf(a.upTo, b.upTo) + 1 else 0
+        overlap += a.extras.count { it > a.upTo && (it <= b.upTo || it in b.extras) }
+        overlap += b.extras.count { it > b.upTo && it <= a.upTo && it !in a.extras }
+        return overlap
+    }
+
     /**
      * Merge one entry into another (used by [transfer] and by backup
-     * restore): units union, bonus flag union, bookXp = max. Max, not
-     * sum, for bookXp: per-unit XP is not stored, so a sum would
-     * double-count units present in both entries, while max never
-     * over-awards the book bonus (which is bookXp-derived). In normal
-     * flow both entries never hold distinct credited units at once —
-     * after a transfer the old key is gone, and later credits use
-     * only the new key — so max is exact there, and only a
-     * conservative undercount in the pathological overlap case.
+     * restore): units union, bonus flag union. bookXp is the UNION
+     * estimate, not max and not sum: per-unit XP is not stored, so
+     * a sum would double-count units present in both entries, while
+     * max silently dropped the XP of units read only on the other
+     * device (different chapters on two devices, then a restore —
+     * those units stayed marked credited but their XP vanished).
+     * The distinct units of each side are valued at that side's own
+     * average XP per credited unit; the result is clamped to
+     * [max, sum], so it never over-awards beyond what both entries
+     * together claim, and with no overlap it is exactly the sum.
      */
     private fun mergeEntryInto(target: BookLedger, source: BookLedger) {
+        // Overlap/distinct must be measured BEFORE the union below
+        // mutates target.
+        val targetUnits = unitCount(target)
+        val sourceUnits = unitCount(source)
+        val overlap = overlapCount(target, source)
+        val mergedXp = run {
+            val lo = maxOf(target.bookXp, source.bookXp)
+            val hi = target.bookXp + source.bookXp
+            if (overlap == 0 || targetUnits == 0 || sourceUnits == 0) {
+                hi.coerceAtLeast(lo)
+            } else {
+                val fromTarget = target.bookXp +
+                    (sourceUnits - overlap).toDouble() * source.bookXp / sourceUnits
+                val fromSource = source.bookXp +
+                    (targetUnits - overlap).toDouble() * target.bookXp / targetUnits
+                maxOf(fromTarget, fromSource).toInt().coerceIn(lo, hi)
+            }
+        }
         if (source.upTo > target.upTo) target.upTo = source.upTo
         target.smallCredited += source.smallCredited
         target.extras += source.extras
@@ -386,7 +418,7 @@ class XpLedger {
             target.extras.remove(target.upTo + 1)
             target.upTo++
         }
-        if (source.bookXp > target.bookXp) target.bookXp = source.bookXp
+        target.bookXp = mergedXp
     }
 
     /**
@@ -451,7 +483,7 @@ class XpLedger {
     /**
      * Merge another ledger wholesale (used by [XpStore.selfHeal] to
      * restore the ledger from the guard's backup): units union, bonus
-     * flag union, bookXp = max — the same conservative rule as
+     * flag union, bookXp = union estimate — the same rule as
      * [mergeEntryInto], never a sum.
      */
     fun mergeAll(other: XpLedger) {
@@ -470,10 +502,16 @@ class XpLedger {
      * entry claiming more is cut down to the cap. Only the merge path
      * clamps; live credits are computed from real words and never pass
      * through here.
+     *
+     * The per-unit cap alone scaled with the CLAIMED upTo: a crafted
+     * entry with upTo = 1,000,000 minted a 200M cap for one book.
+     * Units counted toward the cap are now bounded and there is an
+     * absolute per-book ceiling — 50,000 XP is far beyond any real
+     * book (a 10M-word novel earns ~5,000; 10,000 comic pages ~10,000).
      */
     private fun clampBookXp(entry: BookLedger): Int {
-        val units = (if (entry.upTo >= 0) entry.upTo + 1 else 0) + entry.extras.size
-        val cap = maxOf(1, units) * 200
+        val units = unitCount(entry).coerceAtMost(MAX_CAPPED_UNITS)
+        val cap = minOf(maxOf(1, units) * 200, MAX_BOOK_XP)
         return minOf(entry.bookXp, cap)
     }
 
@@ -573,6 +611,12 @@ class XpLedger {
     }
 
     companion object {
+        /** Anti-cheat: units counted toward the per-unit XP cap. */
+        const val MAX_CAPPED_UNITS = 10_000
+
+        /** Anti-cheat: absolute XP ceiling for one book in a backup. */
+        const val MAX_BOOK_XP = 50_000
+
         /**
          * Content key for a book: "h" + lowercase SHA-256 hex of the
          * stored file bytes. No separator characters (the ledger
@@ -602,13 +646,17 @@ class XpLedger {
                     val id = fields[0]
                     if (id.isBlank()) continue
                     val upTo = fields[1].toIntOrNull() ?: continue
+                    // Bounded sets: a crafted ledger must not turn
+                    // one entry into an unbounded in-memory set.
                     val extras = fields[2].takeIf { it.isNotBlank() }
-                        ?.split(",")?.mapNotNull { it.toIntOrNull() }
+                        ?.split(",")?.take(MAX_CAPPED_UNITS * 10)
+                        ?.mapNotNull { it.toIntOrNull() }
                         ?.filter { it >= 0 }?.toMutableSet() ?: mutableSetOf()
                     val bookXp = fields[3].toIntOrNull() ?: continue
                     val small = if (fields.size == 5) {
                         fields[4].takeIf { it.isNotBlank() }
-                            ?.split(",")?.mapNotNull { it.toIntOrNull() }
+                            ?.split(",")?.take(MAX_CAPPED_UNITS * 10)
+                            ?.mapNotNull { it.toIntOrNull() }
                             ?.filter { it >= 0 }?.toMutableSet() ?: mutableSetOf()
                     } else mutableSetOf()
                     if (upTo < -1 || upTo > 1_000_000 || bookXp < 0) continue

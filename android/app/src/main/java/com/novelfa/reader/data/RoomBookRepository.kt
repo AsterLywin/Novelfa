@@ -14,6 +14,17 @@ class RoomBookRepository(
     private val dao: BookDao
 ) : BookRepository {
 
+    // Captured from the Context-taking entry points below so
+    // noteContentHash (which receives no Context) can also clear
+    // the ReaderExtras in-section position on a content change.
+    // Application context only — never an Activity.
+    @Volatile
+    private var appContext: Context? = null
+
+    private fun capture(context: Context) {
+        if (appContext == null) appContext = context.applicationContext
+    }
+
     override fun books(): Flow<List<Book>> =
         dao.allBooks().map { list -> list.map { it.toBook() } }
 
@@ -41,14 +52,17 @@ class RoomBookRepository(
     override suspend fun finishedCount(): Int =
         dao.allBooks().first().count { !it.isPrivate && isCompleted(it) }
 
-    override fun isSourceAvailable(context: Context, book: Book): Boolean =
-        InPlaceSource.isSourceAvailable(context, book.toEntity())
+    override fun isSourceAvailable(context: Context, book: Book): Boolean {
+        capture(context)
+        return InPlaceSource.isSourceAvailable(context, book.toEntity())
+    }
 
     override fun isExternalFile(book: Book): Boolean =
         InPlaceSource.isExternalFile(book.toEntity())
 
-    override suspend fun resolveBookFile(context: Context, book: Book): File =
-        InPlaceSource.resolve(context, book.toEntity()) { hash ->
+    override suspend fun resolveBookFile(context: Context, book: Book): File {
+        capture(context)
+        return InPlaceSource.resolve(context, book.toEntity()) { hash ->
             // A hash discovered while resolving (working-copy
             // build or sidecar hit) is recorded through the
             // single F2 rule: first knowledge persists, a real
@@ -57,6 +71,7 @@ class RoomBookRepository(
             // left a stale hash on the row after an edit.
             noteContentHash(book.id, hash)
         }
+    }
 
     override suspend fun noteContentHash(
         id: String,
@@ -84,6 +99,24 @@ class RoomBookRepository(
                         lastAnchor = null
                     )
                 )
+                // The row reset alone was incomplete: the vertical
+                // in-section position lives in ReaderExtras and
+                // could drag the new content back to the old
+                // chapter/fraction on first open. Clear it too
+                // (bookmarks/highlights are kept, as on a manual
+                // progress reset). Best-effort: no captured
+                // Context yet means resolve has not run on this
+                // instance, in which case there is no open reader
+                // to mislead and the next resolve re-reports.
+                appContext?.let { ctx ->
+                    runCatching { ReaderExtrasStore(ctx).clearSectionPosition(id) }
+                        .onFailure {
+                            DiagLog.w(
+                                "NovelfaRepo",
+                                "clearSectionPosition failed for $id", it
+                            )
+                        }
+                }
                 ContentHashChange.CHANGED
             }
             ContentHashChange.NO_BOOK -> ContentHashChange.NO_BOOK
@@ -91,14 +124,17 @@ class RoomBookRepository(
     }
 
     override suspend fun backfillCover(context: Context, book: Book, resolvedFile: File) {
+        capture(context)
         CoverBackfill.backfill(context, dao, book.toEntity(), resolvedFile)
     }
 
     override suspend fun backfillDirectPdf(context: Context, book: Book) {
+        capture(context)
         CoverBackfill.backfillDirectPdf(context, dao, book.toEntity())
     }
 
     override suspend fun backfillDirectCbz(context: Context, book: Book, seekable: SeekableZip) {
+        capture(context)
         CoverBackfill.backfillDirectCbz(context, dao, book.toEntity(), seekable)
     }
 }

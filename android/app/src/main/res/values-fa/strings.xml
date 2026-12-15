@@ -84,7 +84,7 @@
     <string name="smart_autoscroll_step">زمان‌دار</string>
     <string name="smart_autoscroll_smooth">پیوسته</string>
     <string name="smart_autoscroll_interval">قدم هر چند ثانیه</string>
-    <string name="smart_autoscroll_step_pct">اندازه قدم (٪ صفحه)</string>
+    <string name="smart_autoscroll_step_pct" formatted="false">اندازه قدم (٪ صفحه)</string>
     <string name="smart_autoscroll_speed">سرعت پیوسته (پیکسل/ثانیه)</string>
     <string name="smart_autoscroll_autonext">آخر بخش، برو بخش بعدی</string>
     <string name="smart_autoscroll_pause">وقتی اسکرول کردم مکث کن</string>
@@ -115,7 +115,7 @@
     <string name="search_books">جستجوی کتاب...</string>
     <string name="favorites_2">علاقه‌مندی</string>
     <string name="progress">پیشرفت</string>
-    <string name="str_0">0٪</string>
+    <string name="str_0" formatted="false">0٪</string>
     <string name="sort_default">مرتب‌سازی: پیش‌فرض</string>
     <string name="recently_added">تازه‌ترین اضافه‌شده</string>
     <string name="last_read">آخرین مطالعه</string>

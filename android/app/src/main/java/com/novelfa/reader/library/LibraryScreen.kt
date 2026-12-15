@@ -206,6 +206,7 @@ fun LibraryScreen(
     // delegate is process-wide, so an Activity context would leak the
     // Activity on recreation (e.g. in-app language change).
     val prefs = remember(context) { PrefsStore(context.applicationContext) }
+    val faUi = rememberPersianUi()
     val fileNameTitle by prefs.fileNameTitle.collectAsState(initial = true)
     // Single rank-prefs bridge for the screen: it preloads on IO once and
     // serves reads from memory (no runBlocking on the UI thread).
@@ -264,7 +265,7 @@ fun LibraryScreen(
             // on next launch instead of the book coming back.
             prefs.setPendingDeleteIds(pendingDeleteIds)
             val result = snackbar.showSnackbar(
-                message = context.getString(R.string.n_deleted, doomed.size),
+                message = context.getString(R.string.n_deleted, doomed.size).localizedDigits(faUi),
                 actionLabel = context.getString(R.string.undo),
                 duration = SnackbarDuration.Long
             )
@@ -382,7 +383,7 @@ fun LibraryScreen(
         // failed files (first 3) with their reasons.
         fun failedPart(summary: LibraryViewModel.ImportSummary): String? {
             if (summary.failed <= 0) return null
-            val base = failedFmt.format(summary.failed)
+            val base = failedFmt.format(summary.failed).localizedDigits(faUi)
             if (summary.failedDetails.isEmpty()) return base
             val shown = summary.failedDetails.take(3)
                 .joinToString(sep) { "${it.name}: ${it.reason}" }
@@ -420,34 +421,28 @@ fun LibraryScreen(
                 pendingDuplicateBookIds = summary.duplicateBookIds
                 // Still show the summary for added/failed
                 val parts = mutableListOf<String>()
-                if (summary.added > 0) parts.add(addedFmt.format(summary.added))
-                if (summary.progressRestored > 0) parts.add(restoredFmt.format(summary.progressRestored))
+                if (summary.added > 0) parts.add(addedFmt.format(summary.added).localizedDigits(faUi))
+                if (summary.progressRestored > 0) parts.add(restoredFmt.format(summary.progressRestored).localizedDigits(faUi))
                 failedPart(summary)?.let { parts.add(it) }
                 if (parts.isNotEmpty()) snackbarMessage = parts.joinToString(sep)
             } else {
                 val parts = mutableListOf<String>()
-                if (summary.added > 0) parts.add(addedFmt.format(summary.added))
-                if (summary.duplicates > 0) parts.add(dupFmt.format(summary.duplicates))
-                if (summary.progressRestored > 0) parts.add(restoredFmt.format(summary.progressRestored))
+                if (summary.added > 0) parts.add(addedFmt.format(summary.added).localizedDigits(faUi))
+                if (summary.duplicates > 0) parts.add(dupFmt.format(summary.duplicates).localizedDigits(faUi))
+                if (summary.progressRestored > 0) parts.add(restoredFmt.format(summary.progressRestored).localizedDigits(faUi))
                 failedPart(summary)?.let { parts.add(it) }
                 if (parts.isNotEmpty()) snackbarMessage = parts.joinToString(sep)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: ImportException) {
-            // DIAGNOSTIC (temporary): surface the real cause in the UI so a
-            // failing import can be root-caused from a screenshot alone.
-            // Remove once the import failure is understood and fixed.
-            val cause = e.cause
-            val detail = (cause?.javaClass?.simpleName ?: "no-cause") +
-                ": " + (cause?.message ?: e.message)
-            snackbarMessage = e.messageFa + "\n" + detail
+            // Localized message only: the raw English cause used to
+            // be appended here, which read as gibberish in the fa UI.
+            snackbarMessage = e.messageFa
         } catch (e: Exception) {
-            // Anything else (Room errors, unexpected throws) must not crash
-            // the app: show a generic message with the diagnostic detail.
-            val detail = (e.javaClass.simpleName ?: "no-cause") + ": " + (e.message ?: "")
-            snackbarMessage =
-                context.getString(R.string.import_error_generic) + "\n" + detail
+            // Anything else (Room errors, unexpected throws) must not
+            // crash the app: show the localized generic message.
+            snackbarMessage = context.getString(R.string.import_error_generic)
         } finally {
             importJob = null
             importStage = null
@@ -1223,7 +1218,15 @@ fun LibraryScreen(
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
+                        // Persist the doomed ids BEFORE deleting, like
+                        // the delete-Undo path: if the process dies
+                        // mid-wipe, the leftover-delete pass on next
+                        // launch finishes the job instead of leaving
+                        // half the private books behind a live PIN.
+                        val doomedIds = allBooks.filter { it.isPrivate }.map { it.id }.toSet()
+                        prefs.setPendingDeleteIds(prefs.getPendingDeleteIds() + doomedIds)
                         viewModel.deleteAllPrivateBooks()
+                        prefs.setPendingDeleteIds(prefs.getPendingDeleteIds() - doomedIds)
                         pinManager.clearPin()
                         PinThrottle.reset()
                         // The persisted throttle must reset with it, or
@@ -1617,7 +1620,7 @@ fun LibraryScreen(
         val targets = selection.mapNotNull { id -> allBooks.firstOrNull { it.id == id } }
         AlertDialog(
             onDismissRequest = { deleteConfirm = false },
-            title = { Text(stringResource(R.string.delete_n_books, selection.size)) },
+            title = { Text(stringResource(R.string.delete_n_books, selection.size).localizedDigits(rememberPersianUi())) },
             text = {
                 Text(
                     targets.take(5)
@@ -1679,10 +1682,10 @@ fun LibraryScreen(
                             }
                         )
                         val parts = mutableListOf<String>()
-                        if (summary.added > 0) parts.add(addedFmt.format(summary.added))
-                        if (summary.progressRestored > 0) parts.add(restoredFmt.format(summary.progressRestored))
+                        if (summary.added > 0) parts.add(addedFmt.format(summary.added).localizedDigits(faUi))
+                        if (summary.progressRestored > 0) parts.add(restoredFmt.format(summary.progressRestored).localizedDigits(faUi))
                         if (summary.failed > 0) {
-                            val base = failedFmt.format(summary.failed)
+                            val base = failedFmt.format(summary.failed).localizedDigits(faUi)
                             val sep2 = if (isEnglishUi) ", " else "، "
                             val shown = summary.failedDetails.take(3)
                                 .joinToString(sep2) { "${it.name}: ${it.reason}" }

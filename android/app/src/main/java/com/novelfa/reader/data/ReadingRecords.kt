@@ -54,10 +54,20 @@ data class ReadingRecord(
         .put("collection", collection ?: JSONObject.NULL)
         .put("updatedAt", updatedAt)
 
-    /** Same book as [other] when either strong key matches (both non-blank). */
+    /**
+     * Same book as [other]. The content hash is the strong identity
+     * and takes precedence: when BOTH records carry a hash, only the
+     * hash decides — two different editions sharing one dc:identifier
+     * (common with sloppy EPUBs) are different books and must not
+     * inherit each other's position. The epubId only matches when at
+     * least one side has no hash to contradict it.
+     */
     fun sameBookAs(other: ReadingRecord): Boolean =
-        (sha256.isNotBlank() && sha256 == other.sha256) ||
-            (epubId.isNotBlank() && epubId == other.epubId)
+        if (sha256.isNotBlank() && other.sha256.isNotBlank()) {
+            sha256 == other.sha256
+        } else {
+            epubId.isNotBlank() && epubId == other.epubId
+        }
 
     companion object {
         private val SHA256_HEX = Regex("[0-9a-f]{64}")
@@ -232,9 +242,18 @@ fun sha256OfFile(file: File): String {
     val digest = MessageDigest.getInstance("SHA-256")
     file.inputStream().use { input ->
         val buf = ByteArray(64 * 1024)
+        var zeroReads = 0
         while (true) {
             val n = input.read(buf)
             if (n < 0) break
+            if (n == 0) {
+                // A stream returning 0 forever must not spin.
+                if (++zeroReads > 10_000) {
+                    throw java.io.IOException("stalled input stream: ${file.name}")
+                }
+                continue
+            }
+            zeroReads = 0
             digest.update(buf, 0, n)
         }
     }
@@ -259,9 +278,15 @@ fun readEpubIdentifier(epubFile: File): String? = try {
                 val out = java.io.ByteArrayOutputStream()
                 val buf = ByteArray(32 * 1024)
                 var total = 0L
+                var zeroReads = 0
                 while (true) {
                     val n = input.read(buf)
                     if (n < 0) break
+                    if (n == 0) {
+                        if (++zeroReads > 10_000) return null
+                        continue
+                    }
+                    zeroReads = 0
                     total += n
                     if (total > cap) return null
                     out.write(buf, 0, n)
@@ -486,8 +511,15 @@ class ReadingRecordStore(context: Context) {
                 ?.let { return@synchronized it }
         }
         if (!epubId.isNullOrBlank()) {
-            list.firstOrNull { it.epubId.isNotBlank() && it.epubId == epubId }
-                ?.let { return@synchronized it }
+            // Hash precedence (see sameBookAs): the epubId fallback
+            // must not hand back a record whose hash contradicts
+            // the file being looked up — that is a different
+            // edition sharing the identifier. Records with no
+            // hash, or the same hash, may still match by epubId.
+            list.firstOrNull {
+                it.epubId.isNotBlank() && it.epubId == epubId &&
+                    (sha256.isBlank() || it.sha256.isBlank() || it.sha256 == sha256)
+            }?.let { return@synchronized it }
         }
         null
     }

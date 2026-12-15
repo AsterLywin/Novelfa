@@ -1081,6 +1081,12 @@ internal fun NativeImageBookViewer(
     val xpFlushScope = remember { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
     suspend fun xpCreditPage(page: Int) {
         if (book.isPrivate || pageCount <= 0 || page !in 0 until pageCount) return
+        // The tracker already consumed this unit (enter/flush)
+        // before calling here, and the first credit hashes the
+        // file: exiting during that hash cancelled the credit
+        // and the unit was lost until re-read. NonCancellable
+        // lets the hash + credit finish; it is bounded work.
+        withContext(NonCancellable) {
         runCatching {
             rankPrefs.awaitLoaded()
             val hash = if (!xpResolver.resolved) {
@@ -1122,8 +1128,14 @@ internal fun NativeImageBookViewer(
                 runCatching { repo.noteContentHash(book.id, hash) }
             }
             val key = xpResolver.resolve(book.id, hash, book.contentHash)
-            val words = source?.pageWords(page) ?: 0
+            // Bridge text extraction under PdfiumLock must not
+            // run on the main thread (first credit opened the
+            // bridge doc there — a hang/ANR risk near exit).
+            val words = withContext(Dispatchers.IO) {
+                source?.pageWords(page) ?: 0
+            }
             XpStore(rankPrefs).creditUnit(key, page, words, pageCount, book.isPrivate)
+        }
         }
     }
     // Drive XP from currentPage, not from the pager/list tracking
@@ -1471,12 +1483,33 @@ internal fun NativeImageBookViewer(
     // the composition (same pattern as the XP flush).
     val latestProgressPage = rememberUpdatedState(progressPage)
     val latestPageCount = rememberUpdatedState(pageCount)
+    val latestIsPaged = rememberUpdatedState(isPaged)
     DisposableEffect(book.id) {
         onDispose {
             val page = latestProgressPage.value
             val count = latestPageCount.value
+            // Strip offset/anchor were only saved from the
+            // composition scope, so a system-back exit inside
+            // the DataStore write window restored the right
+            // page with a stale offset. Capture them here too.
+            val stripOffset = if (!latestIsPaged.value) {
+                listState.firstVisibleItemScrollOffset
+            } else {
+                null
+            }
+            val stripAnchor = if (!latestIsPaged.value) {
+                listState.firstVisibleItemIndex
+            } else {
+                null
+            }
             if (count > 0) {
                 xpFlushScope.launch {
+                    if (stripOffset != null && stripAnchor != null) {
+                        runCatching {
+                            extras.setScrollOffset(book.id, stripOffset)
+                            extras.setStripAnchorPage(book.id, stripAnchor)
+                        }
+                    }
                     runCatching {
                         val current = repo.book(book.id) ?: book
                         repo.update(
@@ -2307,7 +2340,14 @@ internal fun NativeImageBookViewer(
                         navigationIcon = {
                             IconButton(onClick = { closeViewer() }) {
                                 AppIcon(
-                                    AppIconKind.ArrowBack,
+                                    // Mirror in RTL (fa): back points
+                                    // right there, same pattern as
+                                    // CollectionsScreen.
+                                    if (LocalLayoutDirection.current == LayoutDirection.Rtl) {
+                                        AppIconKind.ArrowForward
+                                    } else {
+                                        AppIconKind.ArrowBack
+                                    },
                                     tint = LocalContentColor.current,
                                     size = 18.dp
                                 )

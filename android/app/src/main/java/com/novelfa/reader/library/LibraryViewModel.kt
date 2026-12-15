@@ -303,8 +303,28 @@ class LibraryViewModel(
         viewModelScope.launch {
             try {
                 val p = prefs ?: return@launch
-                if (p.collectionPresetsSeeded.first()) return@launch
                 val english = p.lang.first().startsWith("en")
+                if (p.collectionPresetsSeeded.first()) {
+                    // Presets were seeded once, in the language of
+                    // that day; after a language switch they kept
+                    // the old language's names. Rename any preset
+                    // still carrying the other language's name
+                    // (books included, via renameCollection) —
+                    // unless the target name already exists, where
+                    // renaming would silently merge two collections.
+                    // A deleted/renamed preset is absent under its
+                    // old name, so it is never resurrected.
+                    val existing = collectionNames.first()
+                    for ((fa, en) in CollectionManager.STATUS_PRESETS) {
+                        val (old, new) = if (english) fa to en else en to fa
+                        if (existing.any { it.equals(old, ignoreCase = true) } &&
+                            existing.none { it.equals(new, ignoreCase = true) }
+                        ) {
+                            runCatching { collections.renameCollection(old, new) }
+                        }
+                    }
+                    return@launch
+                }
                 val names = CollectionManager.STATUS_PRESETS.map { if (english) it.second else it.first }
                 collections.ensureStatusPresets(names)
                 p.setCollectionPresetsSeeded()
@@ -506,7 +526,20 @@ class LibraryViewModel(
                 }
             }
         }
-        if (duplicate != null) return@withContext OpenExternalResult.Opened(duplicate.id)
+        if (duplicate != null) {
+            // Private books must not open through an external
+            // intent without the PIN: the library gate is UI
+            // state this route never passes. Fail closed; the
+            // user opens it from the unlocked private section.
+            if (duplicate.isPrivate && pinGate.hasPin()) {
+                val fa = java.util.Locale.getDefault().language == "fa"
+                return@withContext OpenExternalResult.Failed(
+                    if (fa) "بخش خصوصی قفل است" else "The private section is locked",
+                    detail = "private book opened externally"
+                )
+            }
+            return@withContext OpenExternalResult.Opened(duplicate.id)
+        }
         try {
             val newId = imp.importBook(
                 uri,

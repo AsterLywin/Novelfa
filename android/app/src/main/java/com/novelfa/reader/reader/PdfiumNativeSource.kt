@@ -93,7 +93,15 @@ internal class PdfiumNativeSource(
     )
 
     private val appContext = context.applicationContext
-    private val core = PdfiumCore(appContext)
+    // If core creation throws (native library load), the
+    // constructor never completes and nobody owns [pfd] —
+    // close it here or the descriptor leaks.
+    private val core = try {
+        PdfiumCore(appContext)
+    } catch (t: Throwable) {
+        runCatching { pfd.close() }
+        throw t
+    }
     private var doc: PdfDocument? = null
     private var bridgeDoc: Long = 0L
     @Volatile
@@ -144,7 +152,16 @@ internal class PdfiumNativeSource(
                     emptyList()
                 }
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // A document opened before the throw must not leak
+            // (the source stays alive for needsPassword, and
+            // close() would never see this doc).
+            val partial = openedDoc
+            if (partial != null) {
+                runCatching {
+                    synchronized(PdfiumLock) { core.closeDocument(partial) }
+                }
+            }
             // An open exception (not just 0 pages) still
             // lands here: the doc stays null, the count stays
             // 0, and needsPassword below decides dialog vs

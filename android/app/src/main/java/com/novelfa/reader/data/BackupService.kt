@@ -6,6 +6,7 @@ import android.graphics.Typeface
 import com.novelfa.reader.domain.RankService
 import com.novelfa.reader.domain.XpRank
 import com.novelfa.reader.domain.XpStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -228,9 +229,17 @@ class BackupService(
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
             val buf = ByteArray(64 * 1024)
+            var zeroReads = 0
             while (true) {
                 val n = input.read(buf)
                 if (n < 0) break
+                if (n == 0) {
+                    if (++zeroReads > 10_000) {
+                        throw java.io.IOException("stalled input stream: ${file.name}")
+                    }
+                    continue
+                }
+                zeroReads = 0
                 digest.update(buf, 0, n)
             }
         }
@@ -269,12 +278,23 @@ class BackupService(
             val direct = File(book.filePath)
             val f = when {
                 direct.isFile -> direct
-                book.isInPlace() -> runCatching { InPlaceSource.resolve(context, book) }
-                    .getOrNull()?.takeIf { it.isFile }
+                book.isInPlace() -> try {
+                    InPlaceSource.resolve(context, book)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }?.takeIf { it.isFile }
                 else -> null
             }
             if (f != null) {
-                runCatching { sha256Of(f) }.getOrNull()?.let {
+                try {
+                    sha256Of(f)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }?.let {
                     hashes += it
                     identified = true
                 }
@@ -284,7 +304,13 @@ class BackupService(
             // own orphan records / ledger entries we cannot filter.
             if (!identified) complete = false
         }
-        val deletedPrivate = runCatching { prefs.privateContentHashesNow() }.getOrNull()
+        val deletedPrivate = try {
+            prefs.privateContentHashesNow()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
         if (deletedPrivate == null) complete = false else hashes += deletedPrivate
         return PrivateContentKeys(hashes, epubIds, complete)
     }
@@ -310,11 +336,23 @@ class BackupService(
             }
             val direct = File(book.filePath)
             val f = if (direct.isFile) direct
-                else if (book.isInPlace()) runCatching {
+                else if (book.isInPlace()) try {
                     InPlaceSource.resolve(context, book)
-                }.getOrNull()?.takeIf { it.isFile }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }?.takeIf { it.isFile }
                 else null
-            if (f != null) runCatching { sha256Of(f) }.getOrNull()?.let { hashes += it }
+            if (f != null) {
+                try {
+                    sha256Of(f)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }?.let { hashes += it }
+            }
         }
         return hashes
     }
@@ -384,7 +422,13 @@ class BackupService(
                 DiagLog.w("NovelfaBackup", "export skipped font ${f.name} (restore cap)")
                 continue
             }
-            val sha = runCatching { sha256Of(f) }.getOrNull() ?: continue
+            val sha = try {
+                sha256Of(f)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            } ?: continue
             if (!seenHashes.add(sha)) continue // same font twice on disk -> once in backup
             payloadBytes += f.length()
             fontIndex++
@@ -422,9 +466,13 @@ class BackupService(
                     val direct = File(book.filePath)
                     val f = when {
                         direct.isFile -> direct
-                        book.isInPlace() -> runCatching {
+                        book.isInPlace() -> try {
                             InPlaceSource.resolve(context, book)
-                        }.getOrNull()?.takeIf { it.isFile }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            null
+                        }?.takeIf { it.isFile }
                         else -> null
                     }
                     when {
@@ -602,18 +650,60 @@ class BackupService(
                 "Backup manifest too large to restore (${manifestBytes.size} bytes)"
             )
         }
+        // Build the zip in a temp file first and verify every
+        // payload's digest WHILE copying it in: a font/avatar that
+        // changed between the hashing pass and now used to produce
+        // a backup whose manifest hash did not match its bytes
+        // (restore then rejected it as corrupt), and writing
+        // straight to [out] meant a mid-export failure destroyed
+        // the previous backup at the destination. Nothing reaches
+        // [out] until the whole archive is built and verified.
+        val tmpZip = File.createTempFile("novelfa_backup_out", ".zip", context.cacheDir)
         try {
-            ZipOutputStream(out.buffered()).use { zip ->
+            ZipOutputStream(tmpZip.outputStream().buffered()).use { zip ->
                 zip.putNextEntry(ZipEntry("manifest.json"))
                 zip.write(manifestBytes)
                 zip.closeEntry()
                 for (p in payloads) {
                     zip.putNextEntry(ZipEntry(p.zipPath))
-                    p.src.inputStream().use { it.copyTo(zip) }
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    var copied = 0L
+                    var zeroReads = 0
+                    p.src.inputStream().use { input ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            if (n == 0) {
+                                if (++zeroReads > 10_000) {
+                                    throw java.io.IOException(
+                                        "stalled input stream: ${p.zipPath}"
+                                    )
+                                }
+                                continue
+                            }
+                            zeroReads = 0
+                            copied += n
+                            digest.update(buf, 0, n)
+                            zip.write(buf, 0, n)
+                        }
+                    }
                     zip.closeEntry()
+                    val actualSha = digest.digest()
+                        .joinToString("") { "%02x".format(it) }
+                    if (actualSha != p.sha) {
+                        throw IllegalStateException(
+                            "Backup payload changed during export: ${p.zipPath} " +
+                                "($copied bytes) — export aborted, " +
+                                "destination untouched"
+                        )
+                    }
                 }
             }
+            tmpZip.inputStream().use { it.copyTo(out) }
+            out.flush()
         } finally {
+            tmpZip.delete()
             recordsPayload?.src?.delete()
         }
         recordsSkipped
@@ -648,11 +738,19 @@ class BackupService(
         try {
             try {
                 var copied = 0L
+                var zeroReads = 0
                 tmpZip.outputStream().use { o ->
                     val buf = ByteArray(64 * 1024)
                     while (true) {
                         val n = input.read(buf)
                         if (n < 0) break
+                        if (n == 0) {
+                            if (++zeroReads > 10_000) {
+                                return@withContext fail(BackupError.UNREADABLE)
+                            }
+                            continue
+                        }
+                        zeroReads = 0
                         copied += n
                         if (copied > MAX_TOTAL_BYTES + MAX_MANIFEST_BYTES) {
                             return@withContext fail(BackupError.TOO_LARGE)
@@ -660,12 +758,16 @@ class BackupService(
                         o.write(buf, 0, n)
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 return@withContext fail(BackupError.UNREADABLE)
             }
 
             val zip = try {
                 ZipFile(tmpZip)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 return@withContext fail(BackupError.NOT_A_BACKUP)
             }
@@ -676,6 +778,8 @@ class BackupService(
                 ?: return@withContext fail(BackupError.NOT_A_BACKUP)
             val manifestBytes = try {
                 readEntryCapped(zip, manifestEntry, MAX_MANIFEST_BYTES)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 return@withContext fail(BackupError.CORRUPT)
             } ?: return@withContext fail(BackupError.TOO_LARGE)
@@ -809,6 +913,8 @@ class BackupService(
                 val dest = File(dir, d.zipPath.substringAfterLast('/'))
                 val actual = try {
                     extractCapped(zip, entry, dest, cap)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     return@withContext fail(BackupError.CORRUPT)
                 } ?: return@withContext fail(BackupError.TOO_LARGE)
@@ -884,6 +990,8 @@ class BackupService(
                 if (f != null) {
                     try {
                         ReadingRecord.listFromJson(f.readBytes(), MAX_RECORDS)
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         emptyList()
                     }
@@ -922,9 +1030,15 @@ class BackupService(
             val out = java.io.ByteArrayOutputStream()
             val buf = ByteArray(32 * 1024)
             var total = 0L
+            var zeroReads = 0
             while (true) {
                 val n = input.read(buf)
                 if (n < 0) break
+                if (n == 0) {
+                    if (++zeroReads > 10_000) return null
+                    continue
+                }
+                zeroReads = 0
                 total += n
                 if (total > cap) return null
                 out.write(buf, 0, n)
@@ -939,9 +1053,15 @@ class BackupService(
             dest.outputStream().use { output ->
                 val buf = ByteArray(64 * 1024)
                 var total = 0L
+                var zeroReads = 0
                 while (true) {
                     val n = input.read(buf)
                     if (n < 0) break
+                    if (n == 0) {
+                        if (++zeroReads > 10_000) return null
+                        continue
+                    }
+                    zeroReads = 0
                     total += n
                     if (total > cap) return null
                     output.write(buf, 0, n)
@@ -1012,13 +1132,47 @@ class BackupService(
             // while the UI reported a generic "unreadable" error.
             var avatarApplied = false
             if (preview.avatar != null) {
-                avatarApplied = runCatching {
+                avatarApplied = try {
                     val dir = File(context.filesDir, "avatars").apply { mkdirs() }
                     val dest = File(dir, "avatar.jpg")
-                    preview.avatar.copyTo(dest, overwrite = true)
-                    prefs.setAvatarPath(dest.absolutePath)
-                    true
-                }.getOrDefault(false)
+                    // An old backup must not clobber a newer
+                    // avatar: if the current avatar file was
+                    // modified after this backup was created, the
+                    // user changed it since — keep theirs.
+                    val backupCreatedMs = runCatching {
+                        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
+                            .apply { timeZone = TimeZone.getTimeZone("UTC") }
+                            .parse(preview.createdAt)?.time
+                    }.getOrNull()
+                    val currentAvatar = prefs.avatarPath.first()
+                        .takeIf { it.isNotBlank() }?.let { File(it) }
+                        ?.takeIf { it.isFile }
+                    if (backupCreatedMs != null && currentAvatar != null &&
+                        currentAvatar.lastModified() > backupCreatedMs
+                    ) {
+                        DiagLog.w(
+                            "NovelfaBackup",
+                            "restore kept newer avatar over backup avatar"
+                        )
+                        false
+                    } else {
+                        // Atomic publish: temp + rename, so a crash
+                        // mid-copy never leaves a torn avatar.jpg
+                        // as the live profile picture.
+                        val tmp = File(dir, "avatar.jpg.tmp")
+                        preview.avatar.copyTo(tmp, overwrite = true)
+                        if (!tmp.renameTo(dest)) {
+                            tmp.copyTo(dest, overwrite = true)
+                            tmp.delete()
+                        }
+                        prefs.setAvatarPath(dest.absolutePath)
+                        true
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    false
+                }
             }
 
             // --- profile + rank/XP recompute (anti-cheat) ---
@@ -1096,9 +1250,13 @@ class BackupService(
                     // which applies it when the book is re-imported.
                     val direct = File(book.filePath)
                     val f = if (direct.isFile) direct
-                        else if (book.isInPlace()) runCatching {
+                        else if (book.isInPlace()) try {
                             InPlaceSource.resolve(context, book)
-                        }.getOrNull()?.takeIf { it.isFile }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            null
+                        }?.takeIf { it.isFile }
                         else null
                     if (f == null) continue
                     val rec = recordStore.find(sha256Of(f), readEpubIdentifier(f))
@@ -1169,9 +1327,20 @@ class BackupService(
             // re-imported (user report 2026-12-14). Finished
             // records inside the backup are evidence too, and the
             // previously restored floor never goes down.
+            // Dedupe by identity: the same finished book listed
+            // N times in a crafted records.json must count once,
+            // not mint rank evidence per copy. (Records with a
+            // hash key on it; hashless ones on their epubId.)
+            val finishedRecordEvidence = keptRecords
+                .filter { it.finished }
+                .distinctBy { rec ->
+                    if (rec.sha256.isNotBlank()) "h:${rec.sha256}"
+                    else "e:${rec.epubId}"
+                }
+                .size
             val finishedEvidence = maxOf(
                 finishedTotal,
-                keptRecords.count { it.finished },
+                finishedRecordEvidence,
                 prefs.getFinishedBooksRestored()
             )
             val targetRank = RankService.rankIndexForStatic(finishedEvidence)

@@ -49,6 +49,9 @@ import android.net.Uri
 import android.widget.Toast
 import com.novelfa.reader.R
 import com.novelfa.reader.data.ImportException
+import com.novelfa.reader.data.PrefsStore
+import com.novelfa.reader.domain.localizedDigits
+import com.novelfa.reader.domain.rememberPersianUi
 import com.novelfa.reader.data.SUPPORTED_BOOK_MIME_TYPES
 import com.novelfa.reader.domain.Book
 import com.novelfa.reader.settings.CollectionException
@@ -90,6 +93,8 @@ fun CollectionsScreen(
     var removeTarget by remember { mutableStateOf<Book?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val prefs = remember(context) { PrefsStore(context.applicationContext) }
+    val faUi = rememberPersianUi()
     val addedFmt = stringResource(R.string.import_summary_added)
     val dupFmt = stringResource(R.string.import_summary_duplicates)
     val failedFmt = stringResource(R.string.import_summary_failed)
@@ -160,13 +165,13 @@ fun CollectionsScreen(
                         pendingDuplicateTarget = target
                     }
                     val parts = mutableListOf<String>()
-                    if (summary.added > 0) parts.add(addedFmt.format(summary.added))
+                    if (summary.added > 0) parts.add(addedFmt.format(summary.added).localizedDigits(faUi))
                     if (summary.duplicates > 0 && !showDuplicateDialog) {
-                        parts.add(dupFmt.format(summary.duplicates))
+                        parts.add(dupFmt.format(summary.duplicates).localizedDigits(faUi))
                     }
-                    if (summary.progressRestored > 0) parts.add(restoredFmt.format(summary.progressRestored))
+                    if (summary.progressRestored > 0) parts.add(restoredFmt.format(summary.progressRestored).localizedDigits(faUi))
                     if (summary.failed > 0) {
-                        val base = failedFmt.format(summary.failed)
+                        val base = failedFmt.format(summary.failed).localizedDigits(faUi)
                         val sepC = if (java.util.Locale.getDefault().language.startsWith("en")) ", " else "، "
                         val shown = summary.failedDetails.take(3)
                             .joinToString(sepC) { "${it.name}: ${it.reason}" }
@@ -187,17 +192,15 @@ fun CollectionsScreen(
                     // Single-file imports rethrow: without this catch
                     // the failure escaped the launch and crashed the
                     // app (the library tab already caught it).
-                    val cause = e.cause
-                    val detail = (cause?.javaClass?.simpleName ?: "no-cause") +
-                        ": " + (cause?.message ?: e.message)
+                    // Localized message only (raw English cause
+                    // detail removed, same as the library tab).
                     Toast.makeText(
-                        context, e.messageFa + "\n" + detail, Toast.LENGTH_LONG
+                        context, e.messageFa, Toast.LENGTH_LONG
                     ).show()
                 } catch (e: Exception) {
-                    val detail = (e.javaClass.simpleName ?: "no-cause") + ": " + (e.message ?: "")
                     Toast.makeText(
                         context,
-                        context.getString(R.string.import_error_generic) + "\n" + detail,
+                        context.getString(R.string.import_error_generic),
                         Toast.LENGTH_LONG
                     ).show()
                 } finally {
@@ -270,10 +273,10 @@ fun CollectionsScreen(
                             }
                         }
                         val parts = mutableListOf<String>()
-                        if (summary.added > 0) parts.add(addedFmt.format(summary.added))
-                        if (summary.progressRestored > 0) parts.add(restoredFmt.format(summary.progressRestored))
+                        if (summary.added > 0) parts.add(addedFmt.format(summary.added).localizedDigits(faUi))
+                        if (summary.progressRestored > 0) parts.add(restoredFmt.format(summary.progressRestored).localizedDigits(faUi))
                         if (summary.failed > 0) {
-                            val base = failedFmt.format(summary.failed)
+                            val base = failedFmt.format(summary.failed).localizedDigits(faUi)
                             val sepC = if (java.util.Locale.getDefault().language.startsWith("en")) ", " else "، "
                             val shown = summary.failedDetails.take(3)
                                 .joinToString(sepC) { "${it.name}: ${it.reason}" }
@@ -374,7 +377,7 @@ fun CollectionsScreen(
                             // WPF CollectionRow.CountText parity: «N کتاب» / «خالی».
                             Text(
                                 if (count == 0) stringResource(R.string.collection_empty)
-                                else countFmt.format(count)
+                                else countFmt.format(count).localizedDigits(faUi)
                             )
                         }
                         Row(
@@ -632,7 +635,13 @@ fun CollectionsScreen(
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
+                        // Persist pending first (like library
+                        // delete-Undo): process death mid-remove is
+                        // finished by the leftover-delete pass on
+                        // next launch, not left half-deleted.
+                        prefs.setPendingDeleteIds(prefs.getPendingDeleteIds() + target.id)
                         viewModel.removeBook(target)
+                        prefs.setPendingDeleteIds(prefs.getPendingDeleteIds() - target.id)
                         removeTarget = null
                     }
                 }) {

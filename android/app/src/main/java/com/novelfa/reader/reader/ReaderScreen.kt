@@ -165,6 +165,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
@@ -269,8 +270,8 @@ fun ReaderScreen(
      * (vertical mode only), bypassing the 500ms save throttle — a
      * close right after a fling used to lose the last fraction.
      */
-    suspend fun flushSectionPosition() {
-        val v = vm ?: return
+    suspend fun flushSectionPosition(target: ReaderViewModel? = vm) {
+        val v = target ?: return
         if (v.readingMode != ReadingMode.CONTINUOUS_VERTICAL) return
         val pos = sectionTracker.lastReported ?: return
         extrasStore.setSectionPosition(bookId, pos.chapter, pos.fraction)
@@ -288,12 +289,16 @@ fun ReaderScreen(
         }
     }
     DisposableEffect(vm) {
+        // Capture the VM this effect started with: reading the
+        // state in onDispose flushed the NEW vm the moment it
+        // replaced the old one, clearing the first chapter's
+        // dwell clock and losing that XP for the session.
+        val captured = vm
         onDispose {
-            val v = vm
-            if (v != null) xpFlushScope.launch {
-                runCatching { v.xpFlush() }
-                runCatching { v.flushPagedAnchor() }
-                runCatching { flushSectionPosition() }
+            if (captured != null) xpFlushScope.launch {
+                runCatching { captured.xpFlush() }
+                runCatching { captured.flushPagedAnchor() }
+                runCatching { flushSectionPosition(captured) }
             }
         }
     }
@@ -1270,6 +1275,10 @@ fun ReaderScreen(
             val xpResolver = XpContentKeyResolver(XpStore(xpPrefs))
             val xpCallback: (suspend (Int, Int) -> Unit)? =
                 if (book.isPrivate) null else { unit, words ->
+                    // Tracker already consumed the unit; exiting
+                    // during the first-credit hash must not lose
+                    // it (same fix as the native viewer).
+                    withContext(NonCancellable) {
                     runCatching {
                         xpPrefs.awaitLoaded()
                         withContext(Dispatchers.IO) {
@@ -1295,6 +1304,7 @@ fun ReaderScreen(
                                 lastQualifyingUnit = lastQualifying
                             )
                         }
+                    }
                     }
                 }
             val v = ReaderViewModel(

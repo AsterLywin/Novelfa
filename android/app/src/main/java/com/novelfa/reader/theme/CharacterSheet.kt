@@ -111,6 +111,11 @@ fun CharacterSheet(
         }
         try {
             loader(theme)?.let { infoTheme = theme to it }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // A second theme tap restarts this effect; swallowing
+            // cancellation here cleared pendingTheme and muted
+            // the new theme's info dialog.
+            throw e
         } catch (e: Exception) {
             Log.w("NovelfaTheme", "Theme unlock info load failed", e)
         }

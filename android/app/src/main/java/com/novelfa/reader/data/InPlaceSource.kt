@@ -189,7 +189,20 @@ object InPlaceSource {
                     val wantedMeta = metaText(size, lastModified)
                     val existing = dir.listFiles()
                         ?.firstOrNull { it.isFile && it.name.startsWith("source.") }
-                    if (existing != null && meta.takeIf { it.isFile }?.readText() == wantedMeta) {
+                    // The cache is only trustworthy with a real
+                    // fingerprint: when the provider reports no
+                    // size and/or no mtime, metaText is "-1|-1"
+                    // (or half-blind) and matches FOREVER, serving
+                    // stale bytes after the source is replaced.
+                    // Revalidate by rebuilding in that case — the
+                    // copy digests while it goes, so a changed
+                    // source is also re-hashed and progress reset
+                    // through onHash. Same-size replacement is
+                    // likewise only detectable via mtime.
+                    val fingerprintKnown = size != null && lastModified != null
+                    if (existing != null && fingerprintKnown &&
+                        meta.takeIf { it.isFile }?.readText() == wantedMeta
+                    ) {
                         val cachedHash = runCatching {
                             File(dir, ".source-sha256").takeIf { it.isFile }
                                 ?.readText()?.takeIf { it.isNotBlank() }
@@ -203,13 +216,42 @@ object InPlaceSource {
                     val working = workingFile(context.cacheDir, book.id, ext)
                     val tmp = File.createTempFile("source-", ".tmp", dir)
                     try {
+                        if (size != null && size > MAX_WORKING_COPY_BYTES) {
+                            throw IOException(
+                                "In-place source too large: $size bytes"
+                            )
+                        }
                         val digest = java.security.MessageDigest.getInstance("SHA-256")
                         context.contentResolver.openInputStream(uri)?.use { input ->
                             tmp.outputStream().use { output ->
                                 val buf = ByteArray(64 * 1024)
+                                var total = 0L
+                                var zeroReads = 0
                                 while (true) {
                                     val n = input.read(buf)
                                     if (n < 0) break
+                                    if (n == 0) {
+                                        // A provider returning 0
+                                        // forever must not spin.
+                                        if (++zeroReads > 10_000) {
+                                            throw IOException(
+                                                "stalled input stream: $uriStr"
+                                            )
+                                        }
+                                        continue
+                                    }
+                                    zeroReads = 0
+                                    total += n
+                                    // Cap even when the provider
+                                    // reported no size: the working
+                                    // copy must not fill the cache
+                                    // with an unbounded source.
+                                    if (total > MAX_WORKING_COPY_BYTES) {
+                                        throw IOException(
+                                            "In-place source too large: " +
+                                                "exceeds $MAX_WORKING_COPY_BYTES bytes"
+                                        )
+                                    }
                                     output.write(buf, 0, n)
                                     digest.update(buf, 0, n)
                                 }
@@ -221,12 +263,19 @@ object InPlaceSource {
                             tmp.copyTo(working, overwrite = true)
                             tmp.delete()
                         }
-                        meta.writeText(wantedMeta)
+                        // Hash sidecar FIRST, meta last: meta is the
+                        // commit marker a cache hit trusts, so a
+                        // crash between the two must leave meta
+                        // stale (rebuild) rather than fresh meta
+                        // paired with the previous content's hash.
+                        // Both writes are temp+rename so a torn
+                        // write never parses as a fingerprint.
                         val hash = runCatching {
                             digest.digest().joinToString("") { "%02x".format(it) }.also {
-                                File(dir, ".source-sha256").writeText(it)
+                                writeAtomically(File(dir, ".source-sha256"), it)
                             }
                         }.getOrNull()
+                        writeAtomically(meta, wantedMeta)
                         val strong = BookFormat.detectStrongContent(working)
                         val finalFile = if (strong != null && strong.extension != ext) {
                             val renamed = workingFile(context.cacheDir, book.id, strong.extension)
@@ -256,6 +305,19 @@ object InPlaceSource {
                 Uri.parse(sourceUri),
                 Intent.FLAG_GRANT_READ_URI_PERMISSION
             )
+        }
+    }
+
+    /** Same ceiling the import copy enforces (Importer.MAX_BOOK_BYTES). */
+    private const val MAX_WORKING_COPY_BYTES = 500L * 1024 * 1024
+
+    /** Temp-file + rename in the same directory; never a torn write. */
+    private fun writeAtomically(dest: File, text: String) {
+        val tmp = File(dest.parentFile, dest.name + ".tmp")
+        tmp.writeText(text)
+        if (!tmp.renameTo(dest)) {
+            dest.writeText(text)
+            runCatching { tmp.delete() }
         }
     }
 

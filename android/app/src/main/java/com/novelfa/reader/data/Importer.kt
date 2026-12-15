@@ -41,6 +41,7 @@ import java.util.zip.ZipException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -581,6 +582,24 @@ class Importer(
         // Assigned inside the try (extension known only after sniffing);
         // the failure paths below delete whichever file got created.
         var dest: File? = null
+        // Rollback state for failures AFTER the row/cover exist:
+        // the catch blocks used to delete dest but leave the row
+        // pointing at the deleted file, plus an orphan cover.
+        var insertedRow: BookEntity? = null
+        var savedCoverPath: String? = null
+        // NonCancellable: the CancellationException path must still
+        // be able to delete the row it just inserted.
+        val rollbackInserted: suspend () -> Unit = {
+            withContext(NonCancellable) {
+                insertedRow?.let { row ->
+                    runCatching { db.bookDao().delete(row) }
+                        .onFailure {
+                            DiagLog.w("NovelfaImporter", "rollback row delete failed for $id", it)
+                        }
+                }
+                savedCoverPath?.let { runCatching { File(it).delete() } }
+            }
+        }
         // Lazy-PDF chapter count from a saved reading record, when
         // one exists for this exact content (see the PDF branch).
         var recordChapters: Int? = null
@@ -671,7 +690,7 @@ class Importer(
                 // import only) is computed from the real file, for
                 // the same duplicate/record/restore checks the copy
                 // pass served — one read, no write.
-                copyHash = if (fastImport) {
+                copyHash = if (fastImport && inPlaceFile.length() <= MAX_BOOK_BYTES) {
                     runCatching { sha256OfFile(inPlaceFile) }.getOrNull()
                 } else null
                 if (copyHash != null) importHashes[id] = copyHash
@@ -803,6 +822,8 @@ class Importer(
                     EpubEngine.metadata(destFile, displayName, openCacheDir) {
                         ioCtx.ensureActive()
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     throw ImportException(
                         e.message ?: "invalid EPUB: $displayName",
@@ -940,6 +961,8 @@ class Importer(
                     CbzEngine.metadata(destFile, displayName, openCacheDir) {
                         ioCtx.ensureActive()
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     // A ZipException here means the archive could
                     // not be listed by ANY reader — not the platform
@@ -1040,6 +1063,8 @@ class Importer(
                     ZipEngine.metadata(destFile, displayName, openCacheDir) {
                         ioCtx.ensureActive()
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     throw ImportException(
                         e.message ?: "invalid archive: $displayName",
@@ -1065,6 +1090,8 @@ class Importer(
                     DocxEngine.metadata(destFile, displayName, openCacheDir) {
                         ioCtx.ensureActive()
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     throw ImportException(
                         e.message ?: "parse failed",
@@ -1086,6 +1113,8 @@ class Importer(
                     Fb2Engine.metadata(destFile, displayName, openCacheDir) {
                         ioCtx.ensureActive()
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     throw ImportException(
                         e.message ?: "parse failed",
@@ -1173,13 +1202,13 @@ class Importer(
                     }
                 }.getOrNull()
             }
+            savedCoverPath = coverPath
             // Fast import: a coverless book is saved coverless NOW and
             // its generated cover is built in the background below, so
             // the import dialog never waits for it. The library Flow
             // re-emits when the row is updated, so the cover appears
             // on its own a moment later.
-            db.bookDao().insert(
-                BookEntity(
+            val entity = BookEntity(
                     id = id,
                     title = bookTitle,
                     filePath = destFile.absolutePath,
@@ -1199,7 +1228,8 @@ class Importer(
                     sourceUri = inPlaceFile?.let { sourceUri.toString() },
                     importMode = if (inPlaceFile != null) IMPORT_MODE_IN_PLACE else IMPORT_MODE_COPY
                 )
-            )
+            db.bookDao().insert(entity)
+            insertedRow = entity
             if (fastImport && coverPath == null) {
                 // Deferred generated cover (see backgroundScope): the
                 // book is already in the library, so this job only
@@ -1251,6 +1281,7 @@ class Importer(
             // import must never delete it. (tmpDest was never created
             // for those imports, so deleting it is a harmless no-op.)
             importHashes.remove(id)
+            rollbackInserted()
             openCacheDir.deleteRecursively()
             if (inPlaceFile == null) dest?.delete()
             tmpDest.delete()
@@ -1259,6 +1290,7 @@ class Importer(
             timer.finish()
             importHashes.remove(id)
             DiagLog.e("NovelfaImporter", "import failed: ${e.message}", e)
+            rollbackInserted()
             openCacheDir.deleteRecursively()
             if (inPlaceFile == null) dest?.delete()
             tmpDest.delete()
@@ -1267,6 +1299,7 @@ class Importer(
             timer.finish()
             importHashes.remove(id)
             DiagLog.e("NovelfaImporter", "import failed: ${e.message}", e)
+            rollbackInserted()
             openCacheDir.deleteRecursively()
             if (inPlaceFile == null) dest?.delete()
             tmpDest.delete()
@@ -1308,9 +1341,15 @@ class Importer(
                     val out = java.io.ByteArrayOutputStream()
                     val buf = ByteArray(64 * 1024)
                     var total = 0L
+                    var zeroReads = 0
                     while (true) {
                         val n = input.read(buf)
                         if (n < 0) break
+                        if (n == 0) {
+                            if (++zeroReads > 10_000) return@runCatching null
+                            continue
+                        }
+                        zeroReads = 0
                         total += n
                         if (total > 64L * 1024 * 1024) return@runCatching null
                         out.write(buf, 0, n)
@@ -1435,10 +1474,18 @@ class Importer(
         if (fastImport) {
             context.contentResolver.openInputStream(sourceUri)?.use { input ->
                 var off = 0
+                var zeroReads = 0
                 while (off < head.size) {
                     ioCtx.ensureActive()
                     val n = input.read(head, off, head.size - off)
                     if (n < 0) break
+                    if (n == 0) {
+                        if (++zeroReads > 10_000) {
+                            throw IOException("stalled input stream: $sourceUri")
+                        }
+                        continue
+                    }
+                    zeroReads = 0
                     off += n
                 }
                 headLen = off
@@ -1536,6 +1583,7 @@ class Importer(
         }
         ioCtx.ensureActive()
         reportStage("save")
+        try {
         db.bookDao().insert(
             BookEntity(
                 id = id,
@@ -1553,6 +1601,11 @@ class Importer(
                 contentHash = syncHash
             )
         )
+        } catch (e: Exception) {
+            // No row: the synchronously saved cover would orphan.
+            syncCoverPath?.let { runCatching { File(it).delete() } }
+            throw e
+        }
         if (fastImport) {
             // Deferred content hash (step 2): one streaming pass,
             // off the dialog's critical path. The row update
@@ -1619,11 +1672,17 @@ class Importer(
     private suspend fun computeAndStoreHash(bookId: String, sourceUri: Uri) {
         val digest = MessageDigest.getInstance("SHA-256")
         var total = 0L
+        var zeroReads = 0
         context.contentResolver.openInputStream(sourceUri)?.use { input ->
             val buf = ByteArray(COPY_BUFFER_SIZE)
             while (true) {
                 val n = input.read(buf)
                 if (n < 0) break
+                if (n == 0) {
+                    if (++zeroReads > 10_000) return
+                    continue
+                }
+                zeroReads = 0
                 total += n
                 if (total > MAX_BOOK_BYTES) return
                 digest.update(buf, 0, n)
@@ -1634,7 +1693,7 @@ class Importer(
         when (contentHashChange(current.contentHash, h)) {
             ContentHashChange.FIRST_KNOWN ->
                 db.bookDao().update(current.copy(contentHash = h))
-            ContentHashChange.CHANGED ->
+            ContentHashChange.CHANGED -> {
                 db.bookDao().update(
                     current.copy(
                         contentHash = h,
@@ -1643,6 +1702,11 @@ class Importer(
                         lastAnchor = null
                     )
                 )
+                // Same incomplete-reset hole as the repository:
+                // the ReaderExtras in-section position must not
+                // drag the new content back to the old place.
+                clearSectionPosition(bookId)
+            }
             ContentHashChange.UNCHANGED,
             ContentHashChange.NO_BOOK -> Unit
         }
@@ -1734,6 +1798,8 @@ class Importer(
                 }
             }
         } catch (e: ImportException) {
+            throw e
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             throw ImportException(
@@ -1886,19 +1952,35 @@ class Importer(
         // re-reads the whole picked file, and its loop must notice
         // Cancel instead of running to completion regardless.
         val ioCtx = currentCoroutineContext()
-        runCatching {
+        try {
             val digest = MessageDigest.getInstance("SHA-256")
+            var total = 0L
+            var zeroReads = 0
             context.contentResolver.openInputStream(uri)?.use { input ->
                 val buf = ByteArray(COPY_BUFFER_SIZE)
                 while (true) {
                     ioCtx.ensureActive()
                     val n = input.read(buf)
                     if (n < 0) break
+                    if (n == 0) {
+                        if (++zeroReads > 10_000) return@withContext null
+                        continue
+                    }
+                    zeroReads = 0
+                    total += n
+                    // Same ceiling as the import copy: an oversize
+                    // pick is not a duplicate candidate worth an
+                    // unbounded read.
+                    if (total > MAX_BOOK_BYTES) return@withContext null
                     digest.update(buf, 0, n)
                 }
-            } ?: return@runCatching null
+            } ?: return@withContext null
             digest.digest().joinToString("") { "%02x".format(it) }
-        }.getOrNull()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
     }
 
     /**
@@ -1910,19 +1992,30 @@ class Importer(
      */
     suspend fun sha256OfStoredFile(file: File): String? = withContext(Dispatchers.IO) {
         val ioCtx = currentCoroutineContext()
-        runCatching {
+        try {
+            if (file.length() > MAX_BOOK_BYTES) return@withContext null
             val digest = MessageDigest.getInstance("SHA-256")
+            var zeroReads = 0
             file.inputStream().use { input ->
                 val buf = ByteArray(64 * 1024)
                 while (true) {
                     ioCtx.ensureActive()
                     val n = input.read(buf)
                     if (n < 0) break
+                    if (n == 0) {
+                        if (++zeroReads > 10_000) return@withContext null
+                        continue
+                    }
+                    zeroReads = 0
                     digest.update(buf, 0, n)
                 }
             }
             digest.digest().joinToString("") { "%02x".format(it) }
-        }.getOrNull()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
     }
 
     private fun queryDisplayName(uri: Uri): String? = runCatching {

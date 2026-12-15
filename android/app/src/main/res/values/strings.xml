@@ -84,7 +84,7 @@
     <string name="smart_autoscroll_step">Timed</string>
     <string name="smart_autoscroll_smooth">Continuous</string>
     <string name="smart_autoscroll_interval">Step every (seconds)</string>
-    <string name="smart_autoscroll_step_pct">Step size (% of screen)</string>
+    <string name="smart_autoscroll_step_pct" formatted="false">Step size (% of screen)</string>
     <string name="smart_autoscroll_speed">Continuous speed (px/s)</string>
     <string name="smart_autoscroll_autonext">Go to next section at the end</string>
     <string name="smart_autoscroll_pause">Pause when I scroll</string>
@@ -115,7 +115,7 @@
     <string name="search_books">Search books...</string>
     <string name="favorites_2">Favorites</string>
     <string name="progress">Progress</string>
-    <string name="str_0">0%%</string>
+    <string name="str_0" formatted="false">0%</string>
     <string name="sort_default">Sort: Default</string>
     <string name="recently_added">Recently added</string>
     <string name="last_read">Last read</string>

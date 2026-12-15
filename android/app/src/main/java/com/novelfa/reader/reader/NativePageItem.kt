@@ -692,7 +692,13 @@ internal class NativePageBitmapCache(
     fun park(key: Key, bitmap: Bitmap): Boolean {
         if (closed || bitmap.isRecycled) return false
         if (bitmap.width.toLong() * bitmap.height > MAX_SOFTWARE_PIXELS) return false
-        parked[key] = bitmap
+        // Overwriting an existing entry must free the evicted
+        // bitmap, or it leaks until GC (two items for one page
+        // disposing in sequence park under the same key).
+        val evicted = parked.put(key, bitmap)
+        if (evicted != null && evicted !== bitmap && !evicted.isRecycled) {
+            evicted.recycle()
+        }
         return true
     }
 
@@ -970,6 +976,18 @@ internal fun NativePageItem(
         // re-runs this effect without disposing, so the
         // dispose would never see the replaced bitmap).
         val previousBitmap = bitmap
+        // Cancellation capture (CropEditor/PageThumbnail pattern):
+        // withContext discards the IO result when this effect is
+        // cancelled mid-render (fast fling, mode switch, exit),
+        // so the finished bitmap must be captured inside the
+        // block to be recycled in the catch — otherwise its
+        // native pixels wait for GC. Updated at every pipeline
+        // replacement, so a step throwing after allocation
+        // (e.g. OOM in crop) also frees the live bitmap via
+        // onFailure below.
+        var captured: Bitmap? = null
+        var handedOff = false
+        try {
         // Animated path first: for a GIF page the drawable
         // replaces the bitmap path wholesale. For every other
         // format it returns null immediately (extension check)
@@ -994,11 +1012,13 @@ internal fun NativePageItem(
                 // previous one, so only one full-size bitmap per
                 // item is ever alive.
                 var current = source.renderPage(page, renderWidthPx)
+                captured = current
                 if (viewRotation != 0) {
                     val rotated = rotateBitmap(current, viewRotation)
                     if (rotated !== current) {
                         current.recycle()
                         current = rotated
+                        captured = current
                     }
                 }
                 if (manualCropRect != null) {
@@ -1017,6 +1037,7 @@ internal fun NativePageItem(
                         val cropped = Bitmap.createBitmap(current, l, t, r - l, b - t)
                         current.recycle()
                         current = cropped
+                        captured = current
                     }
                 } else if (cropMargin) {
                     val rect = detectContentRect(current, cropPadH, cropPadV)
@@ -1031,6 +1052,7 @@ internal fun NativePageItem(
                         )
                         current.recycle()
                         current = cropped
+                        captured = current
                     }
                 }
                 // Resize to display size. Vertical mode sizes
@@ -1118,6 +1140,7 @@ internal fun NativePageItem(
                         if (resized !== current) {
                             current.recycle()
                             current = resized
+                            captured = current
                         }
                     }
                 }
@@ -1128,6 +1151,7 @@ internal fun NativePageItem(
                     if (sharp !== current) {
                         current.recycle()
                         current = sharp
+                        captured = current
                     }
                 }
                 // ComicScreen's colour filters, after sharpen:
@@ -1143,6 +1167,7 @@ internal fun NativePageItem(
                     if (gray !== current) {
                         current.recycle()
                         current = gray
+                        captured = current
                     }
                 }
                 if (filterContrast &&
@@ -1152,6 +1177,7 @@ internal fun NativePageItem(
                     if (contrasted !== current) {
                         current.recycle()
                         current = contrasted
+                        captured = current
                     }
                 }
                 if (filterInvert &&
@@ -1161,6 +1187,7 @@ internal fun NativePageItem(
                     if (inverted !== current) {
                         current.recycle()
                         current = inverted
+                        captured = current
                     }
                 }
                 // Dual-page half, LAST: crop/resize/sharpen all
@@ -1182,6 +1209,7 @@ internal fun NativePageItem(
                     if (half !== current) {
                         current.recycle()
                         current = half
+                        captured = current
                     }
                 }
                 current
@@ -1189,6 +1217,7 @@ internal fun NativePageItem(
         }
         rendered.onSuccess {
             bitmap = it
+            handedOff = true
             // A re-render replaces a live bitmap: the replaced
             // one goes now, or every re-render leaks a
             // full-size bitmap beside its replacement. The
@@ -1199,8 +1228,24 @@ internal fun NativePageItem(
             }
         }
         rendered.onFailure {
+            // A pipeline step threw after allocating: free the
+            // live bitmap instead of leaking it beside the
+            // failure screen.
+            val live = captured
+            if (live != null && live !== previousBitmap && !live.isRecycled) {
+                live.recycle()
+            }
             failed = true
             failMessage = it.message ?: it.javaClass.simpleName
+        }
+        } catch (e: CancellationException) {
+            if (!handedOff) {
+                val live = captured
+                if (live != null && live !== previousBitmap && !live.isRecycled) {
+                    live.recycle()
+                }
+            }
+            throw e
         }
     }
     // Hand the bitmap this item owns back when it leaves
