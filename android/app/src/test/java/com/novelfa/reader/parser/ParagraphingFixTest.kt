@@ -83,9 +83,10 @@ class ParagraphingFixTest {
     }
 
     @Test
-    fun txtSingleNewlineLines_becomeParagraphs() {
-        // Phone report 2026-12-13: novel TXT separates paragraphs
-        // with single newlines; blank lines only at chapter breaks.
+    fun txtSingleNewlineLines_brInsideOneBlock() {
+        // Windows behavior (adopted 2026-12-14, phone-confirmed):
+        // one <p> per blank-line block, single-newline lines inside
+        // the block separated by <br/> — no join/split heuristic.
         val dir = tempDir("para-single-")
         try {
             val text = "بخش اول\n\nاو به در نگاه کرد.\n«باید بروم.»\n" +
@@ -94,16 +95,27 @@ class ParagraphingFixTest {
                 text.toByteArray(Charsets.UTF_8), "novel.txt", dir, ::fallback
             )
             val body = book.chapters.joinToString("") { it.file.readText() }
-            assertTrue(body.contains("<p>او به در نگاه کرد.</p>"))
-            assertTrue(body.contains("<p>«باید بروم.»</p>"))
-            assertTrue(body.contains("<p>قلبش تند می‌زد و دست‌هایش می‌لرزید.</p>"))
+            assertTrue(
+                "single-newline lines stay in one block joined by <br/>",
+                body.contains(
+                    "<p>او به در نگاه کرد.<br/>«باید بروم.»<br/>" +
+                        "قلبش تند می‌زد و دست‌هایش می‌لرزید.</p>"
+                )
+            )
+            assertTrue(
+                "blank line starts a new paragraph",
+                body.contains("<p>ادامه دارد.</p>")
+            )
         } finally {
             dir.deleteRecursively()
         }
     }
 
     @Test
-    fun txtHardWrappedLines_stayJoined() {
+    fun txtHardWrappedLines_brInsideOneBlock() {
+        // Same Windows rule: a hard-wrapped continuation is just
+        // another line of the block, kept with <br/> (pre-wrap),
+        // never merged into the previous line with a space.
         val dir = tempDir("para-wrap-")
         try {
             val long1 = "این یک خط بسیار طولانی از یک فایل متنی قدیمی است که در ستون هشتاد حرفی " +
@@ -114,9 +126,12 @@ class ParagraphingFixTest {
             )
             val body = book.chapters.joinToString("") { it.file.readText() }
             assertTrue(
-                "hard-wrapped continuation must join its paragraph",
-                body.contains("ادامه‌اش در خط بعدی")
+                "hard-wrapped continuation stays in the same <p> after <br/>",
+                body.contains(
+                    "<p>$long1<br/>در خط بعدی می‌آید و جمله تمام می‌شود.</p>"
+                )
             )
+            assertTrue(body.contains("<p>پاراگراف دوم اینجاست.</p>"))
         } finally {
             dir.deleteRecursively()
         }

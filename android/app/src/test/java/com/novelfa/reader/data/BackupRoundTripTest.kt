@@ -1,6 +1,9 @@
 package com.novelfa.reader.data
 
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
 import androidx.test.core.app.ApplicationProvider
 import com.novelfa.reader.NovelfaApplication
 import java.io.ByteArrayInputStream
@@ -10,6 +13,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -27,6 +31,57 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = NovelfaApplication::class)
 class BackupRoundTripTest {
+
+    /**
+     * Isolation (mirrors XpBackupAuditRobolectricTest): the whole
+     * suite shares one DataStore, one Room DB, the rank bridge's
+     * static cache and the reading-records singleton, so leftover
+     * finished books / a raised finished-books floor / ledger XP
+     * from earlier tests made rankAfter and the floor assertions
+     * order-dependent (passed alone, failed in the full suite).
+     */
+    @Before
+    fun setUp() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val app = context.applicationContext as NovelfaApplication
+        val prefs = PrefsStore(context.applicationContext)
+        // Drain async bridge writes first, or they can land after
+        // the reset below.
+        PrefsStoreRankPrefs(prefs).flush()
+        clearBridgeSharedCache()
+        // Remove the rank/XP/profile keys outright — the finished
+        // floor and max rank are monotonic through the public API,
+        // so only deleting the keys resets them. PrefsStore's
+        // DataStore delegate is file-private; reach it reflectively
+        // (test-only, same spirit as the bridge-cache clear).
+        @Suppress("UNCHECKED_CAST")
+        val dataStore = Class.forName("com.novelfa.reader.data.PrefsStoreKt")
+            .getDeclaredMethod("getDataStore", Context::class.java)
+            .apply { isAccessible = true }
+            .invoke(null, context.applicationContext) as DataStore<Preferences>
+        dataStore.edit { p ->
+            p.remove(PrefsStore.MAX_RANK)
+            p.remove(PrefsStore.FINISHED_BOOKS_RESTORED)
+            p.remove(PrefsStore.TOTAL_XP)
+            p.remove(PrefsStore.XP_LEDGER)
+            p.remove(PrefsStore.XP_PENDING)
+            p.remove(PrefsStore.SECRET_THEMES)
+            p.remove(PrefsStore.PROFILE_NAME)
+        }
+        val dao = app.db.bookDao()
+        dao.allBooks().first().forEach { dao.delete(it) }
+        File(context.filesDir, "reading_records.json").delete()
+        File(context.filesDir, "reading_records.json.tmp").delete()
+        ReadingRecordStore.resetInstanceForTests()
+    }
+
+    /** Drop PrefsStoreRankPrefs' static shared cache. */
+    private fun clearBridgeSharedCache() {
+        val field = PrefsStoreRankPrefs::class.java.getDeclaredField("sharedCache")
+            .apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        (field.get(null) as MutableMap<String, String>).clear()
+    }
 
     @Test
     fun export_wipe_apply_restoresProfileAndPosition() = runBlocking {
