@@ -2,6 +2,8 @@ package com.novelfa.reader.reader
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
+import android.graphics.Rect
 import android.graphics.ImageDecoder
 import android.graphics.drawable.Animatable
 import android.graphics.drawable.Drawable
@@ -637,30 +639,48 @@ internal class CbzNativeSource(
         }.getOrDefault(0)
     }
 
+    /**
+     * Centre-crops a thumbnail bitmap to at most 2:1
+     * height:width (the drawer cell is 64x96dp, overview
+     * ~0.7 aspect, scrub fits) and recycles the original
+     * when it actually crops. Tall strips keep their full
+     * decoded width this way instead of being sampled down
+     * to a height cap.
+     */
+    private fun cropThumbCentre(bitmap: Bitmap): Bitmap {
+        val maxH = bitmap.width * 2
+        if (bitmap.height <= maxH) return bitmap
+        val top = (bitmap.height - maxH) / 2
+        val cropped = runCatching {
+            Bitmap.createBitmap(bitmap, 0, top, bitmap.width, maxH)
+        }.getOrNull() ?: return bitmap
+        if (cropped !== bitmap) bitmap.recycle()
+        return cropped
+    }
+
     override fun thumbnail(index: Int, targetWidthPx: Int): Bitmap? {
         synchronized(lock) {
             if (index < 0 || index >= entries.size) return null
             if (isAvifEntry(entries[index])) {
                 val bytes = avifBytes(entries[index]) ?: return null
                 val decoded = AvifDecoder.decode(bytes) ?: return null
-                // Same caps as the sampled path below: width near
-                // the target (within 2x, so the scrub preview
-                // stays crisp) and height under the 1200px cap.
+                // Scale by WIDTH only, then crop the centre
+                // slice (see sampled path below): scaling a
+                // tall strip to a height cap shrinks its width
+                // to ~50px and the drawer upscales it blurry.
                 // libavif has no sampled decode, so the full
                 // frame decodes first and scales down here.
-                if (decoded.width <= targetWidthPx * 2 &&
-                    decoded.height <= 1200
-                ) {
-                    return decoded
-                }
+                // Crop first so resizeBox never resamples a
+                // full tall strip just to throw most away.
+                val cropped = cropThumbCentre(decoded)
                 val scale = minOf(
-                    targetWidthPx * 2.0 / decoded.width,
-                    1200.0 / decoded.height
+                    1.0, targetWidthPx * 2.0 / cropped.width
                 )
-                val tw = (decoded.width * scale).toInt().coerceAtLeast(1)
-                val th = (decoded.height * scale).toInt().coerceAtLeast(1)
-                val scaled = resizeBox(decoded, tw, th)
-                if (scaled !== decoded) decoded.recycle()
+                if (scale >= 1.0) return cropped
+                val tw = (cropped.width * scale).toInt().coerceAtLeast(1)
+                val th = (cropped.height * scale).toInt().coerceAtLeast(1)
+                val scaled = resizeBox(cropped, tw, th)
+                if (scaled !== cropped) cropped.recycle()
                 return scaled
             }
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -670,26 +690,72 @@ internal class CbzNativeSource(
                 }
             }
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-            // Sample down until the width is near the target
-            // (within 2x, so the scrub preview stays crisp)
-            // AND the height fits the 1200px cap — a tall strip
-            // sampled by width alone would still be a 480x4800
-            // bitmap, and a grid of those is an OOM.
+            // Sample by WIDTH only (within 2x of target, so
+            // the thumbnail stays crisp at drawer size). The
+            // old height cap (1200px) was the blur bug: a
+            // 900x16000 manhwa strip sampled x16 to fit the
+            // cap, leaving a 56px-wide bitmap that the 64dp
+            // drawer cell upscaled ~3x (reported 2026-12-15,
+            // Koma sharp / Novelfa blurry). Tall pages instead
+            // decode only their centre slice — the part
+            // ContentScale.Crop would show anyway — via
+            // BitmapRegionDecoder, so no giant bitmap ever
+            // materialises; formats without region decode
+            // fall back to a sampled decode + centre crop,
+            // with extra sampling only past a 4000px height.
             var sample = 1
-            while ((bounds.outWidth / sample > targetWidthPx * 2 ||
-                bounds.outHeight / sample > 1200) && sample < 64
+            while (bounds.outWidth / sample > targetWidthPx * 2 &&
+                sample < 64
             ) {
                 sample *= 2
             }
+            val regionH = minOf(bounds.outHeight, bounds.outWidth * 2)
+            val regionTop = (bounds.outHeight - regionH) / 2
             val opts = BitmapFactory.Options().apply {
                 inSampleSize = sample
                 inPreferQualityOverSpeed = true
             }
-            val decoded = runCatching {
-                store.openEntry(entries[index])?.use { stream ->
-                    BitmapFactory.decodeStream(stream, null, opts)
+            var decoded: Bitmap? = null
+            if (regionH < bounds.outHeight) {
+                decoded = runCatching {
+                    store.openEntry(entries[index])?.use { stream ->
+                        val decoder = BitmapRegionDecoder.newInstance(
+                            stream, false
+                        ) ?: return@use null
+                        try {
+                            decoder.decodeRegion(
+                                Rect(
+                                    0, regionTop,
+                                    bounds.outWidth, regionTop + regionH
+                                ),
+                                opts
+                            )
+                        } finally {
+                            decoder.recycle()
+                        }
+                    }
+                }.getOrNull()
+            }
+            if (decoded == null) {
+                var fallbackSample = sample
+                while (bounds.outHeight / fallbackSample > 4000 &&
+                    fallbackSample < 64
+                ) {
+                    fallbackSample *= 2
                 }
-            }.getOrNull() ?: return null
+                val fallbackOpts = BitmapFactory.Options().apply {
+                    inSampleSize = fallbackSample
+                    inPreferQualityOverSpeed = true
+                }
+                val full = runCatching {
+                    store.openEntry(entries[index])?.use { stream ->
+                        BitmapFactory.decodeStream(
+                            stream, null, fallbackOpts
+                        )
+                    }
+                }.getOrNull() ?: return null
+                decoded = cropThumbCentre(full)
+            }
             val degrees = exifDegrees(entries[index])
             if (degrees == 0) return decoded
             val rotated = rotateBitmap(decoded, degrees)

@@ -2505,6 +2505,41 @@ object HtmlBuilder {
             return o ? (o.chap + ':' + o.s + '-' + o.e) : '';
         } catch (e) { return ''; }
     };
+    // Wrap [s,e) char offsets of root in highlight marks, ONE mark
+    // per text-node segment. A single mark around a multi-paragraph
+    // range cannot use surroundContents (partially selected nodes
+    // throw), and the old extractContents fallback stuffed block
+    // elements inside an inline <mark>: Chromium then paints the
+    // inline background only on inline fragments, so the fill
+    // vanished while mark.rdr-hl{color:#000} stayed — highlighted
+    // text turned near-black on the dark theme (user video
+    // 2026-12-15). Segment marks share one data-hl id.
+    function wrapOffsets(root, s, e, color, id) {
+        var nodes = textNodes(root), pos = 0, segs = [];
+        for (var ni = 0; ni < nodes.length; ni++) {
+            var len = nodes[ni].nodeValue.length;
+            var a = Math.max(s, pos), b = Math.min(e, pos + len);
+            if (b > a) segs.push([nodes[ni], a - pos, b - pos]);
+            pos += len;
+            if (pos >= e) break;
+        }
+        // Reverse order: splitting a later node never shifts the
+        // node references/offsets of earlier segments.
+        for (var i = segs.length - 1; i >= 0; i--) {
+            var node = segs[i][0], so = segs[i][1], eo = segs[i][2];
+            if (!node.parentNode) continue;
+            var target = node;
+            if (so > 0) target = node.splitText(so);
+            if (eo - so < target.nodeValue.length) target.splitText(eo - so);
+            var mark = document.createElement('mark');
+            mark.className = 'rdr-hl';
+            mark.setAttribute('data-hl', id);
+            mark.style.backgroundColor = color;
+            target.parentNode.replaceChild(mark, target);
+            mark.appendChild(target);
+        }
+        return segs.length;
+    }
     window.rdrHighlightSelection = function (color) {
         try {
             var sel = window.getSelection();
@@ -2512,14 +2547,12 @@ object HtmlBuilder {
             var range = sel.getRangeAt(0);
             var o = offsetsForRange(range);
             if (!o) return '';
-            var mark = document.createElement('mark');
-            mark.className = 'rdr-hl';
-            mark.setAttribute('data-hl', o.chap + ':' + o.s + '-' + o.e);
-            mark.style.backgroundColor = color;
-            try { range.surroundContents(mark); }
-            catch (e2) { var f = range.extractContents(); mark.appendChild(f); range.insertNode(mark); }
+            var div = chapDiv(o.chap);
+            var strip = div.querySelector ? div.querySelector('.rdr-strip') : null;
+            var id = o.chap + ':' + o.s + '-' + o.e;
+            if (!wrapOffsets(strip ? strip : div, o.s, o.e, color, id)) return '';
             sel.removeAllRanges();
-            return o.chap + ':' + o.s + '-' + o.e;
+            return id;
         } catch (e) { return ''; }
     };
     window.rdrApplyHighlights = function (json) {
@@ -2555,41 +2588,29 @@ object HtmlBuilder {
             }
             var strip = div.querySelector ? div.querySelector('.rdr-strip') : null;
             var root = strip ? strip : div;
-            var nodes = textNodes(root), pos = 0, si = -1, ei = -1, so = 0, eo = 0;
-            for (var ni = 0; ni < nodes.length; ni++) {
-                var len = nodes[ni].nodeValue.length;
-                if (si < 0 && pos + len > hl.s) { si = ni; so = hl.s - pos; }
-                if (pos + len >= hl.e) { ei = ni; eo = hl.e - pos; break; }
-                pos += len;
-            }
-            if (si < 0 || ei < 0) continue;
             try {
-                var range = document.createRange();
-                range.setStart(nodes[si], so);
-                range.setEnd(nodes[ei], eo);
-                var mark = document.createElement('mark');
-                mark.className = 'rdr-hl';
-                mark.setAttribute('data-hl', hl.ch + ':' + hl.s + '-' + hl.e);
-                mark.style.backgroundColor = hl.c;
-                try { range.surroundContents(mark); }
-                catch (e2) { var f2 = range.extractContents(); mark.appendChild(f2); range.insertNode(mark); }
+                wrapOffsets(root, hl.s, hl.e, hl.c, hl.ch + ':' + hl.s + '-' + hl.e);
             } catch (e3) { }
         }
         return 'ok';
     };
     window.rdrSetHighlightColor = function (id, color) {
-        var m = document.querySelector('mark.rdr-hl[data-hl="' + id + '"]');
-        if (!m) return 'miss';
-        m.style.backgroundColor = color;
+        // One highlight = many segment marks sharing the id.
+        var ms = document.querySelectorAll('mark.rdr-hl[data-hl="' + id + '"]');
+        if (!ms.length) return 'miss';
+        for (var i = 0; i < ms.length; i++) ms[i].style.backgroundColor = color;
         return 'ok';
     };
     window.rdrRemoveHighlight = function (id) {
-        var m = document.querySelector('mark.rdr-hl[data-hl="' + id + '"]');
-        if (!m) return 'miss';
-        var p = m.parentNode;
-        while (m.firstChild) p.insertBefore(m.firstChild, m);
-        p.removeChild(m);
-        if (p.normalize) p.normalize();
+        var ms = document.querySelectorAll('mark.rdr-hl[data-hl="' + id + '"]');
+        if (!ms.length) return 'miss';
+        for (var i = ms.length - 1; i >= 0; i--) {
+            var m = ms[i], p = m.parentNode;
+            if (!p) continue;
+            while (m.firstChild) p.insertBefore(m.firstChild, m);
+            p.removeChild(m);
+            if (p.normalize) p.normalize();
+        }
         return 'ok';
     };
     window.__rdrAfterBuild = function () {

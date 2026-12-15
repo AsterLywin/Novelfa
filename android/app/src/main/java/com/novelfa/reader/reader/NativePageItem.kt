@@ -56,7 +56,13 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.flow.first
@@ -416,7 +422,9 @@ internal fun CropEditorDialog(
 }
 
 /**
- * A cheap page thumbnail (scrub preview, overview grid):
+ * A cheap page thumbnail (scrub preview, overview grid,
+ * thumbnail drawer; 320px target covers the 64dp drawer
+ * cell and ~110dp overview cell at x3 density):
  * a sampled decode through the source's thumbnail path —
  * never the full pipeline — recycled when the cell leaves
  * composition. The dispose read is live on purpose (same
@@ -446,7 +454,7 @@ internal fun PageThumbnail(
         var handedOff = false
         try {
             decoded = withContext(Dispatchers.IO) {
-                runCatching { source.thumbnail(page, 240) }.getOrNull()
+                runCatching { source.thumbnail(page, 320) }.getOrNull()
                     .also { decoded = it }
             }
             thumb = decoded
@@ -796,8 +804,23 @@ internal fun NativePageItem(
     // separately (onDoubleTap): the viewer drops the pending
     // toggle ONLY for a confirmed double-tap, never for a
     // second tap on its own (see the viewer note).
-    onTap: () -> Unit = {},
+    // Screen fractions (0..1) of the tap, for tap zones.
+    onTap: (Float, Float) -> Unit = { _, _ -> },
     onDoubleTap: () -> Unit = {},
+    // Mihon long-tap action, fired by the passive observer
+    // on the outer Box below (never consumes, so scroll,
+    // pinch and tap are untouched). The viewer decides what
+    // it does; "none" there makes this a no-op.
+    onLongTap: () -> Unit = {},
+    // Mihon zoom settings, handed to ZoomablePageContainer
+    // (see there). Defaults = the old behaviour.
+    doubleTapZoomEnabled: Boolean = true,
+    doubleTapZoomAnimMs: Int = 120,
+    zoomStartPosition: String = "center",
+    navigatePan: Boolean = false,
+    effectiveRtl: Boolean = true,
+    tapActionFor: (Float, Float) -> Int = { _, _ -> 0 },
+    onNavigatePan: () -> Unit = {},
     // Per-page-box finger zoom (see ZoomablePageContainer):
     // a paged box remembers its own zoom state, and a strip
     // box renders the ONE shared strip state the viewer owns
@@ -1308,11 +1331,120 @@ internal fun NativePageItem(
     // loop as well; handlePageTap ignores a second report
     // while a toggle is pending, so a tap that reaches
     // both surfaces is still a single toggle.
+    // Tap position + long-tap observer (Mihon, 2026-12-15):
+    // a passive Initial-pass listener that never consumes —
+    // the stripTouchObserver pattern — records where the
+    // finger went down (the clickable below reports it as
+    // screen fractions for the tap zones) and fires the
+    // long-tap action when one finger stays put past the
+    // long-press timeout. A drag, a second finger or a
+    // release cancels it, so scroll/pinch/tap behave exactly
+    // as before; the zoomable branches still report their
+    // own tap too, and the viewer's pending guard keeps a
+    // tap that reaches both surfaces a single action.
+    val itemWindowPos = remember { mutableStateOf(Offset.Zero) }
+    val lastDownPos = remember { mutableStateOf(Offset.Zero) }
+    val onLongTapState = rememberUpdatedState(onLongTap)
+    // Set when a long press fires, so the clickable below
+    // swallows that gesture's release instead of also
+    // reporting it as a tap.
+    val suppressNextClick = remember { mutableStateOf(false) }
     Box(
-        modifier = Modifier.clickable(
-            indication = null,
-            interactionSource = remember { MutableInteractionSource() }
-        ) { onTap() }
+        modifier = Modifier
+            .onGloballyPositioned {
+                itemWindowPos.value = it.positionInWindow()
+            }
+            .pointerInput(Unit) {
+                val slop = viewConfiguration.touchSlop
+                val longPressMs = viewConfiguration.longPressTimeoutMillis
+                awaitPointerEventScope {
+                    while (true) {
+                        // Wait for a fresh single-finger down.
+                        var downPos: Offset? = null
+                        while (downPos == null) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val pressed = event.changes.filter { it.pressed }
+                            when {
+                                pressed.size == 1 -> {
+                                    downPos = pressed[0].position
+                                    lastDownPos.value = downPos
+                                }
+                                pressed.size >= 2 -> {
+                                    // A pinch: wait it out, so a
+                                    // lifting finger is never read
+                                    // as a fresh down.
+                                    while (true) {
+                                        val e = awaitPointerEvent(
+                                            PointerEventPass.Initial
+                                        )
+                                        if (e.changes.none { it.pressed }) break
+                                    }
+                                }
+                            }
+                        }
+                        // Long-press watch: release, a drag past
+                        // slop, or a second finger cancels.
+                        var cancelled = false
+                        var released = false
+                        val timedOut = withTimeoutOrNull(longPressMs) {
+                            while (true) {
+                                val event = awaitPointerEvent(
+                                    PointerEventPass.Initial
+                                )
+                                val pressed = event.changes.filter { it.pressed }
+                                if (pressed.isEmpty()) {
+                                    released = true
+                                    break
+                                }
+                                if (pressed.size >= 2 ||
+                                    (pressed[0].position - downPos)
+                                        .getDistance() > slop
+                                ) {
+                                    cancelled = true
+                                    break
+                                }
+                            }
+                        } == null
+                        if (timedOut && !cancelled && !released) {
+                            suppressNextClick.value = true
+                            onLongTapState.value()
+                        }
+                        // Wait for every finger up before the
+                        // next gesture, so one long press fires
+                        // once and its release is not a new down.
+                        if (!released) {
+                            while (true) {
+                                val event = awaitPointerEvent(
+                                    PointerEventPass.Initial
+                                )
+                                if (event.changes.none { it.pressed }) break
+                            }
+                        }
+                    }
+                }
+            }
+            .clickable(
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() }
+            ) {
+                if (suppressNextClick.value) {
+                    suppressNextClick.value = false
+                    return@clickable
+                }
+                val fracX = if (screenWidthPx > 0) {
+                    ((itemWindowPos.value.x + lastDownPos.value.x) /
+                        screenWidthPx).coerceIn(0f, 1f)
+                } else {
+                    0.5f
+                }
+                val fracY = if (screenHeightPx > 0) {
+                    ((itemWindowPos.value.y + lastDownPos.value.y) /
+                        screenHeightPx).coerceIn(0f, 1f)
+                } else {
+                    0.5f
+                }
+                onTap(fracX, fracY)
+            }
     ) {
     when {
         drawable != null -> {
@@ -1461,6 +1593,15 @@ internal fun NativePageItem(
                     stripPageIndex = page,
                     onDoubleTap = onDoubleTap,
                     onTap = onTap,
+                    doubleTapZoomEnabled = doubleTapZoomEnabled,
+                    doubleTapZoomAnimMs = doubleTapZoomAnimMs,
+                    zoomStartPosition = zoomStartPosition,
+                    navigatePan = navigatePan,
+                    effectiveRtl = effectiveRtl,
+                    screenWidthPx = screenWidthPx,
+                    screenHeightPx = screenHeightPx,
+                    tapActionFor = tapActionFor,
+                    onNavigatePan = onNavigatePan,
                 ) {
                     AnimatedPageImage(
                         rotation = viewRotation.toFloat(),
@@ -1641,6 +1782,15 @@ internal fun NativePageItem(
                                         edgeHandoff = false,
                                         onDoubleTap = onDoubleTap,
                                         onTap = onTap,
+                    doubleTapZoomEnabled = doubleTapZoomEnabled,
+                    doubleTapZoomAnimMs = doubleTapZoomAnimMs,
+                    zoomStartPosition = zoomStartPosition,
+                    navigatePan = navigatePan,
+                    effectiveRtl = effectiveRtl,
+                    screenWidthPx = screenWidthPx,
+                    screenHeightPx = screenHeightPx,
+                    tapActionFor = tapActionFor,
+                    onNavigatePan = onNavigatePan,
                                     ) {
                                         Image(
                                             bitmap = bmp.asImageBitmap(),
@@ -1682,6 +1832,15 @@ internal fun NativePageItem(
                     edgeHandoff = true,
                     onDoubleTap = onDoubleTap,
                     onTap = onTap,
+                    doubleTapZoomEnabled = doubleTapZoomEnabled,
+                    doubleTapZoomAnimMs = doubleTapZoomAnimMs,
+                    zoomStartPosition = zoomStartPosition,
+                    navigatePan = navigatePan,
+                    effectiveRtl = effectiveRtl,
+                    screenWidthPx = screenWidthPx,
+                    screenHeightPx = screenHeightPx,
+                    tapActionFor = tapActionFor,
+                    onNavigatePan = onNavigatePan,
                 ) {
                     Image(
                         bitmap = bmp.asImageBitmap(),

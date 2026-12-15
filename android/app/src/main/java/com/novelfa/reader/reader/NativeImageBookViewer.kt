@@ -26,7 +26,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -590,6 +592,66 @@ internal fun PdfSearchOverlay(
     }
 }
 
+/**
+ * Mihon tap zones: classify a tap by its screen fractions
+ * into -1 (previous), 0 (menu / chrome toggle) or 1 (next).
+ * Layouts: "default" thirds, "lshape" diagonal L zones with
+ * a centre menu box, "edge" narrow screen edges, "rightleft"
+ * halves with a narrow centre menu column so the chrome
+ * stays reachable. In paged mode the zones run across the
+ * width; in the strip, default/edge run down the height
+ * (top = previous, bottom = next) and the other two keep
+ * their shape. The reading-start side (right in RTL, left
+ * in LTR) is previous; [invert] swaps previous/next.
+ */
+internal fun comicTapAction(
+    layout: String,
+    fracX: Float,
+    fracY: Float,
+    isPaged: Boolean,
+    effectiveRtl: Boolean,
+    invert: Boolean
+): Int {
+    // Position along the reading axis, 0 at the reading
+    // start: paged RTL starts at the right edge, the strip
+    // starts at the top.
+    val axis = when {
+        !isPaged && (layout == "default" || layout == "edge") -> fracY
+        effectiveRtl -> 1f - fracX
+        else -> fracX
+    }
+    val action = when (layout) {
+        "edge" -> when {
+            axis < 0.15f -> -1
+            axis > 0.85f -> 1
+            else -> 0
+        }
+        "rightleft" -> when {
+            axis < 0.42f -> -1
+            axis > 0.58f -> 1
+            else -> 0
+        }
+        "lshape" -> {
+            // Centre menu box; outside it, the diagonal
+            // splits previous (start/top side) from next.
+            val inCentre = fracX in 0.34f..0.66f && fracY in 0.34f..0.66f
+            if (inCentre) {
+                0
+            } else {
+                val diag = if (effectiveRtl) (1f - fracX) + fracY
+                else fracX + fracY
+                if (diag < 1f) -1 else 1
+            }
+        }
+        else -> when {
+            axis < 1f / 3f -> -1
+            axis > 2f / 3f -> 1
+            else -> 0
+        }
+    }
+    return if (invert) -action else action
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NativeImageBookViewer(
@@ -648,6 +710,21 @@ internal fun NativeImageBookViewer(
     val immersiveMode by prefs.comicImmersiveMode.collectAsState(initial = false)
     val showStatusOverlay by prefs.comicShowStatusOverlay.collectAsState(initial = true)
     val orientationLock by prefs.comicOrientationLock.collectAsState(initial = "auto")
+    // Mihon reader settings (see PrefsStore): tap zones,
+    // long tap, transitions, double-tap zoom, navigate pan,
+    // split wide, dual invert, brightness, mode toast.
+    val tapZoneLayout by prefs.comicTapZoneLayout.collectAsState(initial = "default")
+    val invertTapZones by prefs.comicInvertTapZones.collectAsState(initial = false)
+    val longTapAction by prefs.comicLongTapAction.collectAsState(initial = "none")
+    val pageTransitions by prefs.comicPageTransitions.collectAsState(initial = true)
+    val doubleTapZoom by prefs.comicDoubleTapZoom.collectAsState(initial = true)
+    val doubleTapZoomSpeed by prefs.comicDoubleTapZoomSpeed.collectAsState(initial = 120)
+    val zoomStartPosition by prefs.comicZoomStartPosition.collectAsState(initial = "center")
+    val navigatePan by prefs.comicNavigatePan.collectAsState(initial = false)
+    val splitWidePages by prefs.comicSplitWidePages.collectAsState(initial = false)
+    val dualInvertOrder by prefs.comicDualInvertOrder.collectAsState(initial = false)
+    val brightness by prefs.comicBrightness.collectAsState(initial = 0)
+    val showModeToast by prefs.comicShowModeToast.collectAsState(initial = false)
     // Koma per-series profiles: identity is the collection, else
     // the title minus chapter/volume numbering (comicSeriesKey).
     val perSeriesProfiles by prefs.comicPerSeriesProfiles
@@ -1032,8 +1109,38 @@ internal fun NativeImageBookViewer(
             dualPairsSolo = dualSoloCover
         }
     }
-    val pagerPageCount =
-        if (dualPage && dualPairs != null) dualPairs!!.size else pageCount
+    // Split wide pages (Mihon): single paged mode only —
+    // dual mode already splits a wide page across its pair,
+    // so the two never stack. Items are computed on IO like
+    // the pairs, only while the switch is on, and rebuilt
+    // when the reading direction flips (the halves swap
+    // reading order with it).
+    var splitItems by remember { mutableStateOf<List<SplitWideItem>?>(null) }
+    var splitItemsFor by remember { mutableStateOf<NativePageSource?>(null) }
+    var splitItemsRtl by remember { mutableStateOf<Boolean?>(null) }
+    val useSplit = splitWidePages && !dualPage && splitItems != null
+    LaunchedEffect(source, splitWidePages, dualPage, pageCount, effectiveRtl) {
+        val src = source ?: return@LaunchedEffect
+        if (!splitWidePages || dualPage || pageCount <= 0) return@LaunchedEffect
+        if (splitItemsFor === src && splitItemsRtl == effectiveRtl &&
+            splitItems != null
+        ) return@LaunchedEffect
+        val items = withContext(Dispatchers.IO) {
+            runCatching {
+                buildSplitWideItems(src, pageCount, effectiveRtl)
+            }.getOrNull()
+        }
+        if (items != null) {
+            splitItems = items
+            splitItemsFor = src
+            splitItemsRtl = effectiveRtl
+        }
+    }
+    val pagerPageCount = when {
+        dualPage && dualPairs != null -> dualPairs!!.size
+        useSplit -> splitItems!!.size
+        else -> pageCount
+    }
 
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialPage)
     // One-canvas strip zoom (2026-11-05): ONE shared state for
@@ -1266,12 +1373,12 @@ internal fun NativeImageBookViewer(
                 // target (a page) maps to its pair; when pairs
                 // are not computed yet the correction effect
                 // below lands it once they are.
-                val pagerTarget =
-                    if (dualPage && dualPairs != null) {
+                val pagerTarget = when {
+                    dualPage && dualPairs != null ->
                         pairIndexForPage(dualPairs!!, target)
-                    } else {
-                        target
-                    }
+                    useSplit -> splitIndexForPage(splitItems!!, target)
+                    else -> target
+                }
                 runCatching { pagerState.scrollToPage(pagerTarget) }
             } else {
                 // Exact strip offset (ComicScreen's fractional
@@ -1347,7 +1454,7 @@ internal fun NativeImageBookViewer(
     // correction effect below lands the pager on the right pair.
     // (The strip's leading-edge display update below is NOT
     // skipped: the landing position still has a leading edge.)
-    LaunchedEffect(listState, pagerState, pageCount, isPaged, dualPage, dualPairs) {
+    LaunchedEffect(listState, pagerState, pageCount, isPaged, dualPage, dualPairs, useSplit, splitItems) {
         if (pageCount <= 0) return@LaunchedEffect
         var first = true
         // Strip scroll direction, for the leading edge (see
@@ -1367,10 +1474,14 @@ internal fun NativeImageBookViewer(
                 // last spread saves page N-1 and the book can
                 // complete; the anchor page (currentPage) stays
                 // the pair's first page for XP, chapters and crop.
-                val page = if (dualPage && dualPairs != null) {
-                    dualPairs!!.getOrNull(pagerIdx)?.lastPage ?: return@collect
-                } else {
-                    pagerIdx
+                val page = when {
+                    dualPage && dualPairs != null ->
+                        dualPairs!!.getOrNull(pagerIdx)?.lastPage
+                            ?: return@collect
+                    useSplit ->
+                        splitItems!!.getOrNull(pagerIdx)?.page
+                            ?: return@collect
+                    else -> pagerIdx
                 }
                 if (page in 0 until pageCount) {
                     currentPage = page
@@ -1461,17 +1572,22 @@ internal fun NativeImageBookViewer(
     // toggle, and the tracking effect above would save it as a
     // page number. The skipped first emission above is what makes
     // this race-free in either effect order.
-    LaunchedEffect(dualPage, dualPairs, isPaged) {
+    LaunchedEffect(dualPage, dualPairs, isPaged, useSplit, splitItems) {
         if (!isPaged || pageCount <= 0) return@LaunchedEffect
-        if (dualPage && dualPairs != null) {
-            val target = pairIndexForPage(dualPairs!!, currentPage)
-            if (pagerState.currentPage != target) {
-                runCatching { pagerState.scrollToPage(target) }
-            }
-        } else if (!dualPage) {
-            if (pagerState.currentPage != currentPage) {
-                runCatching { pagerState.scrollToPage(currentPage) }
-            }
+        // Split: land on the current page's first-read half.
+        // (Toggling split while sitting on a second half
+        // lands back on its first half — the page is kept,
+        // the half is not, like the dual landing keeping
+        // the spread.)
+        val target = when {
+            dualPage && dualPairs != null ->
+                pairIndexForPage(dualPairs!!, currentPage)
+            useSplit -> splitIndexForPage(splitItems!!, currentPage)
+            !dualPage && !splitWidePages -> currentPage
+            else -> return@LaunchedEffect
+        }
+        if (pagerState.currentPage != target) {
+            runCatching { pagerState.scrollToPage(target) }
         }
     }
 
@@ -1499,12 +1615,19 @@ internal fun NativeImageBookViewer(
     // spread is its second page, so currentPage > 0 alone would
     // leave the button enabled-but-dead there), next exists while
     // the furthest page on screen is not the last page.
-    val canPrev = if (isPaged && dualPage && dualPairs != null) {
-        pairIndexForPage(dualPairs!!, currentPage) > 0
-    } else {
-        currentPage > 0
+    val canPrev = when {
+        isPaged && dualPage && dualPairs != null ->
+            pairIndexForPage(dualPairs!!, currentPage) > 0
+        // Split: the second half of the first page can still
+        // step back to its first half.
+        isPaged && useSplit -> pagerState.currentPage > 0
+        else -> currentPage > 0
     }
-    val canNext = progressPage < pageCount - 1
+    val canNext = if (isPaged && useSplit) {
+        pagerState.currentPage < splitItems!!.size - 1
+    } else {
+        progressPage < pageCount - 1
+    }
 
     fun closeViewer() {
         scope.launch {
@@ -1630,20 +1753,28 @@ internal fun NativeImageBookViewer(
             if (isPaged) {
                 // Dual: the pager moves in pairs, so a jump to a
                 // page lands on its pair (never a half pair).
-                val pagerTarget =
-                    if (dualPage && dualPairs != null) {
+                val pagerTarget = when {
+                    dualPage && dualPairs != null ->
                         pairIndexForPage(dualPairs!!, target)
-                    } else {
-                        target
-                    }
+                    useSplit -> splitIndexForPage(splitItems!!, target)
+                    else -> target
+                }
+                // Page transitions off (Mihon): every turn
+                // and jump lands instantly, no glide.
                 runCatching {
-                    if (animate) pagerState.animateScrollToPage(pagerTarget)
-                    else pagerState.scrollToPage(pagerTarget)
+                    if (animate && pageTransitions) {
+                        pagerState.animateScrollToPage(pagerTarget)
+                    } else {
+                        pagerState.scrollToPage(pagerTarget)
+                    }
                 }
             } else {
                 runCatching {
-                    if (animate) listState.animateScrollToItem(target)
-                    else listState.scrollToItem(target)
+                    if (animate && pageTransitions) {
+                        listState.animateScrollToItem(target)
+                    } else {
+                        listState.scrollToItem(target)
+                    }
                 }
             }
         }
@@ -1665,9 +1796,36 @@ internal fun NativeImageBookViewer(
                     val dir = if (target > currentPage) 1 else -1
                     val cur = pairIndexForPage(pairs, currentPage)
                     val next = (cur + dir).coerceIn(0, pairs.size - 1)
-                    runCatching { pagerState.animateScrollToPage(next) }
+                    runCatching {
+                        if (pageTransitions) {
+                            pagerState.animateScrollToPage(next)
+                        } else {
+                            pagerState.scrollToPage(next)
+                        }
+                    }
+                } else if (useSplit) {
+                    // Split: step by ITEM, so next from a wide
+                    // page's first half lands on its second
+                    // half, not the next page. Direction from
+                    // the requested page, like dual above.
+                    val dir = if (target > currentPage) 1 else -1
+                    val next = (pagerState.currentPage + dir)
+                        .coerceIn(0, splitItems!!.size - 1)
+                    runCatching {
+                        if (pageTransitions) {
+                            pagerState.animateScrollToPage(next)
+                        } else {
+                            pagerState.scrollToPage(next)
+                        }
+                    }
                 } else {
-                    runCatching { pagerState.animateScrollToPage(target) }
+                    runCatching {
+                        if (pageTransitions) {
+                            pagerState.animateScrollToPage(target)
+                        } else {
+                            pagerState.scrollToPage(target)
+                        }
+                    }
                 }
             } else {
                 runCatching { listState.scrollToItem(target) }
@@ -1834,14 +1992,79 @@ internal fun NativeImageBookViewer(
     // Cost: every chrome toggle takes 300ms (the standard
     // PhotoView trade-off).
     var pendingTapMs by remember { mutableStateOf<Long?>(null) }
+    var pendingTapAction by remember { mutableIntStateOf(0) }
     var tapSuppress by remember { mutableStateOf(false) }
+    // Long-tap / navigate-pan taps must not also run their
+    // tap-zone action on release: reports landing before
+    // this instant are dropped (the item and the zoom
+    // container each suppress their own report too — this
+    // is the belt to their braces).
+    var tapSuppressUntilMs by remember { mutableStateOf(0L) }
+    // One tap-zone action: menu toggles the chrome, next /
+    // previous turn a page (paged) or scroll most of a
+    // screen (strip — Mihon's webtoon tap navigation; with
+    // navigate-pan on and the strip zoomed, the step is a
+    // half screen, panning through the zoomed page first).
+    fun executeTapAction(action: Int) {
+        when {
+            action == 0 -> chromeVisible = !chromeVisible
+            isPaged -> stepTo(currentPage + action)
+            else -> {
+                val fraction = if (navigatePan &&
+                    stripZoomState.value.scale > 1f
+                ) {
+                    0.5f
+                } else {
+                    0.9f
+                }
+                val delta = action * screenHeightPx * fraction
+                scope.launch {
+                    runCatching {
+                        if (pageTransitions) {
+                            listState.animateScrollBy(delta)
+                        } else {
+                            listState.scrollBy(delta)
+                        }
+                    }
+                }
+            }
+        }
+    }
     LaunchedEffect(pendingTapMs) {
         val t = pendingTapMs ?: return@LaunchedEffect
         delay(300)
         if (pendingTapMs == t) {
-            if (!tapSuppress) chromeVisible = !chromeVisible
+            if (!tapSuppress) executeTapAction(pendingTapAction)
             tapSuppress = false
             pendingTapMs = null
+        }
+    }
+    // Reading-mode snackbar on open (Mihon, opt-in): once
+    // per book, when the source is ready. One-shot pref
+    // reads, so a flow-initial default never decides it.
+    var modeToastShown by remember(book.id) { mutableStateOf(false) }
+    LaunchedEffect(source, book.id) {
+        if (source == null || modeToastShown) return@LaunchedEffect
+        modeToastShown = true
+        if (prefs.comicShowModeToast.first()) {
+            val mode = ReadingMode.fromKey(
+                prefs.comicReadingMode.first() ?: prefs.readingMode.first()
+            )
+            val label = if (mode == ReadingMode.PAGED_HORIZONTAL) {
+                context.getString(R.string.mode_horizontal) + " · " +
+                    context.getString(
+                        if (prefs.comicDirectionRtl.first()) {
+                            R.string.comic_direction_rtl
+                        } else {
+                            R.string.comic_direction_ltr
+                        }
+                    )
+            } else {
+                context.getString(R.string.mode_vertical_continuous)
+            }
+            snackbar.showSnackbar(
+                context.getString(R.string.comic_reading_mode_toast, label)
+            )
         }
     }
     // System bars follow the chrome: hiding the app's bars also
@@ -1938,11 +2161,45 @@ internal fun NativeImageBookViewer(
     // area. A second report while a toggle is pending is
     // ignored, so a tap that reaches both surfaces is
     // still a single toggle.
-    fun handlePageTap() {
+    fun handlePageTap(fracX: Float = 0.5f, fracY: Float = 0.5f) {
+        if (System.currentTimeMillis() < tapSuppressUntilMs) return
+        val action = comicTapAction(
+            tapZoneLayout, fracX, fracY, isPaged, effectiveRtl,
+            invertTapZones
+        )
+        if (!doubleTapZoom) {
+            // No double-tap to wait for: the zone action
+            // runs at once instead of after 300ms.
+            executeTapAction(action)
+            return
+        }
         if (pendingTapMs == null) {
+            pendingTapAction = action
             pendingTapMs = System.currentTimeMillis()
             tapSuppress = false
         }
+    }
+    // Long-tap action (Mihon): bookmark / overview /
+    // settings, or nothing (the default). The release that
+    // ends the long press must not run a tap-zone action.
+    fun handleLongTap() {
+        if (longTapAction == "none") return
+        tapSuppressUntilMs = System.currentTimeMillis() + 600
+        pendingTapMs = null
+        when (longTapAction) {
+            "bookmark" -> scope.launch {
+                extras.toggleBookmark(book.id, currentPage)
+            }
+            "overview" -> showOverview = true
+            "settings" -> showViewSettings = true
+        }
+    }
+    // Navigate pan spent this tap panning (see
+    // ZoomablePageContainer): drop the pending zone action
+    // and the item's duplicate report of the same tap.
+    fun handleNavigatePan() {
+        tapSuppress = true
+        tapSuppressUntilMs = System.currentTimeMillis() + 400
     }
     // Volume-key focus: the tap surface holds focus while the
     // switch is on, so the volume keys reach it. Focus is
@@ -2075,7 +2332,7 @@ internal fun NativeImageBookViewer(
     // applied profile) and is NOT saved — a profile is created
     // only when the user actually changes a profiled setting.
     // Debounced so flow emissions from applying a profile or a
-    // preset settle into one write.
+    // settings settle into one write.
     val profileTuple = com.novelfa.reader.data.ComicSeriesProfile(
         mode = modeNow.key,
         directionRtl = directionRtl,
@@ -2172,32 +2429,50 @@ internal fun NativeImageBookViewer(
         }
     }
     // Touch observer for the strip, Initial pass, never
-    // consumes: a finger down pauses auto-scroll, and an
-    // upward pull while already at the strip end accumulates
-    // toward pull-to-next-section (release past the
-    // threshold jumps). Pinch (two pointers) only pauses.
+    // consumes: a real drag (movement past touch slop)
+    // pauses auto-scroll, and an upward pull while already
+    // at the strip end accumulates toward pull-to-next-
+    // section (release past the threshold jumps). Pinch
+    // (two pointers) only pauses. A simple tap must NOT
+    // pause: tapping toggles the chrome/fullscreen, and
+    // auto-scroll dying on every tap made the two features
+    // unusable together (reported 2026-12-15) — the old
+    // code stopped on finger-down before knowing whether
+    // the touch was a tap or a drag.
     fun Modifier.stripTouchObserver(): Modifier =
         pointerInput(listState, nextChapter?.firstPageIndex) {
+            val slop = viewConfiguration.touchSlop
             awaitPointerEventScope {
                 var lastY: Float? = null
+                var downX = 0f
+                var downY = 0f
                 var pull = 0f
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val pressed = event.changes.filter { it.pressed }
                     when {
                         pressed.size == 1 -> {
-                            val y = pressed[0].position.y
+                            val pos = pressed[0].position
+                            val y = pos.y
                             val prevY = lastY
                             if (prevY == null) {
-                                autoScrollPlaying = false
-                            } else if (nextChapter != null) {
-                                val dyUp = prevY - y
-                                pull = if (stripAtEnd()) {
-                                    (pull + dyUp).coerceAtLeast(0f)
-                                } else {
-                                    0f
+                                downX = pos.x
+                                downY = pos.y
+                            } else {
+                                val dx = pos.x - downX
+                                val dy = pos.y - downY
+                                if (dx * dx + dy * dy > slop * slop) {
+                                    autoScrollPlaying = false
                                 }
-                                pullNextPx = pull
+                                if (nextChapter != null) {
+                                    val dyUp = prevY - y
+                                    pull = if (stripAtEnd()) {
+                                        (pull + dyUp).coerceAtLeast(0f)
+                                    } else {
+                                        0f
+                                    }
+                                    pullNextPx = pull
+                                }
                             }
                             lastY = y
                         }
@@ -2323,7 +2598,20 @@ internal fun NativeImageBookViewer(
                     Box(
                         modifier = Modifier.fillMaxSize()
                             .pointerInput(Unit) {
-                                detectTapGestures(onTap = { handlePageTap() })
+                                detectTapGestures(onTap = { offset ->
+                                    handlePageTap(
+                                        if (screenWidthPx > 0) {
+                                            offset.x / screenWidthPx
+                                        } else {
+                                            0.5f
+                                        },
+                                        if (screenHeightPx > 0) {
+                                            offset.y / screenHeightPx
+                                        } else {
+                                            0.5f
+                                        }
+                                    )
+                                })
                             },
                         contentAlignment = Alignment.Center
                     ) {
@@ -2340,7 +2628,20 @@ internal fun NativeImageBookViewer(
                     Box(
                         modifier = Modifier.fillMaxSize()
                             .pointerInput(Unit) {
-                                detectTapGestures(onTap = { handlePageTap() })
+                                detectTapGestures(onTap = { offset ->
+                                    handlePageTap(
+                                        if (screenWidthPx > 0) {
+                                            offset.x / screenWidthPx
+                                        } else {
+                                            0.5f
+                                        },
+                                        if (screenHeightPx > 0) {
+                                            offset.y / screenHeightPx
+                                        } else {
+                                            0.5f
+                                        }
+                                    )
+                                })
                             },
                         contentAlignment = Alignment.Center
                     ) {
@@ -2422,8 +2723,21 @@ internal fun NativeImageBookViewer(
                                 viewRotation = viewRotation,
                                 manualCropRect = manualCropRects[page],
                                 halfSide = halfSide,
-                                onTap = { handlePageTap() },
+                                onTap = { fx, fy -> handlePageTap(fx, fy) },
                                 onDoubleTap = { tapSuppress = true },
+                                onLongTap = { handleLongTap() },
+                                doubleTapZoomEnabled = doubleTapZoom,
+                                doubleTapZoomAnimMs = doubleTapZoomSpeed,
+                                zoomStartPosition = zoomStartPosition,
+                                navigatePan = navigatePan,
+                                effectiveRtl = effectiveRtl,
+                                tapActionFor = { fx, fy ->
+                                    comicTapAction(
+                                        tapZoneLayout, fx, fy, isPaged,
+                                        effectiveRtl, invertTapZones
+                                    )
+                                },
+                                onNavigatePan = { handleNavigatePan() },
                                 sessionKey = book.id,
                                 slotKey = pagerIdx,
                                 activeSlotKey = pagerState.currentPage,
@@ -2485,7 +2799,10 @@ internal fun NativeImageBookViewer(
                     // tilt (it re-rasters the whole page layer each
                     // frame on a weak GPU), just a slight shrink
                     // and fade as the page leaves.
-                    val turnModifier = Modifier.graphicsLayer {
+                    val turnModifier = if (!pageTransitions) {
+                        // Transitions off: a plain pager slide.
+                        Modifier
+                    } else Modifier.graphicsLayer {
                         val pageOffset = (pagerState.currentPage - pagerIdx) +
                             pagerState.currentPageOffsetFraction
                         val abs = kotlin.math.abs(pageOffset).coerceAtMost(1f)
@@ -2494,7 +2811,14 @@ internal fun NativeImageBookViewer(
                         scaleY = scale
                         alpha = 1f - 0.25f * abs
                     }
-                    if (!useDual) {
+                    if (!useDual && useSplit) {
+                        val item = splitItems?.getOrNull(pagerIdx)
+                        if (item != null) {
+                            Box(turnModifier.fillMaxSize()) {
+                                singleItem(item.page, item.halfSide)
+                            }
+                        }
+                    } else if (!useDual) {
                         Box(turnModifier.fillMaxSize()) {
                             singleItem(pagerIdx)
                         }
@@ -2522,11 +2846,21 @@ internal fun NativeImageBookViewer(
                                     LocalLayoutDirection provides pairDirection
                                 ) {
                                     Row(turnModifier.fillMaxSize()) {
+                                        // Invert dual order (Mihon):
+                                        // the spread's pages swap
+                                        // slots; progress and pairing
+                                        // are unchanged.
+                                        val firstSlot =
+                                            if (dualInvertOrder) pair.secondPage
+                                            else pair.firstPage
+                                        val secondSlot =
+                                            if (dualInvertOrder) pair.firstPage
+                                            else pair.secondPage
                                         Box(Modifier.weight(1f).fillMaxHeight()) {
-                                            singleItem(pair.firstPage)
+                                            singleItem(firstSlot)
                                         }
                                         Box(Modifier.weight(1f).fillMaxHeight()) {
-                                            singleItem(pair.secondPage)
+                                            singleItem(secondSlot)
                                         }
                                     }
                                 }
@@ -2545,8 +2879,12 @@ internal fun NativeImageBookViewer(
                                 // the layout (see pairDirection):
                                 // RTL reads the right half first,
                                 // LTR the left half, 180 swaps it.
-                                val (firstSide, secondSide) =
-                                    if (effectiveRtl) 2 to 1 else 1 to 2
+                                val (firstSide, secondSide) = when {
+                                    dualInvertOrder && effectiveRtl -> 1 to 2
+                                    dualInvertOrder -> 2 to 1
+                                    effectiveRtl -> 2 to 1
+                                    else -> 1 to 2
+                                }
                                 CompositionLocalProvider(
                                     LocalLayoutDirection provides pairDirection
                                 ) {
@@ -2613,8 +2951,21 @@ internal fun NativeImageBookViewer(
                                 filterInvert = filterInvert,
                                 viewRotation = viewRotation,
                                 manualCropRect = manualCropRects[page],
-                                onTap = { handlePageTap() },
+                                onTap = { fx, fy -> handlePageTap(fx, fy) },
                                 onDoubleTap = { tapSuppress = true },
+                                onLongTap = { handleLongTap() },
+                                doubleTapZoomEnabled = doubleTapZoom,
+                                doubleTapZoomAnimMs = doubleTapZoomSpeed,
+                                zoomStartPosition = zoomStartPosition,
+                                navigatePan = navigatePan,
+                                effectiveRtl = effectiveRtl,
+                                tapActionFor = { fx, fy ->
+                                    comicTapAction(
+                                        tapZoneLayout, fx, fy, isPaged,
+                                        effectiveRtl, invertTapZones
+                                    )
+                                },
+                                onNavigatePan = { handleNavigatePan() },
                                 sessionKey = book.id,
                                 zoomPageId = "strip-$page",
                                 externalZoomState = stripZoomState,
@@ -2668,6 +3019,20 @@ internal fun NativeImageBookViewer(
                 }
             }
             }
+        }
+        // Brightness overlay (Mihon): a plain colour wash
+        // over the pages only — black below 0, white above,
+        // alpha scaled from the slider. No pointer input, so
+        // taps reach the page exactly as before; the chrome
+        // above it stays at full brightness.
+        if (brightness != 0) {
+            Box(
+                modifier = Modifier.fillMaxSize()
+                    .background(
+                        (if (brightness < 0) Color.Black else Color.White)
+                            .copy(alpha = kotlin.math.abs(brightness) / 50f * 0.8f)
+                    )
+            )
         }
         // Standard chrome overlay (2026-11-02, no
         // Scaffold): bars are plain overlay Boxes in
@@ -4539,143 +4904,444 @@ internal fun NativeImageBookViewer(
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                    .heightIn(max = 720.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.comic_view_settings),
-                    style = MaterialTheme.typography.titleMedium
-                )
-                // Koma per-series profiles: toggle, active-series
-                // badge, and reset (deletes this series' profile;
-                // current settings stay, baseline keeps it from
-                // being recreated until the next change).
+                // Sticky header: title + close stay put while
+                // the settings scroll underneath.
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = stringResource(
-                            R.string.comic_per_series_profiles
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f)
+                        text = stringResource(R.string.comic_view_settings),
+                        style = MaterialTheme.typography.titleMedium
                     )
-                    Switch(
-                        checked = perSeriesProfiles,
-                        onCheckedChange = { checked ->
-                            scope.launch {
-                                prefs.setComicPerSeriesProfiles(checked)
-                            }
-                        }
-                    )
+                    IconButton(onClick = { showViewSettings = false }) {
+                        AppIcon(
+                            AppIconKind.Close,
+                            tint = LocalContentColor.current,
+                            size = 18.dp
+                        )
+                    }
                 }
-                if (seriesProfileActive) {
+            Column(
+                modifier = Modifier.fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // Sheet helpers: consistent section headers,
+                // segmented choices and slider value chips.
+                @Composable
+                fun sectionHeader(icon: AppIconKind, labelRes: Int) {
                     Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(top = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = stringResource(
-                                R.string.comic_series_profile_active,
-                                book.collectionName?.takeIf {
-                                    it.isNotBlank()
-                                } ?: book.title
-                            ),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.weight(1f)
+                        AppIcon(
+                            icon,
+                            tint = MaterialTheme.colorScheme.primary,
+                            size = 18.dp
                         )
-                        TextButton(onClick = {
-                            scope.launch {
-                                prefs.deleteComicSeriesProfile(seriesKey)
-                            }
-                        }) {
-                            Text(
-                                stringResource(
-                                    R.string.comic_series_profile_reset
-                                )
+                        Text(
+                            text = stringResource(labelRes),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                @Composable
+                fun segmented(
+                    options: List<Triple<String, Boolean, () -> Unit>>,
+                    enabled: Boolean = true
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                MaterialTheme.colorScheme.surfaceVariant
+                                    .copy(alpha = 0.55f)
                             )
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        options.forEach { (label, selected, onClick) ->
+                            Box(
+                                modifier = Modifier.weight(1f)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(
+                                        if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            Color.Transparent
+                                        }
+                                    )
+                                    .clickable(enabled = enabled) { onClick() }
+                                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = when {
+                                        !enabled -> LocalContentColor.current
+                                            .copy(alpha = 0.38f)
+                                        selected ->
+                                            MaterialTheme.colorScheme.onPrimary
+                                        else -> LocalContentColor.current
+                                    },
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
-                Text(
-                    text = stringResource(R.string.comic_section_layout),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
-                // Mode: a real choice, not buttons one of
-                // which is mysteriously disabled. All three rows
-                // are always tappable and the active one is
-                // highlighted — the old pair (one enabled, one
-                // dimmed) read as "one of these is broken",
-                // which is how vertical mode stayed
-                // undiscovered. Tapping the active mode is a
-                // no-op, never a flip back.
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                @Composable
+                fun valueChip(text: String) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(
+                                MaterialTheme.colorScheme.surfaceVariant
+                                    .copy(alpha = 0.55f)
+                            )
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = text,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                }
+                @Composable
+                fun dimHint(textRes: Int) {
                     Text(
-                        text = stringResource(R.string.reading_mode),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    SheetChoiceRow(
-                        icon = AppIconKind.Pages,
-                        label = stringResource(R.string.mode_horizontal),
-                        selected = isPaged,
-                        onClick = { setMode(ReadingMode.PAGED_HORIZONTAL) }
-                    )
-                    SheetChoiceRow(
-                        icon = AppIconKind.Scroll,
-                        label = stringResource(R.string.mode_vertical_continuous),
-                        selected = !isPaged,
-                        onClick = { setMode(ReadingMode.CONTINUOUS_VERTICAL) }
+                        text = stringResource(textRes),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                // Koma quick presets: one tap applies mode +
-                // direction + fit + dual-off together.
+                // Mihon reader settings (2026-12-15), where
+                // the quick presets were: navigation first,
+                // then zoom. Every control here is wired to
+                // real viewer behaviour (see PrefsStore).
+                @Composable
+                fun mihonSwitch(
+                    labelRes: Int,
+                    descRes: Int,
+                    checked: Boolean,
+                    enabled: Boolean = true,
+                    onChange: (Boolean) -> Unit
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(labelRes),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (enabled) {
+                                    LocalContentColor.current
+                                } else {
+                                    LocalContentColor.current.copy(alpha = 0.38f)
+                                }
+                            )
+                            Text(
+                                text = stringResource(descRes),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = checked,
+                            enabled = enabled,
+                            onCheckedChange = onChange
+                        )
+                    }
+                }
+                sectionHeader(AppIconKind.Reading, R.string.comic_section_navigation)
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = stringResource(R.string.comic_presets),
+                        text = stringResource(R.string.comic_tap_zones),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    SheetChoiceRow(
-                        label = stringResource(R.string.comic_preset_webtoon),
-                        selected = !isPaged && !directionRtl && fitMode == "width" && !dualPage,
-                        onClick = {
-                            setMode(ReadingMode.CONTINUOUS_VERTICAL)
-                            scope.launch {
-                                prefs.setComicDirectionRtl(false)
-                                prefs.setComicFitMode("width")
-                                prefs.setComicDualPage(false)
+                    segmented(
+                        listOf(
+                            Triple(
+                                stringResource(R.string.comic_tap_zone_default),
+                                tapZoneLayout == "default"
+                            ) {
+                                scope.launch { prefs.setComicTapZoneLayout("default") }
+                            },
+                            Triple(
+                                stringResource(R.string.comic_tap_zone_lshape),
+                                tapZoneLayout == "lshape"
+                            ) {
+                                scope.launch { prefs.setComicTapZoneLayout("lshape") }
                             }
+                        )
+                    )
+                    segmented(
+                        listOf(
+                            Triple(
+                                stringResource(R.string.comic_tap_zone_edge),
+                                tapZoneLayout == "edge"
+                            ) {
+                                scope.launch { prefs.setComicTapZoneLayout("edge") }
+                            },
+                            Triple(
+                                stringResource(R.string.comic_tap_zone_rightleft),
+                                tapZoneLayout == "rightleft"
+                            ) {
+                                scope.launch { prefs.setComicTapZoneLayout("rightleft") }
+                            }
+                        )
+                    )
+                }
+                mihonSwitch(
+                    R.string.comic_invert_tap_zones,
+                    R.string.comic_invert_tap_zones_desc,
+                    invertTapZones
+                ) { checked ->
+                    scope.launch { prefs.setComicInvertTapZones(checked) }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(R.string.comic_long_tap),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    segmented(
+                        listOf(
+                            Triple(
+                                stringResource(R.string.comic_long_tap_none),
+                                longTapAction == "none"
+                            ) {
+                                scope.launch { prefs.setComicLongTapAction("none") }
+                            },
+                            Triple(
+                                stringResource(R.string.comic_long_tap_bookmark),
+                                longTapAction == "bookmark"
+                            ) {
+                                scope.launch { prefs.setComicLongTapAction("bookmark") }
+                            }
+                        )
+                    )
+                    segmented(
+                        listOf(
+                            Triple(
+                                stringResource(R.string.comic_long_tap_overview),
+                                longTapAction == "overview"
+                            ) {
+                                scope.launch { prefs.setComicLongTapAction("overview") }
+                            },
+                            Triple(
+                                stringResource(R.string.comic_long_tap_settings),
+                                longTapAction == "settings"
+                            ) {
+                                scope.launch { prefs.setComicLongTapAction("settings") }
+                            }
+                        )
+                    )
+                }
+                mihonSwitch(
+                    R.string.comic_page_transitions,
+                    R.string.comic_page_transitions_desc,
+                    pageTransitions
+                ) { checked ->
+                    scope.launch { prefs.setComicPageTransitions(checked) }
+                }
+                mihonSwitch(
+                    R.string.comic_navigate_pan,
+                    R.string.comic_navigate_pan_desc,
+                    navigatePan
+                ) { checked ->
+                    scope.launch { prefs.setComicNavigatePan(checked) }
+                }
+                mihonSwitch(
+                    R.string.comic_show_mode_toast,
+                    R.string.comic_show_mode_toast_desc,
+                    showModeToast
+                ) { checked ->
+                    scope.launch { prefs.setComicShowModeToast(checked) }
+                }
+                sectionHeader(AppIconKind.Fullscreen, R.string.comic_section_zoom)
+                mihonSwitch(
+                    R.string.comic_double_tap_zoom,
+                    R.string.comic_double_tap_zoom_desc,
+                    doubleTapZoom
+                ) { checked ->
+                    scope.launch { prefs.setComicDoubleTapZoom(checked) }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(R.string.comic_double_tap_speed),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (doubleTapZoom) {
+                            LocalContentColor.current
+                        } else {
+                            LocalContentColor.current.copy(alpha = 0.38f)
                         }
                     )
-                    SheetChoiceRow(
-                        label = stringResource(R.string.comic_preset_manga_rtl),
-                        selected = isPaged && directionRtl && fitMode == "height" && !dualPage,
-                        onClick = {
-                            setMode(ReadingMode.PAGED_HORIZONTAL)
-                            scope.launch {
-                                prefs.setComicDirectionRtl(true)
-                                prefs.setComicFitMode("height")
-                                prefs.setComicDualPage(false)
-                            }
-                        }
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(start = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Slider(
+                            value = doubleTapZoomSpeed.toFloat(),
+                            onValueChange = { v ->
+                                scope.launch {
+                                    prefs.setComicDoubleTapZoomSpeed(v.toInt())
+                                }
+                            },
+                            valueRange = 50f..400f,
+                            steps = 13,
+                            enabled = doubleTapZoom,
+                            modifier = Modifier.weight(1f)
+                        )
+                        valueChip(
+                            ("$doubleTapZoomSpeed ms").localizedDigits(faUi)
+                        )
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(R.string.comic_zoom_start),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    SheetChoiceRow(
-                        label = stringResource(R.string.comic_preset_comic_ltr),
-                        selected = isPaged && !directionRtl && fitMode == "width" && !dualPage,
-                        onClick = {
-                            setMode(ReadingMode.PAGED_HORIZONTAL)
-                            scope.launch {
-                                prefs.setComicDirectionRtl(false)
-                                prefs.setComicFitMode("width")
-                                prefs.setComicDualPage(false)
+                    segmented(
+                        listOf(
+                            Triple(
+                                stringResource(R.string.comic_zoom_start_topleft),
+                                zoomStartPosition == "topleft"
+                            ) {
+                                scope.launch {
+                                    prefs.setComicZoomStartPosition("topleft")
+                                }
+                            },
+                            Triple(
+                                stringResource(R.string.comic_zoom_start_center),
+                                zoomStartPosition == "center"
+                            ) {
+                                scope.launch {
+                                    prefs.setComicZoomStartPosition("center")
+                                }
+                            },
+                            Triple(
+                                stringResource(R.string.comic_zoom_start_topright),
+                                zoomStartPosition == "topright"
+                            ) {
+                                scope.launch {
+                                    prefs.setComicZoomStartPosition("topright")
+                                }
                             }
-                        }
+                        ),
+                        enabled = doubleTapZoom
+                    )
+                }
+                sectionHeader(AppIconKind.Pages, R.string.comic_section_layout)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(R.string.reading_mode),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    segmented(
+                        listOf(
+                            Triple(
+                                stringResource(R.string.mode_horizontal),
+                                isPaged
+                            ) { setMode(ReadingMode.PAGED_HORIZONTAL) },
+                            Triple(
+                                stringResource(
+                                    R.string.mode_vertical_continuous
+                                ),
+                                !isPaged
+                            ) { setMode(ReadingMode.CONTINUOUS_VERTICAL) }
+                        )
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(R.string.comic_fit_mode),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    segmented(
+                        listOf(
+                            Triple(
+                                stringResource(R.string.comic_fit_width),
+                                fitMode == "width"
+                            ) {
+                                scope.launch { prefs.setComicFitMode("width") }
+                            },
+                            Triple(
+                                stringResource(R.string.comic_fit_height),
+                                fitMode == "height"
+                            ) {
+                                scope.launch { prefs.setComicFitMode("height") }
+                            }
+                        ),
+                        enabled = isPaged
+                    )
+                    segmented(
+                        listOf(
+                            Triple(
+                                stringResource(R.string.comic_fit_original),
+                                fitMode == "original"
+                            ) {
+                                scope.launch {
+                                    prefs.setComicFitMode("original")
+                                }
+                            },
+                            Triple(
+                                stringResource(R.string.comic_fit_stretch),
+                                fitMode == "stretch"
+                            ) {
+                                scope.launch {
+                                    prefs.setComicFitMode("stretch")
+                                }
+                            }
+                        ),
+                        enabled = isPaged
+                    )
+                    if (!isPaged) dimHint(R.string.comic_hint_paged_only)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(R.string.comic_direction),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    segmented(
+                        listOf(
+                            Triple(
+                                stringResource(R.string.comic_direction_rtl),
+                                directionRtl
+                            ) {
+                                scope.launch { prefs.setComicDirectionRtl(true) }
+                            },
+                            Triple(
+                                stringResource(R.string.comic_direction_ltr),
+                                !directionRtl
+                            ) {
+                                scope.launch { prefs.setComicDirectionRtl(false) }
+                            }
+                        ),
+                        enabled = isPaged
                     )
                 }
                 // Dual page (ComicScreen's 2p view): two pages
@@ -4689,6 +5355,7 @@ internal fun NativeImageBookViewer(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.comic_dual_page),
                         style = MaterialTheme.typography.bodyMedium,
@@ -4697,8 +5364,13 @@ internal fun NativeImageBookViewer(
                         } else {
                             LocalContentColor.current.copy(alpha = 0.38f)
                         },
-                        modifier = Modifier.weight(1f)
                     )
+                    Text(
+                        text = stringResource(R.string.comic_dual_page_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    }
                     Switch(
                         checked = dualPage,
                         enabled = isPaged,
@@ -4715,6 +5387,7 @@ internal fun NativeImageBookViewer(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.comic_dual_solo_cover),
                         style = MaterialTheme.typography.bodyMedium,
@@ -4723,8 +5396,13 @@ internal fun NativeImageBookViewer(
                         } else {
                             LocalContentColor.current.copy(alpha = 0.38f)
                         },
-                        modifier = Modifier.weight(1f)
                     )
+                    Text(
+                        text = stringResource(R.string.comic_dual_solo_cover_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    }
                     Switch(
                         checked = dualSoloCover,
                         enabled = isPaged && dualPage,
@@ -4732,6 +5410,28 @@ internal fun NativeImageBookViewer(
                             scope.launch { prefs.setComicDualSoloCover(checked) }
                         }
                     )
+                }
+                // Split wide pages (Mihon): single paged
+                // mode shows a wide page as two halves in
+                // reading order. Dual mode already splits
+                // across its pair, so this dims there.
+                mihonSwitch(
+                    R.string.comic_split_wide,
+                    R.string.comic_split_wide_desc,
+                    splitWidePages,
+                    enabled = isPaged && !dualPage
+                ) { checked ->
+                    scope.launch { prefs.setComicSplitWidePages(checked) }
+                }
+                // Invert dual page order (Mihon): the two
+                // pages of a spread swap slots.
+                mihonSwitch(
+                    R.string.comic_dual_invert,
+                    R.string.comic_dual_invert_desc,
+                    dualInvertOrder,
+                    enabled = isPaged && dualPage
+                ) { checked ->
+                    scope.launch { prefs.setComicDualInvertOrder(checked) }
                 }
                 // Zoom steps: paged-original only. In vertical
                 // mode pages fill the strip width and pinch
@@ -4790,12 +5490,173 @@ internal fun NativeImageBookViewer(
                         )
                     }
                 }
-                Text(
-                    text = stringResource(R.string.comic_section_image),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
+                // Koma pageGap: strip spacing between pages,
+                // dp 0..64. Strip only, dimmed in paged mode.
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(R.string.comic_page_gap),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (!isPaged) {
+                            LocalContentColor.current
+                        } else {
+                            LocalContentColor.current.copy(alpha = 0.38f)
+                        }
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(start = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Slider(
+                            value = pageGapDp.toFloat(),
+                            onValueChange = { v ->
+                                scope.launch { prefs.setComicPageGap(v.toInt()) }
+                            },
+                            valueRange = 0f..64f,
+                            steps = 15,
+                            enabled = !isPaged,
+                            modifier = Modifier.weight(1f)
+                        )
+                        valueChip(("$pageGapDp").localizedDigits(faUi))
+                    }
+                }
+                // Koma maxContentWidth: strip page width cap.
+                // Slider 0..1200; below 480 snaps to off (full).
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(R.string.comic_max_content_width),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (!isPaged) {
+                            LocalContentColor.current
+                        } else {
+                            LocalContentColor.current.copy(alpha = 0.38f)
+                        }
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(start = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Slider(
+                            value = maxContentWidthDp.toFloat(),
+                            onValueChange = { v ->
+                                scope.launch {
+                                    prefs.setComicMaxContentWidth(
+                                        if (v < 480f) 0 else v.toInt()
+                                    )
+                                }
+                            },
+                            valueRange = 0f..1200f,
+                            steps = 19,
+                            enabled = !isPaged,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = if (maxContentWidthDp == 0) {
+                                stringResource(R.string.comic_max_width_off)
+                            } else {
+                                "$maxContentWidthDp"
+                            },
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+                // Koma default zoom percent, applied on open
+                // (nearest viewer step; see defaultZoomPct).
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(R.string.comic_default_zoom),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(start = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Slider(
+                            value = defaultZoomPct.toFloat(),
+                            onValueChange = { v ->
+                                scope.launch {
+                                    prefs.setComicDefaultZoomPct(v.toInt())
+                                }
+                            },
+                            valueRange = 25f..300f,
+                            steps = 10,
+                            modifier = Modifier.weight(1f)
+                        )
+                        valueChip(("$defaultZoomPct%").localizedDigits(faUi))
+                    }
+                }
+                // Koma auto-scroll: toggle + speed (px/s,
+                // 20..600, default 140). Strip only, dimmed in
+                // paged mode. Turning it on here starts when
+                // the sheet closes (the effect pauses while
+                // the sheet is open); the bottom-bar play/
+                // pause button is the same state.
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.comic_auto_scroll),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (!isPaged) {
+                                LocalContentColor.current
+                            } else {
+                                LocalContentColor.current.copy(alpha = 0.38f)
+                            }
+                        )
+                        Switch(
+                            checked = autoScrollPlaying,
+                            enabled = !isPaged,
+                            onCheckedChange = { checked ->
+                                autoScrollPlaying = checked
+                            }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(start = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.comic_auto_scroll_speed
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (!isPaged) {
+                                LocalContentColor.current
+                            } else {
+                                LocalContentColor.current.copy(alpha = 0.38f)
+                            }
+                        )
+                        Slider(
+                            value = autoScrollSpeed.toFloat(),
+                            onValueChange = { v ->
+                                scope.launch {
+                                    prefs.setComicAutoScrollSpeed(v.toInt())
+                                }
+                            },
+                            valueRange = 20f..600f,
+                            steps = 57,
+                            enabled = !isPaged && autoScrollPlaying,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = autoScrollSpeed.toString()
+                                .localizedDigits(faUi),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+                if (isPaged) dimHint(R.string.comic_hint_strip_only)
+                sectionHeader(AppIconKind.Sparkle, R.string.comic_section_image)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -4897,17 +5758,15 @@ internal fun NativeImageBookViewer(
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }
-                        Text(
-                            text = "$cropPadH%",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
+                        valueChip(("$cropPadH%").localizedDigits(faUi))
                     }
                     Slider(
                         value = cropPadH.toFloat(),
                         onValueChange = { v ->
                             scope.launch { prefs.setComicCropPadH(v.toInt()) }
                         },
-                        valueRange = 0f..100f
+                        valueRange = 0f..100f,
+                        steps = 19
                     )
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -4929,17 +5788,15 @@ internal fun NativeImageBookViewer(
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }
-                        Text(
-                            text = "$cropPadV%",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
+                        valueChip(("$cropPadV%").localizedDigits(faUi))
                     }
                     Slider(
                         value = cropPadV.toFloat(),
                         onValueChange = { v ->
                             scope.launch { prefs.setComicCropPadV(v.toInt()) }
                         },
-                        valueRange = 0f..100f
+                        valueRange = 0f..100f,
+                        steps = 19
                     )
                 }
                 // Padding (ComicScreen's img_btn8 dialog): a
@@ -4989,6 +5846,7 @@ internal fun NativeImageBookViewer(
                             scope.launch { prefs.setComicPageMargin(v.toInt()) }
                         },
                         valueRange = 0f..40f,
+                        steps = 7,
                         enabled = paddingEnabled,
                         modifier = Modifier.weight(1f)
                     )
@@ -5001,249 +5859,37 @@ internal fun NativeImageBookViewer(
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
-                // Koma pageGap: strip spacing between pages,
-                // dp 0..64. Strip only, dimmed in paged mode.
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = stringResource(R.string.comic_page_gap),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (!isPaged) {
-                            LocalContentColor.current
-                        } else {
-                            LocalContentColor.current.copy(alpha = 0.38f)
-                        }
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth()
-                            .padding(start = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Slider(
-                            value = pageGapDp.toFloat(),
-                            onValueChange = { v ->
-                                scope.launch { prefs.setComicPageGap(v.toInt()) }
-                            },
-                            valueRange = 0f..64f,
-                            enabled = !isPaged,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = "$pageGapDp",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                }
-                // Koma maxContentWidth: strip page width cap.
-                // Slider 0..1200; below 480 snaps to off (full).
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = stringResource(R.string.comic_max_content_width),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (!isPaged) {
-                            LocalContentColor.current
-                        } else {
-                            LocalContentColor.current.copy(alpha = 0.38f)
-                        }
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth()
-                            .padding(start = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Slider(
-                            value = maxContentWidthDp.toFloat(),
-                            onValueChange = { v ->
-                                scope.launch {
-                                    prefs.setComicMaxContentWidth(
-                                        if (v < 480f) 0 else v.toInt()
-                                    )
-                                }
-                            },
-                            valueRange = 0f..1200f,
-                            enabled = !isPaged,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = if (maxContentWidthDp == 0) {
-                                stringResource(R.string.comic_max_width_off)
-                            } else {
-                                "$maxContentWidthDp"
-                            },
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                }
-                // Koma default zoom percent, applied on open
-                // (nearest viewer step; see defaultZoomPct).
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = stringResource(R.string.comic_default_zoom),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth()
-                            .padding(start = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Slider(
-                            value = defaultZoomPct.toFloat(),
-                            onValueChange = { v ->
-                                scope.launch {
-                                    prefs.setComicDefaultZoomPct(v.toInt())
-                                }
-                            },
-                            valueRange = 25f..300f,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = "$defaultZoomPct%",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                }
-                // Koma auto-scroll: toggle + speed (px/s,
-                // 20..600, default 140). Strip only, dimmed in
-                // paged mode. Turning it on here starts when
-                // the sheet closes (the effect pauses while
-                // the sheet is open); the bottom-bar play/
-                // pause button is the same state.
+                // Brightness (Mihon): a colour wash over the
+                // pages, -50 (dark) .. 50 (bright), 0 = off.
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = stringResource(R.string.comic_auto_scroll),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (!isPaged) {
-                                LocalContentColor.current
-                            } else {
-                                LocalContentColor.current.copy(alpha = 0.38f)
-                            }
-                        )
-                        Switch(
-                            checked = autoScrollPlaying,
-                            enabled = !isPaged,
-                            onCheckedChange = { checked ->
-                                autoScrollPlaying = checked
-                            }
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AppIcon(
+                                AppIconKind.Sun,
+                                tint = LocalContentColor.current,
+                                size = 16.dp
+                            )
+                            Text(
+                                text = stringResource(R.string.comic_brightness),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                        valueChip(("$brightness").localizedDigits(faUi))
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth()
-                            .padding(start = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(
-                                R.string.comic_auto_scroll_speed
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (!isPaged) {
-                                LocalContentColor.current
-                            } else {
-                                LocalContentColor.current.copy(alpha = 0.38f)
-                            }
-                        )
-                        Slider(
-                            value = autoScrollSpeed.toFloat(),
-                            onValueChange = { v ->
-                                scope.launch {
-                                    prefs.setComicAutoScrollSpeed(v.toInt())
-                                }
-                            },
-                            valueRange = 20f..600f,
-                            steps = 57,
-                            enabled = !isPaged,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = autoScrollSpeed.toString()
-                                .localizedDigits(faUi),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                }
-                // Page fit (ComicScreen's fitscreen menu: off /
-                // height / width / stretch). Paged mode only —
-                // vertical mode always fills the strip width,
-                // so these rows are dimmed there. "Original" is
-                // ComicScreen's off: native pixels, pannable.
-                // One full-width row per option: the old row of
-                // four squeezed buttons wrapped the long
-                // Persian labels word-per-line (the screenshot
-                // showed "اندازه‌ی واقعی" stacked vertically).
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = stringResource(R.string.comic_fit_mode),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    SheetChoiceRow(
-                        label = stringResource(R.string.comic_fit_width),
-                        selected = fitMode == "width",
-                        enabled = isPaged,
-                        onClick = {
-                            scope.launch { prefs.setComicFitMode("width") }
-                        }
-                    )
-                    SheetChoiceRow(
-                        label = stringResource(R.string.comic_fit_height),
-                        selected = fitMode == "height",
-                        enabled = isPaged,
-                        onClick = {
-                            scope.launch { prefs.setComicFitMode("height") }
-                        }
-                    )
-                    SheetChoiceRow(
-                        label = stringResource(R.string.comic_fit_original),
-                        selected = fitMode == "original",
-                        enabled = isPaged,
-                        onClick = {
-                            scope.launch { prefs.setComicFitMode("original") }
-                        }
-                    )
-                    SheetChoiceRow(
-                        label = stringResource(R.string.comic_fit_stretch),
-                        selected = fitMode == "stretch",
-                        enabled = isPaged,
-                        onClick = {
-                            scope.launch { prefs.setComicFitMode("stretch") }
-                        }
-                    )
-                }
-                // Page direction (ComicScreen's direction dialog,
-                // pager half): right-to-left is the default for
-                // the translated books this viewer was built for;
-                // left-to-right flips the pager and both bottom
-                // arrows. Paged mode only — continuous scroll
-                // has no page order to flip.
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = stringResource(R.string.comic_direction),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    SheetChoiceRow(
-                        label = stringResource(R.string.comic_direction_rtl),
-                        selected = directionRtl,
-                        enabled = isPaged,
-                        onClick = {
-                            scope.launch { prefs.setComicDirectionRtl(true) }
-                        }
-                    )
-                    SheetChoiceRow(
-                        label = stringResource(R.string.comic_direction_ltr),
-                        selected = !directionRtl,
-                        enabled = isPaged,
-                        onClick = {
-                            scope.launch { prefs.setComicDirectionRtl(false) }
-                        }
+                    Slider(
+                        value = brightness.toFloat(),
+                        onValueChange = { v ->
+                            scope.launch { prefs.setComicBrightness(v.toInt()) }
+                        },
+                        valueRange = -50f..50f,
+                        steps = 19
                     )
                 }
                 // Sharpen (ComicScreen's filter dialog: sharp
@@ -5289,13 +5935,11 @@ internal fun NativeImageBookViewer(
                             scope.launch { prefs.setComicSharpenLevel(v.toInt()) }
                         },
                         valueRange = 0f..10f,
+                        steps = 9,
                         enabled = sharpen,
                         modifier = Modifier.weight(1f)
                     )
-                    Text(
-                        text = "$sharpenLevel",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
+                    valueChip(("$sharpenLevel").localizedDigits(faUi))
                 }
                 // Colour filters (ComicScreen's filter dialog:
                 // gray / contrast / invert). All default off,
@@ -5405,6 +6049,7 @@ internal fun NativeImageBookViewer(
                         }
                     )
                 }
+                sectionHeader(AppIconKind.Sliders, R.string.comic_section_behavior)
                 // Volume-key turning (default off: volume keys
                 // normally adjust volume, and hijacking them is
                 // a choice, not a default).
@@ -5419,10 +6064,17 @@ internal fun NativeImageBookViewer(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = stringResource(R.string.comic_volume_keys),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.comic_volume_keys),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            text = stringResource(R.string.comic_volume_keys_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Switch(
                         checked = volumeKeysOn,
                         onCheckedChange = { checked ->
@@ -5434,58 +6086,150 @@ internal fun NativeImageBookViewer(
                 // numbers, immersive start, status overlay,
                 // orientation lock.
                 @Composable
-                fun komaSwitch(labelRes: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
+                fun komaSwitch(
+                    labelRes: Int,
+                    descRes: Int,
+                    checked: Boolean,
+                    enabled: Boolean = true,
+                    onChange: (Boolean) -> Unit
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = stringResource(labelRes),
-                            style = MaterialTheme.typography.bodyMedium
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(labelRes),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (enabled) {
+                                    LocalContentColor.current
+                                } else {
+                                    LocalContentColor.current.copy(alpha = 0.38f)
+                                }
+                            )
+                            Text(
+                                text = stringResource(descRes),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = checked,
+                            enabled = enabled,
+                            onCheckedChange = onChange
                         )
-                        Switch(checked = checked, onCheckedChange = onChange)
                     }
                 }
-                komaSwitch(R.string.comic_keep_screen_on, keepScreenOn) { checked ->
+                komaSwitch(R.string.comic_keep_screen_on, R.string.comic_keep_screen_on_desc, keepScreenOn) { checked ->
                     scope.launch { prefs.setComicKeepScreenOn(checked) }
                 }
-                komaSwitch(R.string.comic_show_page_numbers, showPageNumbers) { checked ->
+                komaSwitch(R.string.comic_show_page_numbers, R.string.comic_show_page_numbers_desc, showPageNumbers) { checked ->
                     scope.launch { prefs.setComicShowPageNumbers(checked) }
                 }
-                komaSwitch(R.string.comic_immersive_mode, immersiveMode) { checked ->
+                komaSwitch(R.string.comic_immersive_mode, R.string.comic_immersive_mode_desc, immersiveMode) { checked ->
                     scope.launch { prefs.setComicImmersiveMode(checked) }
                 }
-                komaSwitch(R.string.comic_status_overlay, showStatusOverlay) { checked ->
+                komaSwitch(
+                    R.string.comic_status_overlay,
+                    R.string.comic_status_overlay_desc,
+                    showStatusOverlay,
+                    enabled = immersiveMode
+                ) { checked ->
                     scope.launch { prefs.setComicShowStatusOverlay(checked) }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = stringResource(R.string.comic_orientation_lock),
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    SheetChoiceRow(
-                        label = stringResource(R.string.comic_orientation_auto),
-                        selected = orientationLock == "auto",
-                        onClick = {
-                            scope.launch { prefs.setComicOrientationLock("auto") }
-                        }
+                    segmented(
+                        listOf(
+                            Triple(
+                                stringResource(R.string.comic_orientation_auto),
+                                orientationLock == "auto"
+                            ) {
+                                scope.launch { prefs.setComicOrientationLock("auto") }
+                            },
+                            Triple(
+                                stringResource(R.string.comic_orientation_portrait),
+                                orientationLock == "portrait"
+                            ) {
+                                scope.launch { prefs.setComicOrientationLock("portrait") }
+                            },
+                            Triple(
+                                stringResource(R.string.comic_orientation_landscape),
+                                orientationLock == "landscape"
+                            ) {
+                                scope.launch { prefs.setComicOrientationLock("landscape") }
+                            }
+                        )
                     )
-                    SheetChoiceRow(
-                        label = stringResource(R.string.comic_orientation_portrait),
-                        selected = orientationLock == "portrait",
-                        onClick = {
-                            scope.launch { prefs.setComicOrientationLock("portrait") }
-                        }
-                    )
-                    SheetChoiceRow(
-                        label = stringResource(R.string.comic_orientation_landscape),
-                        selected = orientationLock == "landscape",
-                        onClick = {
-                            scope.launch { prefs.setComicOrientationLock("landscape") }
+                }
+                sectionHeader(AppIconKind.Bookmark, R.string.comic_section_profile)
+                // Koma per-series profiles: toggle, active-series
+                // badge, and reset (deletes this series' profile;
+                // current settings stay, baseline keeps it from
+                // being recreated until the next change).
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(
+                                R.string.comic_per_series_profiles
+                            ),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.comic_per_series_profiles_desc
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = perSeriesProfiles,
+                        onCheckedChange = { checked ->
+                            scope.launch {
+                                prefs.setComicPerSeriesProfiles(checked)
+                            }
                         }
                     )
                 }
+                if (seriesProfileActive) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.comic_series_profile_active,
+                                book.collectionName?.takeIf {
+                                    it.isNotBlank()
+                                } ?: book.title
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = {
+                            scope.launch {
+                                prefs.deleteComicSeriesProfile(seriesKey)
+                            }
+                        }) {
+                            Text(
+                                stringResource(
+                                    R.string.comic_series_profile_reset
+                                )
+                            )
+                        }
+                    }
+                }
+                sectionHeader(AppIconKind.Grid, R.string.comic_section_actions)
                 // Actions: one-tap jobs, not settings. Capture
                 // and the dialogs close the sheet; Rotate stays
                 // open, so its label shows the new degrees.
@@ -5534,14 +6278,7 @@ internal fun NativeImageBookViewer(
                         }
                     )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = { showViewSettings = false }) {
-                        Text(stringResource(R.string.close))
-                    }
-                }
+            }
             }
         }
     }

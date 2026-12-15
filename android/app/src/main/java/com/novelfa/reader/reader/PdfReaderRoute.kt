@@ -606,3 +606,39 @@ internal fun pairIndexForPage(pairs: List<DualPair>, page: Int): Int {
     }
     return pairs.indexOfLast { it.firstPage <= page }.coerceAtLeast(0)
 }
+
+/**
+ * One pager item in split-wide mode (Mihon): a portrait page
+ * is one whole item ([halfSide] 0), a landscape page is two
+ * items — its halves in reading order (RTL reads the right
+ * half first). Same wide-page rule as dual Split: landscape
+ * by display size and not animated; PDF pages report no
+ * native size here, so they stay whole.
+ */
+internal data class SplitWideItem(val page: Int, val halfSide: Int)
+
+internal fun buildSplitWideItems(
+    source: NativePageSource,
+    pageCount: Int,
+    effectiveRtl: Boolean
+): List<SplitWideItem> {
+    val items = mutableListOf<SplitWideItem>()
+    for (i in 0 until pageCount) {
+        val size = runCatching { source.nativePageSize(i) }.getOrNull()
+        val wide = size != null && size.first > size.second &&
+            !runCatching { source.isAnimatedPage(i) }.getOrDefault(false)
+        if (wide) {
+            val (firstSide, secondSide) =
+                if (effectiveRtl) 2 to 1 else 1 to 2
+            items += SplitWideItem(i, firstSide)
+            items += SplitWideItem(i, secondSide)
+        } else {
+            items += SplitWideItem(i, 0)
+        }
+    }
+    return items
+}
+
+/** First split item holding [page] (its first-read half). */
+internal fun splitIndexForPage(items: List<SplitWideItem>, page: Int): Int =
+    items.indexOfFirst { it.page == page }.coerceAtLeast(0)

@@ -21,7 +21,9 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.positionChangeConsumed
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.IntSize
 
 /**
@@ -206,6 +208,16 @@ private data class StripZoomAnimTarget(
     val tapPos: Offset
 )
 
+/**
+ * One navigate-pan animation (Mihon): the zoomed page's pan
+ * glides from the offset it had to the next reading position
+ * instead of snapping, over the double-tap animation speed.
+ */
+private data class PanAnimTarget(
+    val fromOffset: Offset,
+    val toOffset: Offset
+)
+
 @Composable
 fun ZoomablePageContainer(
     modifier: Modifier,
@@ -255,13 +267,34 @@ fun ZoomablePageContainer(
     // Confirmed double-tap (same spot, within 300ms): the
     // viewer uses it to suppress the pending chrome toggle.
     onDoubleTap: () -> Unit = {},
+    // Mihon reader settings (2026-12-15), all defaulting to
+    // the behaviour before they existed: double-tap zoom on,
+    // 120ms animation, zoom starts at the page centre,
+    // navigate-pan off. [tapActionFor] classifies a tap by
+    // its SCREEN fractions (-1 previous, 0 menu, 1 next) for
+    // navigate-pan; [onNavigatePan] tells the viewer this
+    // tap panned instead of turning, so it drops the pending
+    // tap action for exactly this tap.
+    doubleTapZoomEnabled: Boolean = true,
+    doubleTapZoomAnimMs: Int = 120,
+    zoomStartPosition: String = "center",
+    navigatePan: Boolean = false,
+    effectiveRtl: Boolean = true,
+    screenWidthPx: Int = 0,
+    screenHeightPx: Int = 0,
+    tapActionFor: (Float, Float) -> Int = { _, _ -> 0 },
+    onNavigatePan: () -> Unit = {},
     // Single tap, reported here — the standard place for
     // it in a zoomable image (PhotoView pattern): this
     // loop already owns pinch, pan and double-tap zoom, so
     // it owns the single tap too, instead of a separate
     // ancestor listener. The viewer delays the toggle 300ms
     // and a confirmed double-tap suppresses it.
-    onTap: () -> Unit = {},
+    // Screen fractions (0..1) of the tap, for the viewer's
+    // tap zones: this box is the page image, not the screen,
+    // so the fractions come from the box's window position
+    // plus the tap inside it, over the screen size.
+    onTap: (Float, Float) -> Unit = { _, _ -> },
     content: @Composable () -> Unit
 ) {
     // Plain state, not Animatable, for the gesture loop: the
@@ -301,6 +334,30 @@ fun ZoomablePageContainer(
     // through this state instead (rotation / padding changes
     // hand it a new host, and the loop must see the new one).
     val hostState = rememberUpdatedState(stripHost)
+    // Latest Mihon settings for the gesture loop, same
+    // reason as hostState: pointerInput(Unit) captures once.
+    val doubleTapZoomState = rememberUpdatedState(doubleTapZoomEnabled)
+    val navigatePanState = rememberUpdatedState(navigatePan)
+    val effectiveRtlState = rememberUpdatedState(effectiveRtl)
+    val tapActionState = rememberUpdatedState(tapActionFor)
+    val onNavigatePanState = rememberUpdatedState(onNavigatePan)
+    val zoomStartState = rememberUpdatedState(zoomStartPosition)
+    // Tap callbacks + screen size, latest-value like the
+    // rest: the viewer's lambdas capture plain values
+    // (isPaged, effectiveRtl) that change across
+    // recompositions, and pointerInput(Unit) would keep
+    // the first composition's copies forever.
+    val onTapState = rememberUpdatedState(onTap)
+    val onDoubleTapState = rememberUpdatedState(onDoubleTap)
+    val screenWidthState = rememberUpdatedState(screenWidthPx)
+    val screenHeightState = rememberUpdatedState(screenHeightPx)
+    // This box's window position, for tap screen fractions.
+    // Written on layout, read only inside the gesture loop,
+    // so scroll frames never recompose anything for it.
+    val windowPosState = remember { mutableStateOf(Offset.Zero) }
+    var panAnimTarget by remember(sessionKey, zoomPageId) {
+        mutableStateOf<PanAnimTarget?>(null)
+    }
     var stripZoomAnimTarget by remember(sessionKey, zoomPageId) {
         mutableStateOf<StripZoomAnimTarget?>(null)
     }
@@ -311,6 +368,57 @@ fun ZoomablePageContainer(
     var lastTapUpMs by remember(sessionKey, zoomPageId) { mutableStateOf(0L) }
     var lastTapPos by remember(sessionKey, zoomPageId) {
         mutableStateOf(Offset.Zero)
+    }
+
+    // One navigate-pan step in [action] direction (-1/+1):
+    // pan down (next) or up (previous) the page first while
+    // there is page that way, then sideways toward the
+    // reading side. True when the pan moved (the tap is
+    // spent panning); false at the pan edge, where the tap
+    // must turn the page instead. Paged boxes only — the
+    // strip's main-axis pan is the list scroll, which the
+    // viewer steps itself.
+    fun navigatePanStep(action: Int): Boolean {
+        val maxX = (boxSize.width * zoomState.scale - boxSize.width) / 2f
+        val maxY = (boxSize.height * zoomState.scale - boxSize.height) / 2f
+        if (maxX <= 0f && maxY <= 0f) return false
+        val stepY = boxSize.height * 0.8f
+        val stepX = boxSize.width * 0.8f
+        // Next reveals the reading-end side: in RTL that is
+        // the page's left (offset grows), in LTR its right
+        // (offset shrinks). Previous is the mirror.
+        val xDir = if ((action > 0) == effectiveRtlState.value) 1f else -1f
+        val target = when {
+            action > 0 && zoomState.offsetY > -maxY + 1f ->
+                Offset(
+                    zoomState.offsetX,
+                    (zoomState.offsetY - stepY).coerceAtLeast(-maxY)
+                )
+            action < 0 && zoomState.offsetY < maxY - 1f ->
+                Offset(
+                    zoomState.offsetX,
+                    (zoomState.offsetY + stepY).coerceAtMost(maxY)
+                )
+            xDir > 0f && zoomState.offsetX < maxX - 1f ->
+                Offset(
+                    (zoomState.offsetX + stepX).coerceAtMost(maxX),
+                    zoomState.offsetY
+                )
+            xDir < 0f && zoomState.offsetX > -maxX + 1f ->
+                Offset(
+                    (zoomState.offsetX - stepX).coerceAtLeast(-maxX),
+                    zoomState.offsetY
+                )
+            else -> return false
+        }
+        if (target.x == zoomState.offsetX && target.y == zoomState.offsetY) {
+            return false
+        }
+        panAnimTarget = PanAnimTarget(
+            fromOffset = Offset(zoomState.offsetX, zoomState.offsetY),
+            toOffset = target
+        )
+        return true
     }
 
     fun clampCurrent(oX: Float, oY: Float, s: Float): Pair<Float, Float> =
@@ -393,7 +501,7 @@ fun ZoomablePageContainer(
         animate(
             initialValue = target.fromScale,
             targetValue = target.toScale,
-            animationSpec = tween(durationMillis = 120)
+            animationSpec = tween(durationMillis = doubleTapZoomAnimMs.coerceIn(50, 400))
         ) { value, _ ->
             val (x, y) = doubleTapAnimOffset(
                 target.fromScale, target.fromOffset.x, target.fromOffset.y,
@@ -404,6 +512,29 @@ fun ZoomablePageContainer(
             zoomState = zoomState.copy(scale = value, offsetX = x, offsetY = y)
         }
         zoomAnimTarget = null
+    }
+
+    // Navigate-pan animation: glide the pan to the next
+    // reading position over the double-tap speed. A new
+    // gesture cancels it (the loop nulls the target), leaving
+    // the pan where it is, like the zoom animations.
+    LaunchedEffect(panAnimTarget) {
+        val target = panAnimTarget ?: return@LaunchedEffect
+        animate(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = doubleTapZoomAnimMs.coerceIn(50, 400)
+            )
+        ) { value, _ ->
+            zoomState = zoomState.copy(
+                offsetX = target.fromOffset.x +
+                    (target.toOffset.x - target.fromOffset.x) * value,
+                offsetY = target.fromOffset.y +
+                    (target.toOffset.y - target.fromOffset.y) * value
+            )
+        }
+        panAnimTarget = null
     }
 
     // One-canvas double-tap animation, same ~120ms as the
@@ -446,7 +577,7 @@ fun ZoomablePageContainer(
         while (true) {
             val nowNanos = withFrameNanos { it }
             val elapsedMs = (nowNanos - startNanos) / 1_000_000f
-            val t = (elapsedMs / 120f).coerceIn(0f, 1f)
+            val t = (elapsedMs / doubleTapZoomAnimMs.coerceIn(50, 400).toFloat()).coerceIn(0f, 1f)
             val eased = FastOutSlowInEasing.transform(t)
             val value = target.fromScale +
                 (target.toScale - target.fromScale) * eased
@@ -487,6 +618,7 @@ fun ZoomablePageContainer(
 
     Box(
         modifier = modifier
+            .onGloballyPositioned { windowPosState.value = it.positionInWindow() }
             .onSizeChanged { boxSize = it }
             // Block form, not parameters: state read here
             // updates the layer transform without recomposing
@@ -561,12 +693,14 @@ fun ZoomablePageContainer(
                     // NOT check consumption at all.
                     val down = awaitFirstDown()
                     val downPos = down.position
+                    val downUptimeMs = down.uptimeMillis
                     // A new gesture cancels any double-tap
                     // animation still running: the scale stays
                     // at its intermediate value, and this
                     // gesture starts from there.
                     zoomAnimTarget = null
                     stripZoomAnimTarget = null
+                    panAnimTarget = null
                     var pinch = false
                     var pastSlop = false
                     var prevCentroid = Offset.Zero
@@ -780,54 +914,118 @@ fun ZoomablePageContainer(
                     // the tap up (proven by 343371d7), so a
                     // consumed-up check would kill the tap
                     // and the double-tap timer with it.
-                    if (!pastSlop) {
+                    // A press held past the long-press timeout
+                    // is a long tap (the item observer fires
+                    // its action), never a tap-zone tap.
+                    if (!pastSlop &&
+                        System.currentTimeMillis() - downUptimeMs <=
+                        viewConfiguration.longPressTimeoutMillis
+                    ) {
                         val now = System.currentTimeMillis()
-                        if (now - lastTapUpMs < 300 &&
+                        // Screen fractions of this tap (see
+                        // onTap): window position + tap inside
+                        // the box, over the screen size. A
+                        // missing screen size classifies as the
+                        // centre (menu), never a page turn.
+                        val fracX = if (screenWidthState.value > 0) {
+                            ((windowPosState.value.x + downPos.x) /
+                                screenWidthState.value).coerceIn(0f, 1f)
+                        } else {
+                            0.5f
+                        }
+                        val fracY = if (screenHeightState.value > 0) {
+                            ((windowPosState.value.y + downPos.y) /
+                                screenHeightState.value).coerceIn(0f, 1f)
+                        } else {
+                            0.5f
+                        }
+                        if (doubleTapZoomState.value &&
+                            now - lastTapUpMs < 300 &&
                             (downPos - lastTapPos).getDistance() < slop * 4
                         ) {
-                            // Double-tap: 1x <-> 2x around the
-                            // tap point (same focal math as the
-                            // pinch). The zoom itself is NOT set
-                            // here: the animation effect above
-                            // animates it over 120ms instead of
-                            // snapping.
+                            // Double-tap: 1x <-> 2x. Zooming IN
+                            // starts at the zoom start position
+                            // (Mihon): the focal point is the
+                            // page centre / top-left / top-right
+                            // corner, so that part of the page
+                            // is what the zoom lands on; zooming
+                            // OUT keeps the tap point, so the
+                            // page settles back under the finger.
+                            // The zoom itself is NOT set here:
+                            // the animation effect above animates
+                            // it over the configured speed instead
+                            // of snapping.
                             lastTapUpMs = 0L
+                            val toScale = doubleTapTargetScale(zoomState.scale)
+                            val focal = if (toScale > zoomState.scale) {
+                                when (zoomStartState.value) {
+                                    "topleft" -> Offset(0f, 0f)
+                                    "topright" -> Offset(boxSize.width.toFloat(), 0f)
+                                    else -> Offset(
+                                        boxSize.width / 2f,
+                                        boxSize.height / 2f
+                                    )
+                                }
+                            } else {
+                                downPos
+                            }
                             if (layoutZoom) {
                                 // One-canvas: the animation (see
                                 // the strip effect above) moves the
                                 // whole strip — shared scale, list
                                 // scroll, shared cross offset —
-                                // around the tap point, so the
+                                // around the focal point, so the
                                 // target carries no per-box offset.
                                 stripZoomAnimTarget = StripZoomAnimTarget(
                                     fromScale = zoomState.scale,
-                                    toScale = doubleTapTargetScale(zoomState.scale),
-                                    tapPos = downPos
+                                    toScale = toScale,
+                                    tapPos = focal
                                 )
                             } else {
                                 zoomAnimTarget = ZoomAnimTarget(
                                     fromScale = zoomState.scale,
                                     fromOffset = Offset(zoomState.offsetX, zoomState.offsetY),
-                                    toScale = doubleTapTargetScale(zoomState.scale),
-                                    tapPos = downPos
+                                    toScale = toScale,
+                                    tapPos = focal
                                 )
                             }
                             // Confirmed double-tap: the viewer
-                            // drops the pending chrome toggle
-                            // for this one (a lone second tap
-                            // never suppresses anything).
-                            onDoubleTap()
+                            // drops the pending tap action for
+                            // this one (a lone second tap never
+                            // suppresses anything).
+                            onDoubleTapState.value()
+                        } else if (!layoutZoom && navigatePanState.value &&
+                            zoomState.scale > 1f &&
+                            tapActionState.value(fracX, fracY) != 0 &&
+                            navigatePanStep(tapActionState.value(fracX, fracY))
+                        ) {
+                            // Navigate pan (Mihon): zoomed in,
+                            // a next/previous tap pans to the
+                            // next reading position first — down
+                            // the page, then sideways in the
+                            // reading direction — and only a tap
+                            // at the pan edge turns the page
+                            // (navigatePanStep false there, so
+                            // the tap reports normally below).
+                            // The viewer drops its pending tap
+                            // action for this tap; the double-tap
+                            // timer still arms, so a quick second
+                            // tap can still double-tap zoom.
+                            onNavigatePanState.value()
+                            lastTapUpMs = now
+                            lastTapPos = downPos
                         } else {
-                            // Single page tap: report it for
-                            // the chrome toggle (the viewer
-                            // waits 300ms, so a second tap
-                            // that turns out to be a double
-                            // still suppresses it), and arm
-                            // the double-tap timer exactly as
-                            // before 343371d7 — that build's
-                            // consumed-up gate is what broke
-                            // double-tap zoom, so it is gone.
-                            onTap()
+                            // Single page tap: report it with
+                            // its screen fractions for the tap
+                            // zones (the viewer waits 300ms when
+                            // double-tap zoom is on, so a second
+                            // tap that turns out to be a double
+                            // still suppresses it), and arm the
+                            // double-tap timer exactly as before
+                            // 343371d7 — that build's consumed-up
+                            // gate is what broke double-tap zoom,
+                            // so it is gone.
+                            onTapState.value(fracX, fracY)
                             lastTapUpMs = now
                             lastTapPos = downPos
                         }

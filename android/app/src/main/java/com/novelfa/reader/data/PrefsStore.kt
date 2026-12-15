@@ -215,6 +215,31 @@ class PrefsStore(private val context: Context) {
         val COMIC_PER_SERIES_PROFILES =
             booleanPreferencesKey("comicPerSeriesProfiles")
         val COMIC_SERIES_PROFILES = stringPreferencesKey("comicSeriesProfiles")
+        // Mihon reader settings (2026-12-15): tap-zone layout
+        // ("default" | "lshape" | "edge" | "rightleft"), inverted
+        // tap zones, long-tap action ("none" | "bookmark" |
+        // "overview" | "settings"), page-turn transitions,
+        // double-tap zoom + its animation speed (ms 50..400,
+        // default 120 = the old fixed duration), zoom start
+        // position ("center" | "topleft" | "topright"),
+        // navigate-pan (tap next pans a zoomed page first),
+        // split wide pages in single paged mode, inverted dual
+        // page order, brightness overlay (-50..50, 0 = off),
+        // and a reading-mode snackbar on open.
+        val COMIC_TAP_ZONE_LAYOUT = stringPreferencesKey("comicTapZoneLayout")
+        val COMIC_INVERT_TAP_ZONES = booleanPreferencesKey("comicInvertTapZones")
+        val COMIC_LONG_TAP_ACTION = stringPreferencesKey("comicLongTapAction")
+        val COMIC_PAGE_TRANSITIONS = booleanPreferencesKey("comicPageTransitions")
+        val COMIC_DOUBLE_TAP_ZOOM = booleanPreferencesKey("comicDoubleTapZoom")
+        val COMIC_DOUBLE_TAP_ZOOM_SPEED =
+            intPreferencesKey("comicDoubleTapZoomSpeedMs")
+        val COMIC_ZOOM_START_POSITION =
+            stringPreferencesKey("comicZoomStartPosition")
+        val COMIC_NAVIGATE_PAN = booleanPreferencesKey("comicNavigatePan")
+        val COMIC_SPLIT_WIDE_PAGES = booleanPreferencesKey("comicSplitWidePages")
+        val COMIC_DUAL_INVERT_ORDER = booleanPreferencesKey("comicDualInvertOrder")
+        val COMIC_BRIGHTNESS = intPreferencesKey("comicBrightness")
+        val COMIC_SHOW_MODE_TOAST = booleanPreferencesKey("comicShowModeToast")
         // Safe (fast) import: single-read copy + deferred generated
         // covers, toggled from Settings. Default ON: it only changes
         // how import reads and when covers are built, never the book
@@ -446,6 +471,39 @@ class PrefsStore(private val context: Context) {
         context.dataStore.data.map {
             decodeComicSeriesProfiles(it[COMIC_SERIES_PROFILES] ?: "")
         }
+    /** Mihon tap-zone layout (default "default"; see COMIC_TAP_ZONE_LAYOUT). */
+    val comicTapZoneLayout: Flow<String> =
+        context.dataStore.data.map { it[COMIC_TAP_ZONE_LAYOUT] ?: "default" }
+    val comicInvertTapZones: Flow<Boolean> =
+        context.dataStore.data.map { it[COMIC_INVERT_TAP_ZONES] ?: false }
+    /** Mihon long-tap action (default "none" = old behaviour). */
+    val comicLongTapAction: Flow<String> =
+        context.dataStore.data.map { it[COMIC_LONG_TAP_ACTION] ?: "none" }
+    /** Page-turn transitions (default ON = the old shrink/fade turn). */
+    val comicPageTransitions: Flow<Boolean> =
+        context.dataStore.data.map { it[COMIC_PAGE_TRANSITIONS] ?: true }
+    /** Double-tap zoom (default ON = the old behaviour). */
+    val comicDoubleTapZoom: Flow<Boolean> =
+        context.dataStore.data.map { it[COMIC_DOUBLE_TAP_ZOOM] ?: true }
+    /** Double-tap zoom animation, ms 50..400 (default 120). */
+    val comicDoubleTapZoomSpeed: Flow<Int> =
+        context.dataStore.data.map {
+            (it[COMIC_DOUBLE_TAP_ZOOM_SPEED] ?: 120).coerceIn(50, 400)
+        }
+    /** Zoom start position (default "center"). */
+    val comicZoomStartPosition: Flow<String> =
+        context.dataStore.data.map { it[COMIC_ZOOM_START_POSITION] ?: "center" }
+    val comicNavigatePan: Flow<Boolean> =
+        context.dataStore.data.map { it[COMIC_NAVIGATE_PAN] ?: false }
+    val comicSplitWidePages: Flow<Boolean> =
+        context.dataStore.data.map { it[COMIC_SPLIT_WIDE_PAGES] ?: false }
+    val comicDualInvertOrder: Flow<Boolean> =
+        context.dataStore.data.map { it[COMIC_DUAL_INVERT_ORDER] ?: false }
+    /** Brightness overlay, -50..50 (default 0 = off). */
+    val comicBrightness: Flow<Int> =
+        context.dataStore.data.map { (it[COMIC_BRIGHTNESS] ?: 0).coerceIn(-50, 50) }
+    val comicShowModeToast: Flow<Boolean> =
+        context.dataStore.data.map { it[COMIC_SHOW_MODE_TOAST] ?: false }
     /** Safe import toggle (default ON; see FAST_IMPORT). */
     val fastImport: Flow<Boolean> = context.dataStore.data.map { it[FAST_IMPORT] ?: true }
 
@@ -796,6 +854,44 @@ class PrefsStore(private val context: Context) {
     }
     suspend fun setComicPerSeriesProfiles(value: Boolean) {
         context.dataStore.edit { it[COMIC_PER_SERIES_PROFILES] = value }
+    }
+    suspend fun setComicTapZoneLayout(value: String) {
+        context.dataStore.edit { it[COMIC_TAP_ZONE_LAYOUT] = value }
+    }
+    suspend fun setComicInvertTapZones(value: Boolean) {
+        context.dataStore.edit { it[COMIC_INVERT_TAP_ZONES] = value }
+    }
+    suspend fun setComicLongTapAction(value: String) {
+        context.dataStore.edit { it[COMIC_LONG_TAP_ACTION] = value }
+    }
+    suspend fun setComicPageTransitions(value: Boolean) {
+        context.dataStore.edit { it[COMIC_PAGE_TRANSITIONS] = value }
+    }
+    suspend fun setComicDoubleTapZoom(value: Boolean) {
+        context.dataStore.edit { it[COMIC_DOUBLE_TAP_ZOOM] = value }
+    }
+    suspend fun setComicDoubleTapZoomSpeed(value: Int) {
+        context.dataStore.edit {
+            it[COMIC_DOUBLE_TAP_ZOOM_SPEED] = value.coerceIn(50, 400)
+        }
+    }
+    suspend fun setComicZoomStartPosition(value: String) {
+        context.dataStore.edit { it[COMIC_ZOOM_START_POSITION] = value }
+    }
+    suspend fun setComicNavigatePan(value: Boolean) {
+        context.dataStore.edit { it[COMIC_NAVIGATE_PAN] = value }
+    }
+    suspend fun setComicSplitWidePages(value: Boolean) {
+        context.dataStore.edit { it[COMIC_SPLIT_WIDE_PAGES] = value }
+    }
+    suspend fun setComicDualInvertOrder(value: Boolean) {
+        context.dataStore.edit { it[COMIC_DUAL_INVERT_ORDER] = value }
+    }
+    suspend fun setComicBrightness(value: Int) {
+        context.dataStore.edit { it[COMIC_BRIGHTNESS] = value.coerceIn(-50, 50) }
+    }
+    suspend fun setComicShowModeToast(value: Boolean) {
+        context.dataStore.edit { it[COMIC_SHOW_MODE_TOAST] = value }
     }
 
     /** One-shot toggle read for viewer open (flow initial races). */
