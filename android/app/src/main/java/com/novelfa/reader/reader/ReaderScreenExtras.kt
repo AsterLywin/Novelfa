@@ -3,13 +3,6 @@ package com.novelfa.reader.reader
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -17,26 +10,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -50,93 +33,11 @@ import com.novelfa.reader.parser.engine.ArchiveCandidate
 import com.novelfa.reader.parser.engine.EngineRegistry
 import com.novelfa.reader.parser.engine.EpubEngine
 import com.novelfa.reader.parser.engine.ZipEngine
-import com.novelfa.reader.theme.AppIcon
-import com.novelfa.reader.theme.AppIconKind
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import java.io.File
 import java.io.IOException
-
-@Composable
-internal fun SpacingDialog(
-    lineHeight: Float,
-    sideMargin: Int,
-    paragraphSpacing: Float,
-    footnotePopup: Boolean,
-    onDismiss: () -> Unit,
-    onApply: (Float, Int, Float, Boolean) -> Unit,
-    onReset: () -> Unit
-) {
-    var lh by remember { mutableFloatStateOf(lineHeight) }
-    var margin by remember { mutableIntStateOf(sideMargin) }
-    var para by remember { mutableFloatStateOf(paragraphSpacing) }
-    var footnote by remember { mutableStateOf(footnotePopup) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(onClick = { onApply(lh, margin, para, footnote) }) {
-                Text(stringResource(R.string.ok))
-            }
-        },
-        dismissButton = {
-            Row {
-                TextButton(onClick = onReset) {
-                    Text(stringResource(R.string.reset_to_default))
-                }
-                TextButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
-        },
-        title = { Text(stringResource(R.string.spacing_settings)) },
-        text = {
-            Column {
-                Text(stringResource(R.string.line_spacing) + ": " + lh.toString())
-                Slider(
-                    value = lh,
-                    onValueChange = { lh = it },
-                    valueRange = 1.2f..3.0f,
-                    steps = 17
-                )
-                Text(stringResource(R.string.side_margins) + ": " + margin.toString())
-                Slider(
-                    value = margin.toFloat(),
-                    onValueChange = { margin = it.toInt() },
-                    valueRange = 0f..160f,
-                    steps = 159
-                )
-                Text(stringResource(R.string.paragraph_spacing) + ": " + para.toString())
-                Slider(
-                    value = para,
-                    onValueChange = { para = it },
-                    valueRange = 0f..2.5f,
-                    steps = 24
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(stringResource(R.string.footnote_display))
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    ReadingModeChoice(
-                        icon = AppIconKind.ArrowForward,
-                        label = stringResource(R.string.footnote_display_navigate),
-                        selected = !footnote,
-                        onClick = { footnote = false }
-                    )
-                    ReadingModeChoice(
-                        icon = AppIconKind.Reading,
-                        label = stringResource(R.string.footnote_display_popup),
-                        selected = footnote,
-                        onClick = { footnote = true }
-                    )
-                }
-            }
-        }
-    )
-}
 
 /**
  * Opens a stored book into its chapter files. Each format is opened
@@ -317,52 +218,6 @@ internal fun detectBookIsLtr(chapters: List<com.novelfa.reader.model.Chapter>): 
 }
 
 /** Zip-bomb guardrails for EPUB extraction (generous: real books are far smaller). */
-
-/**
- * One reading-mode option in the mode picker popup: the mode's drawn
- * icon (IcoStack pages for horizontal, IcoScroll for vertical-continuous)
- * with its label underneath, highlighted when selected.
- */
-@Composable
-internal fun ReadingModeChoice(
-    icon: AppIconKind,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .border(
-                width = if (selected) 2.dp else 1.dp,
-                color = if (selected) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.outline,
-                shape = RoundedCornerShape(12.dp)
-            )
-            .background(
-                if (selected) MaterialTheme.colorScheme.primaryContainer
-                else Color.Transparent,
-                RoundedCornerShape(12.dp)
-            )
-            .padding(horizontal = 20.dp, vertical = 12.dp)
-    ) {
-        AppIcon(
-            icon,
-            tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-            else MaterialTheme.colorScheme.onSurface,
-            size = 38.dp
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-            else MaterialTheme.colorScheme.onSurface
-        )
-    }
-}
 
 /**
  * Numeric font-size box between −A and +A — port of WPF txtFontSize
