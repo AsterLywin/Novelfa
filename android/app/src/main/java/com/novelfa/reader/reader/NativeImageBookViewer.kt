@@ -60,6 +60,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -2671,233 +2673,131 @@ internal fun NativeImageBookViewer(
                     enter = slideInVertically(tween(220), initialOffsetY = { -it }) + fadeIn(tween(220)),
                     exit = slideOutVertically(tween(180), targetOffsetY = { -it }) + fadeOut(tween(180))
                 ) {
-                    // Floating panel in Novelfa theme style:
-                    // inset, rounded, translucent — the page
-                    // stays visible around it instead of two
-                    // opaque full-width bars eating the screen.
+                    // Koma-style single-row floating panel,
+                    // Novelfa theme colors: hamburger
+                    // (chapters), grouped folder/bookmarks +
+                    // library/overview, title, page chip,
+                    // settings sliders, overflow for the
+                    // secondary actions (mode, crop, padding,
+                    // PDF search, close) so nothing is lost.
                     val panelShape = RoundedCornerShape(20.dp)
-                    Column(
+                    var overflowOpen by remember { mutableStateOf(false) }
+                    Row(
                         modifier = Modifier.fillMaxWidth()
                             .shadow(12.dp, panelShape)
                             .clip(panelShape)
                             .background(
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+                                MaterialTheme.colorScheme.surface.copy(alpha = 0.82f)
                             )
                             .border(
                                 1.dp,
                                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                                 panelShape
                             )
-                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                modifier = Modifier.size(40.dp),
-                                onClick = { closeViewer() }
-                            ) {
-                                AppIcon(
-                                    if (LocalLayoutDirection.current == LayoutDirection.Rtl) {
-                                        AppIconKind.ArrowForward
-                                    } else {
-                                        AppIconKind.ArrowBack
-                                    },
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    size = 20.dp
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = book.title,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                val subtitle = currentChapter?.title
-                                    ?: if (pageCount > 0) {
-                                        stringResource(
-                                            R.string.page_indicator,
-                                            progressPage + 1, pageCount
-                                        ).localizedDigits(faUi)
-                                    } else {
-                                        null
-                                    }
-                                if (subtitle != null) {
-                                    Text(
-                                        text = subtitle,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
+                        IconButton(
+                            modifier = Modifier.size(40.dp),
+                            onClick = { if (showChapterList) showChapters = true else showOverview = true }
+                        ) {
+                            AppIcon(AppIconKind.List, tint = MaterialTheme.colorScheme.onSurface, size = 20.dp)
                         }
+                        // Grouped buttons (Koma): folder+chevron
+                        // = bookmarks list, library = overview.
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            modifier = Modifier.clip(RoundedCornerShape(12.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                                .clickable { showBookmarks = true }
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-
-                    if (showChapterList) {
-                        IconButton(modifier = Modifier.size(40.dp), onClick = { showChapters = true }) {
-                            AppIcon(
-                                AppIconKind.List,
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                size = 20.dp
-                            )
+                            AppIcon(AppIconKind.Folder, tint = MaterialTheme.colorScheme.primary, size = 18.dp)
+                            AppIcon(AppIconKind.ChevronDown, tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 14.dp)
                         }
-                    }
-                    // Icon shows the CURRENT mode, not the
-                    // destination — the old convention showed
-                    // the mode the tap would switch TO, and
-                    // its scroll glyph looks vertical, so it
-                    // actively misled: the user circled it
-                    // believing vertical mode was ON while
-                    // the app was still paged (which is why
-                    // pages still slid sideways). Now the
-                    // glyph reads as the state: two pages
-                    // side by side = paging horizontally, a
-                    // vertical strip = scrolling vertically.
-                    // The settings sheet already highlights
-                    // the current mode the same way, so the
-                    // two indicators can no longer disagree.
-                    // (Read above the button: semantics is
-                    // not composable, so the label is resolved
-                    // here, never hardcoded.)
-                    val modeDescription = stringResource(
-                        if (isPaged) R.string.mode_horizontal
-                        else R.string.mode_vertical_continuous
-                    )
-                    IconButton(
-                        modifier = Modifier.size(40.dp).semantics {
-                            contentDescription = modeDescription
-                        },
-                        onClick = { toggleMode() }
-                    ) {
-                        AppIcon(
-                            if (isPaged) AppIconKind.Pages else AppIconKind.Scroll,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            size = 20.dp
-                        )
-                    }
-                    // Quick toggles, ComicScreen's top-bar
-                    // btn4/btn8 pattern: the icon itself is
-                    // the switch, and the selected state is
-                    // the primary tint (its setSelected).
-                    // Fine-tuning (kept margins, ratio)
-                    // stays in the settings sheet.
-                    IconButton(modifier = Modifier.size(40.dp), onClick = {
-                        scope.launch {
-                            prefs.setComicCutMargin(!cutMargin)
-                        }
-                    }) {
-                        AppIcon(
-                            AppIconKind.Crop,
-                            tint = if (cutMargin) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                            size = 20.dp
-                        )
-                    }
-                    IconButton(modifier = Modifier.size(40.dp), onClick = {
-                        scope.launch {
-                            prefs.setComicPaddingEnabled(!paddingEnabled)
-                        }
-                    }) {
-                        AppIcon(
-                            AppIconKind.Padding,
-                            tint = if (paddingEnabled) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                            size = 20.dp
-                        )
-                    }
-                    // Bookmark toggle for the current page
-                    // (a per-page bookmark, not a chapter):
-                    // filled when this page is bookmarked,
-                    // outline otherwise. One tap toggles;
-                    // the list lives in the sheet. Hidden
-                    // until the book is open (pageCount 0
-                    // has no page to bookmark).
-                    if (pageCount > 0) {
-                        val bookmarked = currentPage in bookmarks
-                        val bookmarkDescription =
-                            stringResource(R.string.comic_bookmark)
-                        IconButton(
-                                modifier = Modifier.size(40.dp).semantics {
-                                contentDescription = bookmarkDescription
-                            },
-                            onClick = {
-                                scope.launch {
-                                    extras.toggleBookmark(book.id, currentPage)
-                                }
-                            }
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier.clip(RoundedCornerShape(12.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                                .clickable { showOverview = true }
+                                .padding(horizontal = 9.dp, vertical = 8.dp)
                         ) {
-                            AppIcon(
-                                if (bookmarked) {
-                                    AppIconKind.Bookmark
-                                } else {
-                                    AppIconKind.BookmarkAdd
-                                },
-                                tint = if (bookmarked) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                size = 20.dp
-                            )
+                            AppIcon(AppIconKind.Reading, tint = MaterialTheme.colorScheme.onSurface, size = 18.dp)
                         }
-                    }
-                    // PDF text search (task 4b): PDFs only —
-                    // CBZ/image pages have no text layer to
-                    // search. The icon is the entry point;
-                    // when the searcher is unavailable (the
-                    // direct route has no File, or the text
-                    // bridge .so is absent) the tap says so
-                    // through the snackbar instead of opening
-                    // a field that cannot work.
-                    if (isPdf) {
-                        val searchDescription =
-                            stringResource(R.string.search_hint)
-                        IconButton(
-                            modifier = Modifier.size(40.dp).semantics {
-                                contentDescription = searchDescription
-                            },
-                            onClick = {
-                                if (pdfSearchAvailable) {
-                                    searchOpen = true
-                                } else {
-                                    scope.launch {
-                                        snackbar.showSnackbar(
-                                            context.getString(
-                                                R.string.pdf_search_unavailable
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-                        ) {
-                            AppIcon(
-                                AppIconKind.Search,
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                size = 20.dp
-                            )
-                        }
-                    }
-                    IconButton(modifier = Modifier.size(40.dp), onClick = { showViewSettings = true }) {
-                        AppIcon(
-                            AppIconKind.Gear,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            size = 20.dp
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = currentChapter?.title ?: book.title,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
-                    }
-                }
+                        if (showPageNumbers && pageCount > 0) {
+                            Text(
+                                text = "${progressPage + 1} / $pageCount".localizedDigits(faUi),
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f))
+                                    .clickable { showPageJump = true }
+                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
+                        }
+                        IconButton(
+                            modifier = Modifier.size(40.dp),
+                            onClick = { showViewSettings = true }
+                        ) {
+                            AppIcon(AppIconKind.Sliders, tint = MaterialTheme.colorScheme.onSurface, size = 20.dp)
+                        }
+                        Box {
+                            IconButton(
+                                modifier = Modifier.size(40.dp),
+                                onClick = { overflowOpen = true }
+                            ) {
+                                AppIcon(AppIconKind.DotsVertical, tint = MaterialTheme.colorScheme.onSurface, size = 20.dp)
+                            }
+                            DropdownMenu(
+                                expanded = overflowOpen,
+                                onDismissRequest = { overflowOpen = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(if (isPaged) R.string.mode_horizontal else R.string.mode_vertical_continuous)) },
+                                    leadingIcon = { AppIcon(if (isPaged) AppIconKind.Pages else AppIconKind.Scroll, tint = MaterialTheme.colorScheme.onSurface, size = 18.dp) },
+                                    onClick = { overflowOpen = false; toggleMode() }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.comic_cut_margin)) },
+                                    leadingIcon = { AppIcon(AppIconKind.Crop, tint = if (cutMargin) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, size = 18.dp) },
+                                    onClick = { overflowOpen = false; scope.launch { prefs.setComicCutMargin(!cutMargin) } }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.comic_page_margin)) },
+                                    leadingIcon = { AppIcon(AppIconKind.Padding, tint = if (paddingEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, size = 18.dp) },
+                                    onClick = { overflowOpen = false; scope.launch { prefs.setComicPaddingEnabled(!paddingEnabled) } }
+                                )
+                                if (isPdf) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.search_hint)) },
+                                        leadingIcon = { AppIcon(AppIconKind.Search, tint = MaterialTheme.colorScheme.onSurface, size = 18.dp) },
+                                        onClick = {
+                                            overflowOpen = false
+                                            if (pdfSearchAvailable) searchOpen = true
+                                            else scope.launch { snackbar.showSnackbar(context.getString(R.string.pdf_search_unavailable)) }
+                                        }
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.opening_back_to_library)) },
+                                    leadingIcon = { AppIcon(if (LocalLayoutDirection.current == LayoutDirection.Rtl) AppIconKind.ArrowForward else AppIconKind.ArrowBack, tint = MaterialTheme.colorScheme.onSurface, size = 18.dp) },
+                                    onClick = { overflowOpen = false; closeViewer() }
+                                )
+                            }
+                        }
                     }
                 }
         }
@@ -2914,45 +2814,140 @@ internal fun NativeImageBookViewer(
                     enter = slideInVertically(tween(220), initialOffsetY = { it }) + fadeIn(tween(220)),
                     exit = slideOutVertically(tween(180), targetOffsetY = { it }) + fadeOut(tween(180))
                 ) {
+                    // Koma-style two-row glass panel, Novelfa
+                    // theme: row1 page chip + slider, row2
+                    // chapter/page chevrons at the ends and
+                    // rotate / thumbnails / bookmark /
+                    // chapters / speed / play in the middle.
                     val panelShape = RoundedCornerShape(20.dp)
                     Column(
                         modifier = Modifier.fillMaxWidth()
                             .shadow(12.dp, panelShape)
                             .clip(panelShape)
                             .background(
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+                                MaterialTheme.colorScheme.surface.copy(alpha = 0.82f)
                             )
                             .border(
                                 1.dp,
                                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                                 panelShape
                             )
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         val preview = sliderPreview
-                    if (preview != null) {
-                        PageThumbnail(
-                            source = source,
-                            page = preview,
-                            modifier = Modifier.width(120.dp)
-                                .heightIn(max = 160.dp)
-                                .clip(RoundedCornerShape(8.dp)),
-                            contentScale = ContentScale.Fit
-                        )
-                    }
+                        if (preview != null) {
+                            PageThumbnail(
+                                source = source,
+                                page = preview,
+                                modifier = Modifier.width(120.dp)
+                                    .heightIn(max = 160.dp)
+                                    .clip(RoundedCornerShape(8.dp)),
+                                contentScale = ContentScale.Fit
+                            )
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // Chapter double-chevrons flank the
-                            // page chevrons (Koma HUD); sides
-                            // follow the reading direction.
+                            if (showPageNumbers) {
+                                Text(
+                                    text = "${(preview ?: progressPage) + 1} / $pageCount"
+                                        .localizedDigits(faUi),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(
+                                            MaterialTheme.colorScheme.surfaceVariant
+                                                .copy(alpha = 0.85f)
+                                        )
+                                        .clickable { showPageJump = true }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (preview != null) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    maxLines = 1
+                                )
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Box(modifier = Modifier.weight(1f)) {
+                                CompositionLocalProvider(
+                                    LocalLayoutDirection provides
+                                        if (directionRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+                                ) {
+                                    Slider(
+                                        value = sliderPreview?.toFloat()
+                                            ?: if (isPaged) progressPage.toFloat() else stripPosition,
+                                        onValueChange = { v ->
+                                            val next = v.toInt().coerceIn(0, pageCount - 1)
+                                            if (next != sliderPreview) {
+                                                haptic.performHapticFeedback(
+                                                    HapticFeedbackType.TextHandleMove
+                                                )
+                                            }
+                                            sliderPreview = next
+                                        },
+                                        onValueChangeFinished = {
+                                            val target = sliderPreview
+                                            sliderPreview = null
+                                            if (target != null) jumpTo(target, animate = true)
+                                        },
+                                        valueRange = 0f..(pageCount - 1).coerceAtLeast(0).toFloat(),
+                                        steps = (pageCount - 2).coerceIn(0, 1000),
+                                        thumb = {
+                                            Box(
+                                                Modifier.size(20.dp)
+                                                    .background(
+                                                        MaterialTheme.colorScheme.primary,
+                                                        CircleShape
+                                                    )
+                                            )
+                                        },
+                                        track = { state ->
+                                            val range = state.valueRange
+                                            val fraction =
+                                                if (range.endInclusive > range.start) {
+                                                    ((state.value - range.start) /
+                                                        (range.endInclusive - range.start))
+                                                        .coerceIn(0f, 1f)
+                                                } else {
+                                                    0f
+                                                }
+                                            Box(
+                                                Modifier.fillMaxWidth().height(6.dp)
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(
+                                                        MaterialTheme.colorScheme.surfaceVariant
+                                                    )
+                                            ) {
+                                                Box(
+                                                    Modifier.fillMaxHeight()
+                                                        .fillMaxWidth(fraction)
+                                                        .align(Alignment.CenterStart)
+                                                        .background(
+                                                            MaterialTheme.colorScheme.primary
+                                                        )
+                                                )
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Reading-start end: prev chapter/page.
                             if (chapters.size > 1) {
                                 val prevChapterDescription =
                                     stringResource(R.string.previous_chapter)
                                 IconButton(
-                                    modifier = Modifier.size(36.dp).semantics {
+                                    modifier = Modifier.size(38.dp).semantics {
                                         contentDescription = prevChapterDescription
                                     },
                                     enabled = prevChapter != null,
@@ -2963,157 +2958,138 @@ internal fun NativeImageBookViewer(
                                     }
                                 ) {
                                     AppIcon(
-                                        if (directionRtl) {
-                                            AppIconKind.ChevronsForward
-                                        } else {
-                                            AppIconKind.ChevronsBack
-                                        },
-                                        tint = if (prevChapter != null) {
-                                            MaterialTheme.colorScheme.onSurface
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
-                                        },
+                                        if (directionRtl) AppIconKind.ChevronsForward else AppIconKind.ChevronsBack,
+                                        tint = if (prevChapter != null) MaterialTheme.colorScheme.onSurface
+                                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
                                         size = 18.dp
                                     )
                                 }
                             }
                             IconButton(
-                                modifier = Modifier.size(36.dp),
+                                modifier = Modifier.size(38.dp),
                                 enabled = canPrev,
                                 onClick = { stepTo(currentPage - 1) }
                             ) {
                                 AppIcon(
                                     if (directionRtl) AppIconKind.ChevronForward else AppIconKind.ChevronBack,
-                                    tint = if (canPrev) {
-                                        MaterialTheme.colorScheme.onSurface
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
-                                    },
+                                    tint = if (canPrev) MaterialTheme.colorScheme.onSurface
+                                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
                                     size = 18.dp
                                 )
                             }
-                            if (showPageNumbers) {
-                                // Counter chip: tabular digits,
-                                // tap = direct page jump.
-                                Text(
-                                    text = "${(preview ?: progressPage) + 1}/${pageCount}"
-                                        .localizedDigits(faUi),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .background(
-                                            MaterialTheme.colorScheme.surfaceVariant
-                                                .copy(alpha = 0.8f)
-                                        )
-                                        .clickable { showPageJump = true }
-                                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (preview != null) {
-                                        MaterialTheme.colorScheme.primary
+                            Spacer(Modifier.weight(1f))
+                            // Rotate page 0/90/180/270.
+                            val rotateDescription = stringResource(R.string.comic_rotate)
+                            IconButton(
+                                modifier = Modifier.size(38.dp).semantics {
+                                    contentDescription = rotateDescription
+                                },
+                                onClick = { cycleRotation() }
+                            ) {
+                                AppIcon(
+                                    AppIconKind.Rotate,
+                                    tint = if (viewRotation != 0) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurface,
+                                    size = 19.dp
+                                )
+                            }
+                            IconButton(
+                                modifier = Modifier.size(38.dp),
+                                onClick = { showOverview = true }
+                            ) {
+                                AppIcon(AppIconKind.Grid, tint = MaterialTheme.colorScheme.onSurface, size = 19.dp)
+                            }
+                            if (pageCount > 0) {
+                                val bookmarked = currentPage in bookmarks
+                                val bookmarkDescription =
+                                    stringResource(R.string.comic_bookmark)
+                                IconButton(
+                                    modifier = Modifier.size(38.dp).semantics {
+                                        contentDescription = bookmarkDescription
+                                    },
+                                    onClick = {
+                                        scope.launch {
+                                            extras.toggleBookmark(book.id, currentPage)
+                                        }
+                                    }
+                                ) {
+                                    AppIcon(
+                                        if (bookmarked) AppIconKind.Bookmark else AppIconKind.BookmarkAdd,
+                                        tint = if (bookmarked) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurface,
+                                        size = 19.dp
+                                    )
+                                }
+                            }
+                            IconButton(
+                                modifier = Modifier.size(38.dp),
+                                onClick = { if (showChapterList) showChapters = true else showBookmarks = true }
+                            ) {
+                                AppIcon(AppIconKind.List, tint = MaterialTheme.colorScheme.onSurface, size = 19.dp)
+                            }
+                            // Auto-scroll speed: tap cycles presets.
+                            Text(
+                                text = autoScrollSpeed.toString().localizedDigits(faUi),
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        val speeds = listOf(40, 60, 90, 140, 200, 300)
+                                        val next = speeds.firstOrNull { it > autoScrollSpeed }
+                                            ?: speeds.first()
+                                        scope.launch { prefs.setComicAutoScrollSpeed(next) }
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
+                            // Play/pause, highlighted while playing.
+                            val autoScrollDescription = stringResource(
+                                if (autoScrollPlaying) R.string.comic_auto_scroll_pause
+                                else R.string.comic_auto_scroll_play
+                            )
+                            Box(
+                                modifier = Modifier.size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        if (autoScrollPlaying) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                        }
+                                    )
+                                    .clickable(enabled = !isPaged) {
+                                        autoScrollPlaying = !autoScrollPlaying
+                                    }
+                                    .semantics {
+                                        contentDescription = autoScrollDescription
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AppIcon(
+                                    if (autoScrollPlaying) AppIconKind.Pause else AppIconKind.Play,
+                                    tint = if (isPaged) {
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+                                    } else if (autoScrollPlaying) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
                                     } else {
                                         MaterialTheme.colorScheme.onSurface
                                     },
-                                    maxLines = 1
+                                    size = 19.dp
                                 )
                             }
-                            Box(modifier = Modifier.weight(1f)) {
-            CompositionLocalProvider(
-                LocalLayoutDirection provides
-                    if (directionRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
-            ) {
-                Slider(
-                    value = sliderPreview?.toFloat()
-                        ?: if (isPaged) progressPage.toFloat() else stripPosition,
-                    onValueChange = { v ->
-                        val next =
-                            v.toInt().coerceIn(0, pageCount - 1)
-                        if (next != sliderPreview) {
-                            haptic.performHapticFeedback(
-                                HapticFeedbackType.TextHandleMove
-                            )
-                        }
-                        sliderPreview = next
-                    },
-                    onValueChangeFinished = {
-                        val target = sliderPreview
-                        sliderPreview = null
-                        if (target != null) jumpTo(target, animate = true)
-                    },
-                    valueRange = 0f..(pageCount - 1).coerceAtLeast(0).toFloat(),
-                    // Snapping stays (steps), but the
-                    // stops are not drawn: the old
-                    // dotted track read as clutter.
-                    // Clean round thumb + a rounded
-                    // 6dp track. The bar's direction
-                    // follows the TURNING mode
-                    // (directionRtl), not the UI locale:
-                    // the provider below mirrors the
-                    // whole Slider, so thumb and fill
-                    // always agree, in both directions.
-                    steps = (pageCount - 2).coerceIn(0, 1000),
-                    thumb = {
-                        Box(
-                            Modifier.size(20.dp)
-                                .background(
-                                    MaterialTheme.colorScheme.primary,
-                                    CircleShape
-                                )
-                        )
-                    },
-                    track = { state ->
-                        val range = state.valueRange
-                        val fraction =
-                            if (range.endInclusive > range.start) {
-                                ((state.value - range.start) /
-                                    (range.endInclusive - range.start))
-                                    .coerceIn(0f, 1f)
-                            } else {
-                                0f
-                            }
-                        Box(
-                            Modifier.fillMaxWidth().height(6.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(
-                                    MaterialTheme.colorScheme.surfaceVariant
-                                )
-                        ) {
-                            Box(
-                                Modifier.fillMaxHeight()
-                                    .fillMaxWidth(fraction)
-                                    // The fill grows from the
-                                    // reading-start side: in the
-                                    // slider's own turning-direction
-                                    // layout, CenterStart IS that
-                                    // side in both directions. The
-                                    // old CenterEnd-for-RTL put the
-                                    // fill on the wrong side —
-                                    // CenterEnd is LEFT in RTL — so
-                                    // the fill and the thumb
-                                    // disagreed (the reported
-                                    // mismatch).
-                                    .align(Alignment.CenterStart)
-                                    .background(
-                                        MaterialTheme.colorScheme.primary
-                                    )
-                            )
-                        }
-                    }
-                )
-            }
-                            }
+                            Spacer(Modifier.weight(1f))
+                            // Reading-end: next page/chapter.
                             IconButton(
-                                modifier = Modifier.size(36.dp),
+                                modifier = Modifier.size(38.dp),
                                 enabled = canNext,
                                 onClick = { stepTo(currentPage + 1) }
                             ) {
                                 AppIcon(
                                     if (directionRtl) AppIconKind.ChevronBack else AppIconKind.ChevronForward,
-                                    tint = if (canNext) {
-                                        MaterialTheme.colorScheme.onSurface
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
-                                    },
+                                    tint = if (canNext) MaterialTheme.colorScheme.onSurface
+                                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
                                     size = 18.dp
                                 )
                             }
@@ -3121,7 +3097,7 @@ internal fun NativeImageBookViewer(
                                 val nextChapterDescription =
                                     stringResource(R.string.next_chapter)
                                 IconButton(
-                                    modifier = Modifier.size(36.dp).semantics {
+                                    modifier = Modifier.size(38.dp).semantics {
                                         contentDescription = nextChapterDescription
                                     },
                                     enabled = nextChapter != null,
@@ -3132,47 +3108,9 @@ internal fun NativeImageBookViewer(
                                     }
                                 ) {
                                     AppIcon(
-                                        if (directionRtl) {
-                                            AppIconKind.ChevronsBack
-                                        } else {
-                                            AppIconKind.ChevronsForward
-                                        },
-                                        tint = if (nextChapter != null) {
-                                            MaterialTheme.colorScheme.onSurface
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
-                                        },
-                                        size = 18.dp
-                                    )
-                                }
-                            }
-                            if (!isPaged) {
-                                val autoScrollDescription = stringResource(
-                                    if (autoScrollPlaying) {
-                                        R.string.comic_auto_scroll_pause
-                                    } else {
-                                        R.string.comic_auto_scroll_play
-                                    }
-                                )
-                                IconButton(
-                                    modifier = Modifier.size(36.dp).semantics {
-                                        contentDescription = autoScrollDescription
-                                    },
-                                    onClick = {
-                                        autoScrollPlaying = !autoScrollPlaying
-                                    }
-                                ) {
-                                    AppIcon(
-                                        if (autoScrollPlaying) {
-                                            AppIconKind.Pause
-                                        } else {
-                                            AppIconKind.Play
-                                        },
-                                        tint = if (autoScrollPlaying) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        },
+                                        if (directionRtl) AppIconKind.ChevronsBack else AppIconKind.ChevronsForward,
+                                        tint = if (nextChapter != null) MaterialTheme.colorScheme.onSurface
+                                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
                                         size = 18.dp
                                     )
                                 }
