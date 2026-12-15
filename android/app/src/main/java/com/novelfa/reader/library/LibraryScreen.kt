@@ -12,9 +12,12 @@ import androidx.compose.foundation.Image
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,7 +25,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -33,6 +38,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -51,7 +57,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,6 +77,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -676,6 +688,47 @@ fun LibraryScreen(
     val avatarSignature = avatarPath.takeIf { it.isNotBlank() }?.let { File(it) }
         ?.takeIf { it.isFile }?.let { "${it.lastModified()}-${it.length()}" } ?: ""
     var avatarOpen by remember { mutableStateOf(false) }
+    // Non-square pick awaiting the crop dialog. The bitmap is
+    // owned by this state until a dialog choice saves/recycles
+    // it; leaving composition with it pending recycles it too.
+    var pendingAvatar by remember { mutableStateOf<Bitmap?>(null) }
+    val pendingAvatarNow by rememberUpdatedState(pendingAvatar)
+    DisposableEffect(Unit) {
+        onDispose { pendingAvatarNow?.recycle() }
+    }
+    // Save [bitmap] (optionally cropped to the 1:1 window at
+    // [cropFraction] along the long axis) as the avatar. Always
+    // recycles the source bitmap, cropped copy included.
+    fun saveAvatar(bitmap: Bitmap, cropFraction: Float?) {
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val toSave = if (cropFraction == null) bitmap else {
+                        val (x, y, size) = avatarCropWindow(
+                            bitmap.width, bitmap.height, cropFraction
+                        )
+                        Bitmap.createBitmap(bitmap, x, y, size, size)
+                    }
+                    try {
+                        val dir = File(context.filesDir, "avatars").apply { mkdirs() }
+                        val dest = File(dir, "avatar.jpg")
+                        dest.outputStream().use { out ->
+                            if (!toSave.compress(
+                                    Bitmap.CompressFormat.JPEG, 90, out
+                                )
+                            ) throw IOException("cannot encode avatar")
+                        }
+                        dest.absolutePath
+                    } finally {
+                        if (toSave !== bitmap) toSave.recycle()
+                        bitmap.recycle()
+                    }
+                }.onFailure { if (!bitmap.isRecycled) bitmap.recycle() }
+            }
+            result.onSuccess { path -> prefs.setAvatarPath(path) }
+                .onFailure { snackbar.showSnackbar(avatarCopyErr) }
+        }
+    }
     val galleryPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri ->
@@ -706,26 +759,26 @@ fun LibraryScreen(
                             bounds.outHeight / sample > 1024
                         ) sample *= 2
                         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-                        val bitmap = resolver.openInputStream(uri)?.use {
+                        resolver.openInputStream(uri)?.use {
                             BitmapFactory.decodeStream(it, null, opts)
                         } ?: throw IOException("cannot decode image")
-                        try {
-                            val dir = File(context.filesDir, "avatars").apply { mkdirs() }
-                            val dest = File(dir, "avatar.jpg")
-                            dest.outputStream().use { out ->
-                                if (!bitmap.compress(
-                                        Bitmap.CompressFormat.JPEG, 90, out
-                                    )
-                                ) throw IOException("cannot encode avatar")
-                            }
-                            dest.absolutePath
-                        } finally {
-                            bitmap.recycle()
-                        }
                     }
                 }
-                result.onSuccess { path -> prefs.setAvatarPath(path) }
-                    .onFailure { snackbar.showSnackbar(avatarCopyErr) }
+                result.onSuccess { bitmap ->
+                    // (Near-)square saves directly, as before. A
+                    // non-1:1 pick goes to the crop dialog, where
+                    // keeping the original size stays an explicit
+                    // choice (the squished circular display some
+                    // users like is preserved by that option).
+                    val longSide = maxOf(bitmap.width, bitmap.height)
+                    val shortSide = minOf(bitmap.width, bitmap.height)
+                    if (longSide - shortSide <= longSide / 50) {
+                        saveAvatar(bitmap, cropFraction = null)
+                    } else {
+                        pendingAvatar?.recycle()
+                        pendingAvatar = bitmap
+                    }
+                }.onFailure { snackbar.showSnackbar(avatarCopyErr) }
                 avatarOpen = false
             }
         }
@@ -1736,5 +1789,172 @@ fun LibraryScreen(
             }
         )
     }
+
+    pendingAvatar?.let { bitmap ->
+        AvatarCropDialog(
+            bitmap = bitmap,
+            onCancel = {
+                pendingAvatar = null
+                bitmap.recycle()
+            },
+            onConfirm = { fraction ->
+                pendingAvatar = null
+                saveAvatar(bitmap, cropFraction = fraction)
+            },
+            onKeepOriginal = {
+                pendingAvatar = null
+                saveAvatar(bitmap, cropFraction = null)
+            }
+        )
+    }
+}
+
+/**
+ * 1:1 crop window inside a [width]×[height] bitmap: returns
+ * (x, y, size). [fraction] 0..1 positions the window along the
+ * long axis (0 = top/left, 1 = bottom/right, 0.5 = centered).
+ */
+internal fun avatarCropWindow(
+    width: Int,
+    height: Int,
+    fraction: Float
+): Triple<Int, Int, Int> {
+    val size = minOf(width, height)
+    val travel = maxOf(width, height) - size
+    val offset = (fraction.coerceIn(0f, 1f) * travel).roundToInt()
+    return if (width >= height) Triple(offset, 0, size)
+    else Triple(0, offset, size)
+}
+
+/**
+ * Preview for a non-square avatar pick: the full image with a
+ * draggable 1:1 window (border + dimmed outside) that slides
+ * along the long axis. Confirm crops to the window; keeping
+ * the original size saves the full bitmap, preserving the
+ * current circular-avatar display of non-square images.
+ */
+@Composable
+private fun AvatarCropDialog(
+    bitmap: Bitmap,
+    onCancel: () -> Unit,
+    onConfirm: (Float) -> Unit,
+    onKeepOriginal: () -> Unit
+) {
+    var fraction by remember(bitmap) { mutableFloatStateOf(0.5f) }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(stringResource(R.string.avatar_crop_title)) },
+        text = {
+            Column {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val maxH = 420.dp
+                    val aspect = bitmap.width.toFloat() / bitmap.height
+                    val displayW: androidx.compose.ui.unit.Dp
+                    val displayH: androidx.compose.ui.unit.Dp
+                    if (maxWidth / aspect <= maxH) {
+                        displayW = maxWidth
+                        displayH = maxWidth / aspect
+                    } else {
+                        displayH = maxH
+                        displayW = maxH * aspect
+                    }
+                    val portrait = bitmap.height > bitmap.width
+                    val window = if (portrait) displayW else displayH
+                    val travel = if (portrait) displayH - window
+                    else displayW - window
+                    Box(
+                        Modifier
+                            .size(displayW, displayH)
+                            .align(Alignment.Center)
+                            .pointerInput(bitmap) {
+                                detectDragGestures { change, drag ->
+                                    change.consume()
+                                    val travelPx = if (portrait) {
+                                        size.height - size.width
+                                    } else {
+                                        size.width - size.height
+                                    }
+                                    if (travelPx > 0) {
+                                        val delta = if (portrait) drag.y else drag.x
+                                        fraction = (fraction + delta / travelPx)
+                                            .coerceIn(0f, 1f)
+                                    }
+                                }
+                            }
+                    ) {
+                        Image(
+                            bitmap = bitmap.asImageBitmap(),
+                            contentDescription = null,
+                            contentScale = ContentScale.FillBounds,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        // Dim outside the window.
+                        val dim = Color.Black.copy(alpha = 0.55f)
+                        if (portrait) {
+                            Box(
+                                Modifier.fillMaxWidth()
+                                    .height(travel * fraction)
+                                    .background(dim)
+                            )
+                            Box(
+                                Modifier.fillMaxWidth()
+                                    .height(travel * (1f - fraction))
+                                    .align(Alignment.BottomCenter)
+                                    .background(dim)
+                            )
+                        } else {
+                            Box(
+                                Modifier.height(displayH)
+                                    .width(travel * fraction)
+                                    .background(dim)
+                            )
+                            Box(
+                                Modifier.height(displayH)
+                                    .width(travel * (1f - fraction))
+                                    .align(Alignment.CenterEnd)
+                                    .background(dim)
+                            )
+                        }
+                        // The 1:1 window itself.
+                        Box(
+                            Modifier
+                                .offset {
+                                    if (portrait) {
+                                        IntOffset(
+                                            0,
+                                            (travel.toPx() * fraction).roundToInt()
+                                        )
+                                    } else {
+                                        IntOffset(
+                                            (travel.toPx() * fraction).roundToInt(),
+                                            0
+                                        )
+                                    }
+                                }
+                                .size(window)
+                                .border(2.dp, Color.White)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    onClick = { onConfirm(fraction) },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(stringResource(R.string.avatar_crop_confirm)) }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    TextButton(onClick = onCancel) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                    TextButton(onClick = onKeepOriginal) {
+                        Text(stringResource(R.string.avatar_keep_original))
+                    }
+                }
+            }
+        },
+        confirmButton = {}
+    )
 }
 

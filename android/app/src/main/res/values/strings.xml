@@ -187,6 +187,9 @@
     <string name="default_avatar">Default Novelfa avatar</string>
     <string name="pick_from_gallery">Choose from gallery</string>
     <string name="couldn_t_copy_the_avatar">Couldn\'t copy the avatar image.</string>
+    <string name="avatar_crop_title">Crop avatar</string>
+    <string name="avatar_crop_confirm">Crop and use</string>
+    <string name="avatar_keep_original">Keep original size</string>
     <string name="pin_locked_out">Too many failed attempts. Try again in %1$d seconds.</string>
     <string name="no_search_results">No results found</string>
     <string name="couldn_t_apply_the_theme">Couldn\'t apply the theme.</string>

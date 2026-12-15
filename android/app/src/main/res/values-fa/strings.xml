@@ -187,6 +187,9 @@
     <string name="default_avatar">آواتار پیش‌فرض ناول‌فا</string>
     <string name="pick_from_gallery">انتخاب از گالری</string>
     <string name="couldn_t_copy_the_avatar">کپی کردن عکس آواتار انجام نشد.</string>
+    <string name="avatar_crop_title">برش آواتار</string>
+    <string name="avatar_crop_confirm">برش بزن و استفاده کن</string>
+    <string name="avatar_keep_original">حفظ ابعاد اصلی</string>
     <string name="pin_locked_out">تلاش‌های ناموفق زیاد شد. %1$d ثانیه دیگر تلاش کن.</string>
     <string name="no_search_results">نتیجه‌ای پیدا نشد</string>
     <string name="couldn_t_apply_the_theme">اعمال تم انجام نشد.</string>
