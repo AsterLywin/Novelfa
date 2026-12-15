@@ -14,8 +14,13 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -1800,6 +1805,10 @@ internal fun NativeImageBookViewer(
     var showViewSettings by remember { mutableStateOf(false) }
     var showOverview by remember { mutableStateOf(false) }
     var showBookmarks by remember { mutableStateOf(false) }
+    // Koma-style menu drawer (hamburger): sections / history /
+    // library tabs. Tab index survives close/reopen in-session.
+    var showDrawer by remember { mutableStateOf(false) }
+    var drawerTab by remember { mutableIntStateOf(0) }
     var showCropEditor by remember { mutableStateOf(false) }
     // Double-tap support: the chrome toggle waits 300ms to
     // tell a single tap from the first tap of a double-tap
@@ -2699,7 +2708,7 @@ internal fun NativeImageBookViewer(
                     ) {
                         IconButton(
                             modifier = Modifier.size(40.dp),
-                            onClick = { if (showChapterList) showChapters = true else showOverview = true }
+                            onClick = { showDrawer = true }
                         ) {
                             AppIcon(AppIconKind.List, tint = MaterialTheme.colorScheme.onSurface, size = 20.dp)
                         }
@@ -3281,6 +3290,343 @@ internal fun NativeImageBookViewer(
                     bottom = if (chromeVisible) 120.dp else 16.dp
                 )
             )
+        }
+    }
+
+    // Koma-style menu drawer (SidebarDrawer): slide-in panel
+    // from the start edge with sections / history / library
+    // tabs, Novelfa theme colors. History and collections are
+    // reachable through the repository; opening another book
+    // from inside the viewer is not (no callback), so those
+    // rows return to the library. The chapter dialog below
+    // stays for the bottom-bar list button.
+    BackHandler(enabled = showDrawer) { showDrawer = false }
+    AnimatedVisibility(
+        visible = showDrawer,
+        enter = fadeIn(tween(180)),
+        exit = fadeOut(tween(150))
+    ) {
+        val drawerRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        Box(
+            modifier = Modifier.fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.45f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { showDrawer = false }
+        ) {
+            AnimatedVisibility(
+                visible = showDrawer,
+                modifier = Modifier.align(
+                    if (drawerRtl) Alignment.CenterEnd else Alignment.CenterStart
+                ),
+                enter = slideInHorizontally(tween(240)) {
+                    if (drawerRtl) it else -it
+                },
+                exit = slideOutHorizontally(tween(200)) {
+                    if (drawerRtl) it else -it
+                }
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxHeight()
+                        .widthIn(max = 320.dp)
+                        .fillMaxWidth(0.85f)
+                        .shadow(16.dp)
+                        .background(MaterialTheme.colorScheme.surface)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {}
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                ) {
+                    // Header: cover thumb + title + progress.
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val coverBmp = remember(book.coverPath) {
+                            book.coverPath?.let { path ->
+                                runCatching {
+                                    android.graphics.BitmapFactory.decodeFile(path)
+                                }.getOrNull()
+                            }
+                        }
+                        if (coverBmp != null) {
+                            Image(
+                                bitmap = coverBmp.asImageBitmap(),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(width = 44.dp, height = 60.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                            )
+                            Spacer(Modifier.width(12.dp))
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = book.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (pageCount > 0) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.page_indicator,
+                                        progressPage + 1, pageCount
+                                    ).localizedDigits(faUi),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    // Tabs: sections / history / library.
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                            )
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(
+                            R.string.drawer_tab_sections,
+                            R.string.drawer_tab_history,
+                            R.string.drawer_tab_library
+                        ).forEachIndexed { i, res ->
+                            val selected = drawerTab == i
+                            Text(
+                                text = stringResource(res),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) {
+                                    FontWeight.SemiBold
+                                } else {
+                                    FontWeight.Normal
+                                },
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.weight(1f)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(
+                                        if (selected) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            Color.Transparent
+                                        }
+                                    )
+                                    .clickable { drawerTab = i }
+                                    .padding(vertical = 8.dp),
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    when (drawerTab) {
+                        0 -> {
+                            if (chapters.isNotEmpty()) {
+                                val cur = chapters.indexOfLast {
+                                    it.firstPageIndex <= currentPage
+                                }
+                                LazyColumn(Modifier.weight(1f)) {
+                                    items(chapters.size) { i ->
+                                        val chapter = chapters[i]
+                                        Text(
+                                            text = chapter.title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (i == cur) {
+                                                FontWeight.SemiBold
+                                            } else {
+                                                FontWeight.Normal
+                                            },
+                                            color = if (i == cur) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(
+                                                    if (i == cur) {
+                                                        MaterialTheme.colorScheme
+                                                            .primaryContainer
+                                                            .copy(alpha = 0.55f)
+                                                    } else {
+                                                        Color.Transparent
+                                                    }
+                                                )
+                                                .clickable {
+                                                    showDrawer = false
+                                                    jumpTo(
+                                                        chapter.firstPageIndex,
+                                                        animate = true
+                                                    )
+                                                }
+                                                .padding(
+                                                    horizontal = 12.dp,
+                                                    vertical = 11.dp
+                                                )
+                                        )
+                                    }
+                                }
+                            } else {
+                                Column(
+                                    Modifier.weight(1f)
+                                        .verticalScroll(rememberScrollState())
+                                ) {
+                                    Text(
+                                        stringResource(R.string.drawer_no_sections),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme
+                                            .onSurfaceVariant
+                                    )
+                                    if (bookmarks.isEmpty()) {
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(
+                                            stringResource(R.string.comic_no_bookmarks),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme
+                                                .onSurfaceVariant
+                                        )
+                                    }
+                                    bookmarks.sorted().forEach { page ->
+                                        TextButton(onClick = {
+                                            showDrawer = false
+                                            jumpTo(page, animate = true)
+                                        }) {
+                                            Text(
+                                                stringResource(
+                                                    R.string.page_indicator,
+                                                    page + 1, pageCount
+                                                ).localizedDigits(faUi)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        1 -> {
+                            val allBooks by repo.books()
+                                .collectAsState(initial = emptyList())
+                            val recent = remember(allBooks) {
+                                allBooks
+                                    .filter { !it.isPrivate }
+                                    .sortedByDescending { it.lastOpenedDate ?: "" }
+                                    .take(20)
+                            }
+                            if (recent.isEmpty()) {
+                                Text(
+                                    stringResource(R.string.drawer_no_history),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            } else {
+                                LazyColumn(Modifier.weight(1f)) {
+                                    items(recent.size) { i ->
+                                        val b = recent[i]
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable {
+                                                    showDrawer = false
+                                                    if (b.id != book.id) closeViewer()
+                                                }
+                                                .padding(
+                                                    horizontal = 12.dp,
+                                                    vertical = 10.dp
+                                                )
+                                        ) {
+                                            Text(
+                                                text = b.title,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = if (b.id == book.id) {
+                                                    FontWeight.SemiBold
+                                                } else {
+                                                    FontWeight.Normal
+                                                },
+                                                color = if (b.id == book.id) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                },
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (b.totalChapters > 0) {
+                                                Text(
+                                                    text = stringResource(
+                                                        R.string.page_indicator,
+                                                        b.lastChapterIndex + 1,
+                                                        b.totalChapters
+                                                    ).localizedDigits(faUi),
+                                                    style = MaterialTheme.typography
+                                                        .bodySmall,
+                                                    color = MaterialTheme.colorScheme
+                                                        .onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        else -> {
+                            val allBooks by repo.books()
+                                .collectAsState(initial = emptyList())
+                            val collections = remember(allBooks) {
+                                allBooks.mapNotNull { it.collectionName }
+                                    .filter { it.isNotBlank() }
+                                    .groupingBy { it }.eachCount()
+                                    .entries.sortedBy { it.key }
+                            }
+                            Column(
+                                Modifier.weight(1f)
+                                    .verticalScroll(rememberScrollState())
+                            ) {
+                                TextButton(onClick = {
+                                    showDrawer = false
+                                    closeViewer()
+                                }) {
+                                    Text(
+                                        stringResource(
+                                            R.string.opening_back_to_library
+                                        )
+                                    )
+                                }
+                                if (collections.isNotEmpty()) {
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        stringResource(R.string.drawer_collections),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    collections.forEach { (name, count) ->
+                                        Text(
+                                            text = "$name (${count.toString().localizedDigits(faUi)})",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            modifier = Modifier.fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable {
+                                                    showDrawer = false
+                                                    closeViewer()
+                                                }
+                                                .padding(
+                                                    horizontal = 12.dp,
+                                                    vertical = 11.dp
+                                                )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

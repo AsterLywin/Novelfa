@@ -1330,7 +1330,17 @@ internal fun NativePageItem(
             }
             val shrink = paddingShrink(paddingRatio)
             if (paged) {
-                when (fitMode) {
+                // Fit-height guard: a very tall long-strip
+                // page falls back to fit-width instead of a
+                // narrow column (see pagedFitMode).
+                when (pagedFitMode(
+                    fitMode, ratio,
+                    if (screenHeightPx > 0) {
+                        screenWidthPx.toFloat() / screenHeightPx
+                    } else {
+                        0f
+                    }
+                )) {
                     "height" -> {
                         Box(
                             modifier = Modifier.fillMaxSize()
@@ -1484,7 +1494,17 @@ internal fun NativePageItem(
                 // screen, so a zoom factor would only fight the
                 // fit. Original is the mode where zoom means
                 // something, and it applies there.
-                when (fitMode) {
+                // Fit-height guard: a very tall long-strip
+                // page falls back to fit-width instead of a
+                // narrow column (see pagedFitMode).
+                when (pagedFitMode(
+                    fitMode, ratio,
+                    if (screenHeightPx > 0) {
+                        screenWidthPx.toFloat() / screenHeightPx
+                    } else {
+                        0f
+                    }
+                )) {
                     "height" -> {
                         Box(
                             modifier = Modifier.fillMaxSize()

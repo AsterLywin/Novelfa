@@ -423,7 +423,13 @@ class PrefsStore(private val context: Context) {
         context.dataStore.data.map { (it[COMIC_PAGE_GAP] ?: 0).coerceIn(0, 64) }
     /** Strip page width cap, dp; 0 = off (default). */
     val comicMaxContentWidth: Flow<Int> =
-        context.dataStore.data.map { it[COMIC_MAX_CONTENT_WIDTH] ?: 0 }
+        context.dataStore.data.map {
+            // Guard the read too: a stale/small stored value
+            // must never narrow the strip — below the slider's
+            // 480 floor means off (full width).
+            val v = it[COMIC_MAX_CONTENT_WIDTH] ?: 0
+            if (v < 480) 0 else v.coerceAtMost(1200)
+        }
     /** Default paged zoom percent 25..300 (default 100). */
     val comicDefaultZoomPct: Flow<Int> =
         context.dataStore.data.map { (it[COMIC_DEFAULT_ZOOM_PCT] ?: 100).coerceIn(25, 300) }

@@ -480,4 +480,18 @@ class PageZoomStateTest {
         assertEquals(0.5f, paddingShrink(1f), delta)
     }
 
+    @Test
+    fun pagedFitHeightFallsBackForLongStripPages() {
+        // Manhwa long page (900x16000) on a portrait phone:
+        // fit-height would leave a ~12% wide column.
+        assertEquals("width", pagedFitMode("height", 900f / 16000f, 1080f / 2340f))
+        // Normal manga page keeps the chosen fit-height.
+        assertEquals("height", pagedFitMode("height", 0.7f, 1080f / 2340f))
+        // Other modes and bad input pass through untouched.
+        assertEquals("width", pagedFitMode("width", 0.05f, 0.46f))
+        assertEquals("original", pagedFitMode("original", 0.05f, 0.46f))
+        assertEquals("height", pagedFitMode("height", 0f, 0.46f))
+        assertEquals("height", pagedFitMode("height", 0.05f, 0f))
+    }
+
 }

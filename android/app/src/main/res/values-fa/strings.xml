@@ -483,6 +483,12 @@
     <string name="comic_rotate">چرخش نما</string>
     <string name="comic_bookmark">نشانک</string>
     <string name="comic_bookmarks">نشانک‌ها</string>
+    <string name="drawer_tab_sections">بخش‌ها</string>
+    <string name="drawer_tab_history">تاریخچه</string>
+    <string name="drawer_tab_library">کتابخانه</string>
+    <string name="drawer_no_sections">این کتاب بخش‌بندی ندارد. نشانک‌ها:</string>
+    <string name="drawer_no_history">هنوز چیزی باز نشده.</string>
+    <string name="drawer_collections">مجموعه‌ها</string>
     <string name="comic_no_bookmarks">هنوز نشانکی نیست</string>
     <string name="reader_bookmark_add">افزودن نشانک</string>
     <string name="reader_bookmark_remove">حذف نشانک</string>

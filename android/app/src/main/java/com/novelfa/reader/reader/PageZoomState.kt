@@ -358,3 +358,21 @@ fun stripItemCrossPx(viewportCrossPx: Float, shrink: Float, scale: Float): Float
     return viewportCrossPx * shrink.coerceIn(0f, 1f) * coerceZoomScale(scale)
 }
 
+/**
+ * Paged fit-mode guard for very tall pages (long-strip manhwa
+ * pages, ratio ~0.05): fit-height would scale the whole long
+ * page into the viewport height, leaving an unreadable narrow
+ * column (~12% of the width, user screenshot 2026-12-15 in
+ * horizontal mode). Such pages fall back to fit-width, which
+ * scrolls vertically inside the page. Normal manga pages
+ * (ratio ~0.7) keep fit-height exactly as chosen. The cut is
+ * half the viewport ratio: below it fit-height would leave
+ * more than half the width empty.
+ */
+fun pagedFitMode(fitMode: String, pageRatio: Float, viewportRatio: Float): String {
+    if (fitMode != "height") return fitMode
+    if (!pageRatio.isFinite() || pageRatio <= 0f) return fitMode
+    if (!viewportRatio.isFinite() || viewportRatio <= 0f) return fitMode
+    return if (pageRatio < viewportRatio * 0.5f) "width" else fitMode
+}
+
