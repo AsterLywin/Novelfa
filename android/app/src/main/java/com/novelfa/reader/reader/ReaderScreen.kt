@@ -2925,8 +2925,8 @@ fun ReaderScreen(
                             }
                         ) {
                             AppIcon(
-                                if (bookmarked) AppIconKind.Bookmark
-                                else AppIconKind.BookmarkAdd,
+                                if (bookmarked) AppIconKind.BookmarkCheck
+                                else AppIconKind.Bookmark,
                                 tint = if (bookmarked) {
                                     MaterialTheme.colorScheme.primary
                                 } else {

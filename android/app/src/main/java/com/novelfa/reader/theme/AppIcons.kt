@@ -50,6 +50,10 @@ enum class AppIconKind(val data: String, val duo: Boolean = false) {
     Font("M1.5,13 L5.5,3 L9.5,13 M3,9.5 H8 M11.2,13 V7.8 M12.9,8.7 A2.15,2.15 0 1 1 12.89,8.7 Z", duo = true),
     Fullscreen("M2,6 V2 H6 M10,2 H14 V6 M14,10 V14 H10 M6,14 H2 V10"),
     Grid("M2.5,2.5 H7 V7 H2.5 Z M9,2.5 H13.5 V7 H9 Z M2.5,9 H7 V13.5 H2.5 Z M9,9 H13.5 V13.5 H9 Z", duo = true),
+    // Lucide images (ISC), redrawn on the 16-unit grid.
+    // Tabler layout (MIT), redrawn on the 16-unit grid.
+    Layout("M2.7,4 L4,2.7 H5.3 L6.7,4 V4.7 L5.3,6 H4 L2.7,4.7 Z M2.7,10 L4,8.7 H5.3 L6.7,10 V12 L5.3,13.3 H4 L2.7,12 Z M9.3,4 L10.7,2.7 H12 L13.3,4 V12 L12,13.3 H10.7 L9.3,12 Z"),
+    Images("M14.7,7.3 L13.8,6.4 L11.6,6.4 L7.3,10.7 M2.7,5.3 L1.3,6.7 V13.3 L2.7,14.7 H9.3 L10.7,13.3 M5.3,1.3 H14.7 V10.7 H5.3 Z M8.7,4.7 h.01"),
     Globe("M8,1.5 A6.5,6.5 0 1 1 7.99,1.5 Z M1.5,8 H14.5 M8,1.5 A2.6,6.5 0 0 1 8,14.5 A2.6,6.5 0 0 1 8,1.5 Z"),
     Heart("M8,13.8 C3.2,10.2 1.8,7.6 1.8,5.6 A3.2,3.2 0 0 1 8,4.3 A3.2,3.2 0 0 1 14.2,5.6 C14.2,7.6 12.8,10.2 8,13.8 Z", duo = true),
     Info("M8,1.5 A6.5,6.5 0 1 1 7.99,1.5 Z M8,7 V11.5 M8,4.7 V4.9", duo = true),
@@ -110,9 +114,16 @@ enum class AppIconKind(val data: String, val duo: Boolean = false) {
     MarginV("M3,2.5 H13 V13.5 H3 Z M3,5.5 H13 M3,10.5 H13"),
     // Brackets + gap double-arrow (chosen 2026-12-15): two
     // edge lines with the kept distance measured between them.
-    Padding("M4,2 V14 M12,2 V14 M6,8 H10 M7.3,6.3 L6,8 L7.3,9.7 M8.7,6.3 L10,8 L8.7,9.7"),
+    // Tabler layout-distribute-vertical (MIT), redrawn on the
+    // 16-unit grid: edge lines with the page box between them.
+    Padding("M2.7,2.7 V13.3 M13.3,2.7 V13.3 M6,5.3 L7.3,4 H8.7 L10,5.3 V10.7 L8.7,12 H7.3 L6,10.7 Z"),
     Minus("M2.5,8 H13.5"),
-    Bookmark("M4,2 H12 V14 L8,11 L4,14 Z", duo = true),
+    // Lucide bookmark (ISC), redrawn on the 16-unit grid.
+    Bookmark("M3.3,3.3 L4.7,2 H11.3 L12.7,3.3 V13.3 L11.7,13.9 L8.7,12.2 L7.3,12.2 L4.3,13.9 L3.3,13.3 Z"),
+    // Lucide bookmark-check (ISC).
+    BookmarkCheck("M3.3,3.3 L4.7,2 H11.3 L12.7,3.3 V13.3 L11.7,13.9 L8.7,12.2 L7.3,12.2 L4.3,13.9 L3.3,13.3 Z M6,6.7 L7.3,8 L10,5.3"),
+    // Material bookmarks (Apache-2.0): stacked bookmarks.
+    Bookmarks("M5.3,2 H12.7 V13.3 L9,10.7 L5.3,13.3 Z M3.3,4 V14.7 L6,12.7"),
     // Plus centred on the bookmark (x = 7.5, the bookmark's own
     // centre): the old plus sat at x = 9.5, hard against the
     // right edge, so it read as a corner mark, not a centred +.
@@ -136,7 +147,9 @@ enum class AppIconKind(val data: String, val duo: Boolean = false) {
     // (10.2, 1.2 / 10.2, 4.6), a west-pointing chevron floating
     // outside the arc, which is why the icon rendered as a
     // bare C with a detached tick at its top right.
-    Rotate("M13.2,8 A5.2,5.2 0 1 1 8,2.8 M8,2.8 L5.9,1.4 M8,2.8 L5.9,4.2"),
+    // Material screen_rotation (Apache-2.0), redrawn as strokes
+    // on the 16-unit grid: tilted screen outline + rotation arc.
+    Rotate("M8,2.2 L13.8,8 L8,13.8 L2.2,8 Z M11.5,1.8 A6.5,6.5 0 0 1 14.2,4.5 M14.2,2.2 L14.2,4.5 L11.9,4.5"),
     Gear(
         "M6.34,3.98 L6.98,2.19 L9.02,2.19 L9.66,3.98 L11.38,3.17 L12.83,4.62 " +
             "L12.02,6.34 L13.81,6.98 L13.81,9.02 L12.02,9.66 L12.83,11.38 L11.38,12.83 " +

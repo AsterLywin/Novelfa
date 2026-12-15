@@ -3437,7 +3437,7 @@ internal fun NativeImageBookViewer(
                                 onClick = { showThumbs = !showThumbs }
                             ) {
                                 AppIcon(
-                                    AppIconKind.Grid,
+                                    AppIconKind.Images,
                                     tint = if (showThumbs) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.onSurface,
                                     size = 19.dp
@@ -3458,7 +3458,7 @@ internal fun NativeImageBookViewer(
                                     }
                                 ) {
                                     AppIcon(
-                                        if (bookmarked) AppIconKind.Bookmark else AppIconKind.BookmarkAdd,
+                                        if (bookmarked) AppIconKind.BookmarkCheck else AppIconKind.Bookmark,
                                         tint = if (bookmarked) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.onSurface,
                                         size = 19.dp
@@ -3469,59 +3469,74 @@ internal fun NativeImageBookViewer(
                                 modifier = Modifier.size(38.dp),
                                 onClick = { if (showChapterList) showChapters = true else showBookmarks = true }
                             ) {
-                                AppIcon(AppIconKind.List, tint = MaterialTheme.colorScheme.onSurface, size = 19.dp)
+                                AppIcon(AppIconKind.Bookmarks, tint = MaterialTheme.colorScheme.onSurface, size = 19.dp)
                             }
-                            // Auto-scroll speed: tap cycles presets.
-                            Text(
-                                text = autoScrollSpeed.toString().localizedDigits(faUi),
-                                modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                                    .clickable {
-                                        val speeds = listOf(40, 60, 90, 140, 200, 300)
-                                        val next = speeds.firstOrNull { it > autoScrollSpeed }
-                                            ?: speeds.first()
-                                        scope.launch { prefs.setComicAutoScrollSpeed(next) }
-                                    }
-                                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1
-                            )
-                            // Play/pause, highlighted while playing.
-                            val autoScrollDescription = stringResource(
-                                if (autoScrollPlaying) R.string.comic_auto_scroll_pause
-                                else R.string.comic_auto_scroll_play
-                            )
-                            Box(
-                                modifier = Modifier.size(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(
-                                        if (autoScrollPlaying) {
-                                            MaterialTheme.colorScheme.primaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-                                        }
+                            // Auto-scroll speed + play/pause grouped in
+                            // one stroked container: they control the
+                            // same feature, so they read as one unit.
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .border(
+                                        width = 1.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant,
+                                        shape = RoundedCornerShape(14.dp)
                                     )
-                                    .clickable(enabled = !isPaged) {
-                                        autoScrollPlaying = !autoScrollPlaying
-                                    }
-                                    .semantics {
-                                        contentDescription = autoScrollDescription
-                                    },
-                                contentAlignment = Alignment.Center
+                                    .padding(horizontal = 2.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                AppIcon(
-                                    if (autoScrollPlaying) AppIconKind.Pause else AppIconKind.Play,
-                                    tint = if (isPaged) {
-                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
-                                    } else if (autoScrollPlaying) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                    size = 19.dp
+                                // Auto-scroll speed: tap cycles presets.
+                                Text(
+                                    text = autoScrollSpeed.toString().localizedDigits(faUi),
+                                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            val speeds = listOf(40, 60, 90, 140, 200, 300)
+                                            val next = speeds.firstOrNull { it > autoScrollSpeed }
+                                                ?: speeds.first()
+                                            scope.launch { prefs.setComicAutoScrollSpeed(next) }
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
                                 )
+                                // Play/pause, highlighted while playing.
+                                val autoScrollDescription = stringResource(
+                                    if (autoScrollPlaying) R.string.comic_auto_scroll_pause
+                                    else R.string.comic_auto_scroll_play
+                                )
+                                Box(
+                                    modifier = Modifier.size(40.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            if (autoScrollPlaying) {
+                                                MaterialTheme.colorScheme.primaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                            }
+                                        )
+                                        .clickable(enabled = !isPaged) {
+                                            autoScrollPlaying = !autoScrollPlaying
+                                        }
+                                        .semantics {
+                                            contentDescription = autoScrollDescription
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    AppIcon(
+                                        if (autoScrollPlaying) AppIconKind.Pause else AppIconKind.Play,
+                                        tint = if (isPaged) {
+                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+                                        } else if (autoScrollPlaying) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        size = 19.dp
+                                    )
+                                }
                             }
                             Spacer(Modifier.weight(1f))
                             // Reading-end: next page/chapter.
@@ -5474,7 +5489,7 @@ internal fun NativeImageBookViewer(
                 ) { checked ->
                     scope.launch { prefs.setComicShowModeToast(checked) }
                 }
-                sectionHeader(AppIconKind.Pages, R.string.comic_section_layout)
+                sectionHeader(AppIconKind.Layout, R.string.comic_section_layout)
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = stringResource(R.string.reading_mode),
