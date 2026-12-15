@@ -1565,11 +1565,12 @@ internal fun ReadingStatsCard(history: Map<String, Int>, dailyGoalMinutes: Int) 
     val weekTotal = week.sumOf { it.second }
     val streak = remember(history, today) { stats.streakDays(history, today) }
     val best = remember(history) { stats.bestDay(history) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     fun fmt(min: Int): String = if (min >= 60) {
-        stringResource(R.string.reading_stats_hours_min, min / 60, min % 60)
+        ctx.getString(R.string.reading_stats_hours_min, min / 60, min % 60)
             .localizedDigits(fa)
     } else {
-        stringResource(R.string.reading_stats_minutes, min).localizedDigits(fa)
+        ctx.getString(R.string.reading_stats_minutes, min).localizedDigits(fa)
     }
     Card(
         onClick = { expanded = !expanded },

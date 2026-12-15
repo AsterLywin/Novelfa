@@ -5092,42 +5092,167 @@ internal fun NativeImageBookViewer(
                         )
                     }
                 }
-                sectionHeader(AppIconKind.Reading, R.string.comic_section_navigation)
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = stringResource(R.string.comic_tap_zones),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                // --- Mihon settings, UX pass 2026-12-15 ---
+                // Grouped by what the user is trying to do:
+                // touch & navigation / zoom / display. Every
+                // control carries a one-line plain description;
+                // the tap-zone picker shows a live mini-diagram
+                // sampled from comicTapAction itself, so what
+                // the user sees is exactly what a tap does
+                // (current mode, direction and invert applied).
+                @Composable
+                fun settingTitle(
+                    labelRes: Int,
+                    descRes: Int,
+                    enabled: Boolean = true
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(labelRes),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (enabled) {
+                                LocalContentColor.current
+                            } else {
+                                LocalContentColor.current.copy(alpha = 0.38f)
+                            }
+                        )
+                        Text(
+                            text = stringResource(descRes),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                @Composable
+                fun tapZoneDiagram() {
+                    val prevColor = MaterialTheme.colorScheme.secondary
+                        .copy(alpha = 0.45f)
+                    val nextColor = MaterialTheme.colorScheme.primary
+                        .copy(alpha = 0.55f)
+                    val menuColor = MaterialTheme.colorScheme.surfaceVariant
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Canvas(
+                            modifier = Modifier.fillMaxWidth()
+                                .height(132.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(menuColor.copy(alpha = 0.5f))
+                                .border(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant,
+                                    RoundedCornerShape(12.dp)
+                                )
+                        ) {
+                            val cols = 36
+                            val rows = 22
+                            val cw = size.width / cols
+                            val ch = size.height / rows
+                            for (r in 0 until rows) {
+                                for (c in 0 until cols) {
+                                    val action = comicTapAction(
+                                        tapZoneLayout,
+                                        (c + 0.5f) / cols,
+                                        (r + 0.5f) / rows,
+                                        isPaged,
+                                        effectiveRtl,
+                                        invertTapZones
+                                    )
+                                    if (action != 0) {
+                                        drawRect(
+                                            color = if (action < 0) {
+                                                prevColor
+                                            } else {
+                                                nextColor
+                                            },
+                                            topLeft = Offset(c * cw, r * ch),
+                                            size = Size(cw + 1f, ch + 1f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            listOf(
+                                prevColor to R.string.comic_tap_legend_prev,
+                                nextColor to R.string.comic_tap_legend_next,
+                                menuColor to R.string.comic_tap_legend_menu
+                            ).forEach { (color, labelRes) ->
+                                Row(
+                                    horizontalArrangement =
+                                        Arrangement.spacedBy(5.dp),
+                                    verticalAlignment =
+                                        Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier.size(12.dp)
+                                            .clip(RoundedCornerShape(3.dp))
+                                            .background(color)
+                                            .border(
+                                                1.dp,
+                                                MaterialTheme.colorScheme
+                                                    .outlineVariant,
+                                                RoundedCornerShape(3.dp)
+                                            )
+                                    )
+                                    Text(
+                                        text = stringResource(labelRes),
+                                        style = MaterialTheme.typography
+                                            .labelMedium,
+                                        color = MaterialTheme.colorScheme
+                                            .onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                sectionHeader(
+                    AppIconKind.Reading,
+                    R.string.comic_section_touch_nav
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    settingTitle(
+                        R.string.comic_tap_zones,
+                        R.string.comic_tap_zones_desc
                     )
+                    tapZoneDiagram()
                     segmented(
                         listOf(
                             Triple(
                                 stringResource(R.string.comic_tap_zone_default),
                                 tapZoneLayout == "default"
                             ) {
-                                scope.launch { prefs.setComicTapZoneLayout("default") }
+                                scope.launch {
+                                    prefs.setComicTapZoneLayout("default")
+                                }
                             },
                             Triple(
                                 stringResource(R.string.comic_tap_zone_lshape),
                                 tapZoneLayout == "lshape"
                             ) {
-                                scope.launch { prefs.setComicTapZoneLayout("lshape") }
-                            }
-                        )
-                    )
-                    segmented(
-                        listOf(
+                                scope.launch {
+                                    prefs.setComicTapZoneLayout("lshape")
+                                }
+                            },
                             Triple(
                                 stringResource(R.string.comic_tap_zone_edge),
                                 tapZoneLayout == "edge"
                             ) {
-                                scope.launch { prefs.setComicTapZoneLayout("edge") }
+                                scope.launch {
+                                    prefs.setComicTapZoneLayout("edge")
+                                }
                             },
                             Triple(
-                                stringResource(R.string.comic_tap_zone_rightleft),
+                                stringResource(
+                                    R.string.comic_tap_zone_rightleft
+                                ),
                                 tapZoneLayout == "rightleft"
                             ) {
-                                scope.launch { prefs.setComicTapZoneLayout("rightleft") }
+                                scope.launch {
+                                    prefs.setComicTapZoneLayout("rightleft")
+                                }
                             }
                         )
                     )
@@ -5139,11 +5264,10 @@ internal fun NativeImageBookViewer(
                 ) { checked ->
                     scope.launch { prefs.setComicInvertTapZones(checked) }
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = stringResource(R.string.comic_long_tap),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    settingTitle(
+                        R.string.comic_long_tap,
+                        R.string.comic_long_tap_desc
                     )
                     segmented(
                         listOf(
@@ -5151,39 +5275,42 @@ internal fun NativeImageBookViewer(
                                 stringResource(R.string.comic_long_tap_none),
                                 longTapAction == "none"
                             ) {
-                                scope.launch { prefs.setComicLongTapAction("none") }
+                                scope.launch {
+                                    prefs.setComicLongTapAction("none")
+                                }
                             },
                             Triple(
-                                stringResource(R.string.comic_long_tap_bookmark),
+                                stringResource(
+                                    R.string.comic_long_tap_bookmark
+                                ),
                                 longTapAction == "bookmark"
                             ) {
-                                scope.launch { prefs.setComicLongTapAction("bookmark") }
-                            }
-                        )
-                    )
-                    segmented(
-                        listOf(
-                            Triple(
-                                stringResource(R.string.comic_long_tap_overview),
-                                longTapAction == "overview"
-                            ) {
-                                scope.launch { prefs.setComicLongTapAction("overview") }
+                                scope.launch {
+                                    prefs.setComicLongTapAction("bookmark")
+                                }
                             },
                             Triple(
-                                stringResource(R.string.comic_long_tap_settings),
+                                stringResource(
+                                    R.string.comic_long_tap_overview
+                                ),
+                                longTapAction == "overview"
+                            ) {
+                                scope.launch {
+                                    prefs.setComicLongTapAction("overview")
+                                }
+                            },
+                            Triple(
+                                stringResource(
+                                    R.string.comic_long_tap_settings
+                                ),
                                 longTapAction == "settings"
                             ) {
-                                scope.launch { prefs.setComicLongTapAction("settings") }
+                                scope.launch {
+                                    prefs.setComicLongTapAction("settings")
+                                }
                             }
                         )
                     )
-                }
-                mihonSwitch(
-                    R.string.comic_page_transitions,
-                    R.string.comic_page_transitions_desc,
-                    pageTransitions
-                ) { checked ->
-                    scope.launch { prefs.setComicPageTransitions(checked) }
                 }
                 mihonSwitch(
                     R.string.comic_navigate_pan,
@@ -5191,13 +5318,6 @@ internal fun NativeImageBookViewer(
                     navigatePan
                 ) { checked ->
                     scope.launch { prefs.setComicNavigatePan(checked) }
-                }
-                mihonSwitch(
-                    R.string.comic_show_mode_toast,
-                    R.string.comic_show_mode_toast_desc,
-                    showModeToast
-                ) { checked ->
-                    scope.launch { prefs.setComicShowModeToast(checked) }
                 }
                 sectionHeader(AppIconKind.Fullscreen, R.string.comic_section_zoom)
                 mihonSwitch(
@@ -5207,49 +5327,65 @@ internal fun NativeImageBookViewer(
                 ) { checked ->
                     scope.launch { prefs.setComicDoubleTapZoom(checked) }
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = stringResource(R.string.comic_double_tap_speed),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (doubleTapZoom) {
-                            LocalContentColor.current
-                        } else {
-                            LocalContentColor.current.copy(alpha = 0.38f)
-                        }
-                    )
+                Column(
+                    modifier = Modifier.padding(start = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth()
-                            .padding(start = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Slider(
-                            value = doubleTapZoomSpeed.toFloat(),
-                            onValueChange = { v ->
-                                scope.launch {
-                                    prefs.setComicDoubleTapZoomSpeed(v.toInt())
-                                }
-                            },
-                            valueRange = 50f..400f,
-                            steps = 13,
-                            enabled = doubleTapZoom,
-                            modifier = Modifier.weight(1f)
+                        Text(
+                            text = stringResource(
+                                R.string.comic_double_tap_speed
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (doubleTapZoom) {
+                                LocalContentColor.current
+                            } else {
+                                LocalContentColor.current.copy(alpha = 0.38f)
+                            }
                         )
                         valueChip(
                             ("$doubleTapZoomSpeed ms").localizedDigits(faUi)
                         )
                     }
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = stringResource(R.string.comic_zoom_start),
-                        style = MaterialTheme.typography.labelSmall,
+                        text = stringResource(
+                            R.string.comic_double_tap_speed_desc
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Slider(
+                        value = doubleTapZoomSpeed.toFloat(),
+                        onValueChange = { v ->
+                            scope.launch {
+                                prefs.setComicDoubleTapZoomSpeed(v.toInt())
+                            }
+                        },
+                        valueRange = 50f..400f,
+                        steps = 13,
+                        enabled = doubleTapZoom,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Column(
+                    modifier = Modifier.padding(start = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    settingTitle(
+                        R.string.comic_zoom_start,
+                        R.string.comic_zoom_start_desc,
+                        enabled = doubleTapZoom
                     )
                     segmented(
                         listOf(
                             Triple(
-                                stringResource(R.string.comic_zoom_start_topleft),
+                                stringResource(
+                                    R.string.comic_zoom_start_topleft
+                                ),
                                 zoomStartPosition == "topleft"
                             ) {
                                 scope.launch {
@@ -5257,7 +5393,9 @@ internal fun NativeImageBookViewer(
                                 }
                             },
                             Triple(
-                                stringResource(R.string.comic_zoom_start_center),
+                                stringResource(
+                                    R.string.comic_zoom_start_center
+                                ),
                                 zoomStartPosition == "center"
                             ) {
                                 scope.launch {
@@ -5265,7 +5403,9 @@ internal fun NativeImageBookViewer(
                                 }
                             },
                             Triple(
-                                stringResource(R.string.comic_zoom_start_topright),
+                                stringResource(
+                                    R.string.comic_zoom_start_topright
+                                ),
                                 zoomStartPosition == "topright"
                             ) {
                                 scope.launch {
@@ -5275,6 +5415,23 @@ internal fun NativeImageBookViewer(
                         ),
                         enabled = doubleTapZoom
                     )
+                }
+                sectionHeader(AppIconKind.Sparkle, R.string.comic_section_display)
+                mihonSwitch(
+                    R.string.comic_page_transitions,
+                    R.string.comic_page_transitions_desc,
+                    pageTransitions,
+                    enabled = isPaged
+                ) { checked ->
+                    scope.launch { prefs.setComicPageTransitions(checked) }
+                }
+                if (!isPaged) dimHint(R.string.comic_hint_paged_only)
+                mihonSwitch(
+                    R.string.comic_show_mode_toast,
+                    R.string.comic_show_mode_toast_desc,
+                    showModeToast
+                ) { checked ->
+                    scope.launch { prefs.setComicShowModeToast(checked) }
                 }
                 sectionHeader(AppIconKind.Pages, R.string.comic_section_layout)
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -5447,6 +5604,9 @@ internal fun NativeImageBookViewer(
                 ) { checked ->
                     scope.launch { prefs.setComicSplitWidePages(checked) }
                 }
+                if (!isPaged || dualPage) {
+                    dimHint(R.string.comic_split_wide_hint)
+                }
                 // Invert dual page order (Mihon): the two
                 // pages of a spread swap slots.
                 mihonSwitch(
@@ -5456,6 +5616,9 @@ internal fun NativeImageBookViewer(
                     enabled = isPaged && dualPage
                 ) { checked ->
                     scope.launch { prefs.setComicDualInvertOrder(checked) }
+                }
+                if (!isPaged || !dualPage) {
+                    dimHint(R.string.comic_dual_invert_hint)
                 }
                 // Zoom steps: paged-original only. In vertical
                 // mode pages fill the strip width and pinch
@@ -5905,8 +6068,34 @@ internal fun NativeImageBookViewer(
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }
-                        valueChip(("$brightness").localizedDigits(faUi))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            valueChip(
+                                (if (brightness > 0) "+$brightness"
+                                else "$brightness").localizedDigits(faUi)
+                            )
+                            if (brightness != 0) {
+                                TextButton(onClick = {
+                                    scope.launch { prefs.setComicBrightness(0) }
+                                }) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.comic_brightness_reset
+                                        ),
+                                        style = MaterialTheme.typography
+                                            .labelMedium
+                                    )
+                                }
+                            }
+                        }
                     }
+                    Text(
+                        text = stringResource(R.string.comic_brightness_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Slider(
                         value = brightness.toFloat(),
                         onValueChange = { v ->

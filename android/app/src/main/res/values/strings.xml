@@ -470,30 +470,30 @@
     <string name="comic_tap_zone_edge">Edge</string>
     <string name="comic_tap_zone_rightleft">Right / left</string>
     <string name="comic_invert_tap_zones">Invert tap zones</string>
-    <string name="comic_invert_tap_zones_desc">Previous and next swap sides</string>
+    <string name="comic_invert_tap_zones_desc">Previous and next swap sides — watch the diagram above flip</string>
     <string name="comic_long_tap">Long tap</string>
     <string name="comic_long_tap_none">Nothing</string>
     <string name="comic_long_tap_bookmark">Bookmark</string>
     <string name="comic_long_tap_overview">Overview</string>
     <string name="comic_long_tap_settings">Settings</string>
     <string name="comic_page_transitions">Page transitions</string>
-    <string name="comic_page_transitions_desc">Animate page turns</string>
-    <string name="comic_navigate_pan">Navigate pan</string>
-    <string name="comic_navigate_pan_desc">While zoomed, tap next pans first</string>
+    <string name="comic_page_transitions_desc">Slide animation when turning pages (off = instant, horizontal mode)</string>
+    <string name="comic_navigate_pan">Pan before turning</string>
+    <string name="comic_navigate_pan_desc">While zoomed in, tapping “next” first moves across the page; it turns only at the edge</string>
     <string name="comic_show_mode_toast">Show reading mode on open</string>
     <string name="comic_show_mode_toast_desc">A short message when a book opens</string>
     <string name="comic_reading_mode_toast">Reading mode: %1$s</string>
     <string name="comic_double_tap_zoom">Double-tap zoom</string>
-    <string name="comic_double_tap_zoom_desc">Double tap zooms in and out</string>
+    <string name="comic_double_tap_zoom_desc">Double-tap a page to zoom in, double-tap again to fit</string>
     <string name="comic_double_tap_speed">Zoom animation speed</string>
     <string name="comic_zoom_start">Zoom start position</string>
     <string name="comic_zoom_start_center">Center</string>
     <string name="comic_zoom_start_topleft">Top left</string>
     <string name="comic_zoom_start_topright">Top right</string>
     <string name="comic_split_wide">Split wide pages</string>
-    <string name="comic_split_wide_desc">Wide pages show as two halves (paged)</string>
+    <string name="comic_split_wide_desc">A wide page is shown as two halves, in reading order</string>
     <string name="comic_dual_invert">Invert dual page order</string>
-    <string name="comic_dual_invert_desc">Swap the two pages of a spread</string>
+    <string name="comic_dual_invert_desc">The two pages of a spread swap places</string>
     <string name="comic_brightness">Brightness</string>
     <string name="comic_page_gap">Page gap</string>
     <string name="comic_max_content_width">Max page width</string>
@@ -631,4 +631,21 @@
     <string name="reading_stats_month_total">Month total: %1$s</string>
     <string name="reading_stats_more">Show more</string>
     <string name="reading_stats_less">Show less</string>
+    <string name="comic_section_touch_nav">Touch &amp; navigation</string>
+    <string name="comic_section_display">Display</string>
+    <string name="comic_tap_zones_desc">Where a tap goes to the previous/next page or shows the bars — the diagram shows your current mode and direction</string>
+    <string name="comic_tap_legend_prev">Previous</string>
+    <string name="comic_tap_legend_next">Next</string>
+    <string name="comic_tap_legend_menu">Bars</string>
+    <string name="comic_long_tap_desc">What happens when you press and hold on a page</string>
+    <string name="comic_double_tap_speed_desc">How fast the double-tap zoom animates (lower = faster)</string>
+    <string name="comic_zoom_start_desc">Which part of the page the double-tap zoom starts from</string>
+    <string name="comic_brightness_desc">Darkens or brightens only the pages, not the whole screen. 0 = off</string>
+    <string name="comic_brightness_reset">Reset</string>
+    <string name="comic_split_wide_hint">Single-page horizontal mode only (off while dual page is on)</string>
+    <string name="comic_dual_invert_hint">Only while dual page is on in horizontal mode</string>
+    <string name="widget_label">Continue reading</string>
+    <string name="widget_description">Last book, progress, today minutes and streak</string>
+    <string name="widget_empty">Open a book to start reading</string>
+    <string name="widget_today_streak">Today %1$d min · %2$d-day streak</string>
 </resources>

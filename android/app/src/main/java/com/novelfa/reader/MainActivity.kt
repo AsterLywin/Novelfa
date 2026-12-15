@@ -37,6 +37,7 @@ class MainActivity : ComponentActivity() {
      * reader — never the library.
      */
     private var viewUri by mutableStateOf<Uri?>(null)
+    private var openBookId by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // targetSdk 35: Android 15 enforces edge-to-edge; Scaffolds apply the
@@ -44,6 +45,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         viewUri = extractBookUri(intent)
+        openBookId = intent?.getStringExtra(com.novelfa.reader.widget.ContinueReadingWidget.EXTRA_OPEN_BOOK_ID)
         // Cold-start flash fix: read the appearance prefs ONCE, before the
         // first frame, and seed the UI with them. Without this the first
         // frames render with the collectAsState defaults (dark base,
@@ -108,15 +110,25 @@ class MainActivity : ComponentActivity() {
             NovelfaApp(
                 appearance = appearance?.copy(charTheme = effectiveCharTheme),
                 openBookUri = viewUri,
-                onBookUriConsumed = { viewUri = null }
+                onBookUriConsumed = { viewUri = null },
+                openBookId = openBookId,
+                onBookIdConsumed = { openBookId = null }
             )
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Progress/today-minutes may have changed while reading.
+        com.novelfa.reader.widget.ContinueReadingWidget.requestUpdate(this)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         extractBookUri(intent)?.let { viewUri = it }
+        intent.getStringExtra(com.novelfa.reader.widget.ContinueReadingWidget.EXTRA_OPEN_BOOK_ID)
+            ?.let { openBookId = it }
     }
 
     private fun extractBookUri(intent: Intent?): Uri? {

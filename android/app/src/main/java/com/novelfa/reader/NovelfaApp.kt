@@ -49,7 +49,9 @@ import com.novelfa.reader.theme.parseHex
 fun NovelfaApp(
     appearance: PrefsStore.Appearance? = null,
     openBookUri: Uri? = null,
-    onBookUriConsumed: () -> Unit = {}
+    onBookUriConsumed: () -> Unit = {},
+    openBookId: String? = null,
+    onBookIdConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val prefs = remember { PrefsStore(context.applicationContext) } // applicationContext: the DataStore delegate is process-wide; an Activity context would leak on recreation
@@ -118,7 +120,9 @@ fun NovelfaApp(
                 }
                 NavGraph(
                     openBookUri = openBookUri,
-                    onBookUriConsumed = onBookUriConsumed
+                    onBookUriConsumed = onBookUriConsumed,
+                    openBookId = openBookId,
+                    onBookIdConsumed = onBookIdConsumed
                 )
             }
         }

@@ -40,9 +40,19 @@ import com.novelfa.reader.data.RoomBookRepository
 @Composable
 fun NavGraph(
     openBookUri: Uri? = null,
-    onBookUriConsumed: () -> Unit = {}
+    onBookUriConsumed: () -> Unit = {},
+    openBookId: String? = null,
+    onBookIdConsumed: () -> Unit = {}
 ) {
     val navController = rememberNavController()
+    // Widget tap: open that book directly (cold or warm start).
+    LaunchedEffect(openBookId) {
+        val id = openBookId ?: return@LaunchedEffect
+        onBookIdConsumed()
+        if (navController.currentDestination?.route != Routes.READER) {
+            navController.navigate("reader/$id")
+        }
+    }
     // Instant reading: a file opened from outside the app starts on
     // the opening route, never on the library (see OpeningScreen).
     // The start destination is fixed at FIRST composition only: it
@@ -55,7 +65,7 @@ fun NavGraph(
     // library with 0 books, no error). Later intents arrive only
     // through the effect below, never through this value.
     val startDestination = remember {
-        openBookUri?.let { Routes.openingRoute(it) } ?: Routes.LIBRARY
+        openBookUri?.let { Routes.openingRoute(it) } ?: openBookId?.let { "reader/$it" } ?: Routes.LIBRARY
     }
     // Warm intent (app already open, e.g. on the reader): the new
     // file must reach the opening route even though the library
