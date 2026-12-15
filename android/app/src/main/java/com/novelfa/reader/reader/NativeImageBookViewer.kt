@@ -127,6 +127,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.ui.unit.dp
 import com.novelfa.reader.R
 import com.novelfa.reader.data.BookRepository
+import com.novelfa.reader.data.DiagLog
 import com.novelfa.reader.data.InPlaceSource
 import com.novelfa.reader.domain.Book
 import com.novelfa.reader.domain.localizedDigits
@@ -636,9 +637,21 @@ internal fun NativeImageBookViewer(
     // Open on IO: renderer/zip construction parses the file header
     // and must never block the main thread on a big book.
     LaunchedEffect(book.id, book.filePath, bookPassword) {
+        DiagLog.i(
+            "NovelfaViewer",
+            "open native book pdf=$isPdf file=${book.originalFileName}"
+        )
         val opened = withContext(Dispatchers.IO) {
-            runCatching { sourceFactory(bookPassword) }.getOrNull()
+            runCatching { sourceFactory(bookPassword) }
+                .onFailure {
+                    DiagLog.e("NovelfaViewer", "native open failed", it)
+                }
+                .getOrNull()
         }
+        DiagLog.i(
+            "NovelfaViewer",
+            "native open result pages=${opened?.pageCount}"
+        )
         if (opened == null) {
             openError = true
         } else if (opened.pageCount <= 0) {
@@ -741,12 +754,22 @@ internal fun NativeImageBookViewer(
     // through the snackbar instead of pretending search works.
     // (The pdfSearcher slot itself is declared above the source
     // effect — its onDispose closes the live searcher first.)
-    LaunchedEffect(isPdf, resolvedFile, bookPassword) {
+    LaunchedEffect(isPdf, resolvedFile, bookPassword, source) {
         // Drop the old searcher first: the dispose effect below
         // closes exactly the searcher it started with, so the
         // old bridge document is freed before the new one opens.
         pdfSearcher = null
         if (!isPdf) return@LaunchedEffect
+        // Wait for the render document: PdfiumCore destroys the
+        // shared PDFium library when its last document closes,
+        // and the bridge's InitLibrary is call_once — a bridge
+        // document opened before the render document on a
+        // SECOND open loads into a destroyed library and dies
+        // natively (user report 2026-12-15: reopening a PDF
+        // throws you out of the app). Opening the bridge only
+        // while a render document is alive keeps the library
+        // initialized for its whole life.
+        if (source == null) return@LaunchedEffect
         val file = resolvedFile ?: return@LaunchedEffect
         if (!file.isFile) return@LaunchedEffect
         pdfSearcher = withContext(Dispatchers.IO) {

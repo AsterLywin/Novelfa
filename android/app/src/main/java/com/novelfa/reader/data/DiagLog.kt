@@ -153,6 +153,18 @@ object DiagLog {
         }
     }
 
+    /**
+     * Breadcrumb: a vital-action marker (book opened, format,
+     * viewer entered/left, import, delete, backup) so a crash
+     * log shows WHAT the user was doing, not only the trace.
+     * Native crashes (PDFium/AVIF/RAR .so) leave no stack at
+     * all — the last breadcrumb is then the only evidence.
+     * File only, same opt-in gate; never logcat (noise there).
+     */
+    fun i(tag: String, msg: String) {
+        append("I", tag, msg, null)
+    }
+
     fun w(tag: String, msg: String, e: Throwable? = null) {
         // A logging call must never become a second crash: in unit
         // tests android.util.Log is a stub that throws "not mocked",
@@ -175,8 +187,10 @@ object DiagLog {
             val info = context.packageManager.getPackageInfo(context.packageName, 0)
             "${info.versionName} (${info.longVersionCode})"
         }.getOrDefault("?")
-        return "=== Novelfa $version | Android ${Build.VERSION.RELEASE} " +
-            "(SDK ${Build.VERSION.SDK_INT}) | ${Build.MANUFACTURER} ${Build.MODEL} ==="
+        return "=== Novelfa $version | ${context.packageName} | " +
+            "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}) | " +
+            "${Build.MANUFACTURER} ${Build.MODEL} | " +
+            "locale=${Locale.getDefault().toLanguageTag()} ==="
     }
 
     private fun append(level: String, tag: String, msg: String, e: Throwable?) {
