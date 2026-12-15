@@ -5,7 +5,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [BookEntity::class], version = 5, exportSchema = true)
+@Database(entities = [BookEntity::class], version = 6, exportSchema = true)
 abstract class ReaderDb : RoomDatabase() {
     abstract fun bookDao(): BookDao
 }
@@ -66,5 +66,16 @@ val MIGRATION_3_4: Migration = object : Migration(3, 4) {
 val MIGRATION_4_5: Migration = object : Migration(4, 5) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE books ADD COLUMN contentHash TEXT")
+    }
+}
+
+/**
+ * 5 → 6: adds the five-state `readingStatus` column (Koma
+ * parity). Defaults to "" (automatic, derived from progress),
+ * so every existing row keeps exactly the status it showed.
+ */
+val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE books ADD COLUMN readingStatus TEXT NOT NULL DEFAULT ''")
     }
 }

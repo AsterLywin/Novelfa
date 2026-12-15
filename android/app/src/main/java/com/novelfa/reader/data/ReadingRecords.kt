@@ -38,6 +38,8 @@ data class ReadingRecord(
     val finished: Boolean = false,
     val favorite: Boolean = false,
     val collection: String? = null,
+    /** Explicit five-state status key, "" = automatic. */
+    val readingStatus: String = "",
     /** Epoch millis of the last reading activity (0 when unknown). */
     val updatedAt: Long = 0
 ) {
@@ -52,6 +54,7 @@ data class ReadingRecord(
         .put("finished", finished)
         .put("favorite", favorite)
         .put("collection", collection ?: JSONObject.NULL)
+        .put("readingStatus", readingStatus)
         .put("updatedAt", updatedAt)
 
     /**
@@ -93,6 +96,8 @@ data class ReadingRecord(
                 favorite = o.optBoolean("favorite", false),
                 collection = if (o.isNull("collection")) null
                 else o.optString("collection", "").take(128).ifBlank { null },
+                readingStatus = o.optString("readingStatus", "")
+                    .takeIf { it in setOf("unread", "reading", "completed", "plan", "dropped") } ?: "",
                 updatedAt = o.optLong("updatedAt", 0).coerceAtLeast(0)
             )
         }
@@ -118,6 +123,7 @@ data class ReadingRecord(
                 finished = a.finished || b.finished,
                 favorite = a.favorite || b.favorite,
                 collection = winner.collection ?: loser.collection,
+                readingStatus = winner.readingStatus.ifBlank { loser.readingStatus },
                 updatedAt = maxOf(a.updatedAt, b.updatedAt)
             )
         }
@@ -175,6 +181,7 @@ fun readingRecordFor(book: BookEntity, sha256: String, epubId: String?): Reading
         finished = isCompleted(book),
         favorite = book.isFavorite,
         collection = book.collectionName,
+        readingStatus = book.readingStatus,
         updatedAt = parseInstantMillis(book.lastOpenedDate)
             ?: parseInstantMillis(book.dateAdded)
             ?: 0L
@@ -233,6 +240,9 @@ fun applyRecordTo(book: BookEntity, record: ReadingRecord): BookEntity? {
     if (record.favorite && !b.isFavorite) b = b.copy(isFavorite = true)
     if (b.collectionName.isNullOrBlank() && !record.collection.isNullOrBlank()) {
         b = b.copy(collectionName = record.collection)
+    }
+    if (b.readingStatus.isBlank() && record.readingStatus.isNotBlank()) {
+        b = b.copy(readingStatus = record.readingStatus)
     }
     return if (b != book) b else null
 }

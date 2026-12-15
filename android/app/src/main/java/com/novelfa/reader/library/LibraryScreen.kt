@@ -197,6 +197,7 @@ fun LibraryScreen(
     // involved here — this is pure UI state).
     var tab by rememberSaveable { mutableStateOf(Tab.ALL) }
     var format by rememberSaveable { mutableStateOf(FormatFilter.ALL) }
+    var status by rememberSaveable { mutableStateOf(StatusFilter.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
     // Debounce the search: typing filters the full list on every keystroke;
     // wait 300ms after the last keystroke before filtering.
@@ -250,7 +251,7 @@ fun LibraryScreen(
     // launch and then popped the real books in. Content below renders
     // only once BOTH flows have really emitted (libraryReady); until
     // then the screen is just the (correctly themed) background.
-    val booksState by remember(tab, debouncedQuery, format) { viewModel.filtered(tab, debouncedQuery, format) }
+    val booksState by remember(tab, debouncedQuery, format, status) { viewModel.filtered(tab, debouncedQuery, format, status) }
         .collectAsState(initial = null)
     val allBooksState by viewModel.books.collectAsState(initial = null)
     val libraryReady = booksState != null && allBooksState != null
@@ -1083,6 +1084,8 @@ fun LibraryScreen(
                     onTab = { tab = it },
                     format = format,
                     onFormat = { format = it },
+                    status = status,
+                    onStatus = { status = it },
                     query = query,
                     onQuery = ::handleQuery
                 )
@@ -1181,6 +1184,8 @@ fun LibraryScreen(
                     onTab = { tab = it },
                     format = format,
                     onFormat = { format = it },
+                    status = status,
+                    onStatus = { status = it },
                     query = query,
                     onQuery = ::handleQuery
                 )
@@ -1615,6 +1620,9 @@ fun LibraryScreen(
             onRemove = {
                 removeFor = target
                 menuFor = null
+            },
+            onStatus = { st ->
+                scope.launch { viewModel.setReadingStatus(target, st) }
             }
         )
     }

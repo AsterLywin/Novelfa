@@ -754,6 +754,10 @@ internal fun NativePageItem(
     cropPadH: Int = 0,
     cropPadV: Int = 0,
     paddingRatio: Float = 0f,
+    // Koma maxContentWidth: strip page width cap in dp,
+    // 0 = off. Base (unzoomed) width is capped; pinch
+    // scale still multiplies on top.
+    maxStripWidthDp: Int = 0,
     pageBg: Color = Color(0xFF1E1E1E),
     screenWidthPx: Int = 0,
     screenHeightPx: Int = 0,
@@ -1285,10 +1289,13 @@ internal fun NativePageItem(
     // is unbounded in a lazy list, so aspectRatio still sizes
     // it from the cross size.
     fun stripCrossDp(shrink: Float): Dp = with(density) {
-        stripItemCrossPx(
-            screenWidthPx.toFloat(),
-            shrink, stripScale
-        ).toDp()
+        val basePx = screenWidthPx.toFloat() * shrink.coerceIn(0f, 1f)
+        val cappedPx = if (maxStripWidthDp > 0) {
+            minOf(basePx, maxStripWidthDp.dp.toPx())
+        } else {
+            basePx
+        }
+        (cappedPx * coerceZoomScale(stripScale)).toDp()
     }
     // Standard tap surface (2026-11-02): a plain
     // clickable on the page item itself — the standard

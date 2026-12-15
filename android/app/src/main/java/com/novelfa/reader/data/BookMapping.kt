@@ -29,7 +29,8 @@ fun BookEntity.toBook(): Book = Book(
     lastAnchor = lastAnchor,
     sourceUri = sourceUri,
     importMode = importMode,
-    contentHash = contentHash
+    contentHash = contentHash,
+    readingStatus = readingStatus
 )
 
 fun Book.toEntity(): BookEntity = BookEntity(
@@ -53,5 +54,6 @@ fun Book.toEntity(): BookEntity = BookEntity(
     lastAnchor = lastAnchor,
     sourceUri = sourceUri,
     importMode = importMode,
-    contentHash = contentHash
+    contentHash = contentHash,
+    readingStatus = readingStatus
 )

@@ -155,6 +155,8 @@ internal fun LazyGridScope.libraryHeaderSpan(
     onTab: (Tab) -> Unit,
     format: FormatFilter = FormatFilter.ALL,
     onFormat: (FormatFilter) -> Unit = {},
+    status: StatusFilter = StatusFilter.ALL,
+    onStatus: (StatusFilter) -> Unit = {},
     query: String,
     onQuery: (String) -> Unit,
     useFileNameTitle: Boolean = false
@@ -202,6 +204,9 @@ internal fun LazyGridScope.libraryHeaderSpan(
     item(key = "format", span = { GridItemSpan(maxLineSpan) }) {
         FormatFilterRow(format = format, onFormat = onFormat)
     }
+    item(key = "status", span = { GridItemSpan(maxLineSpan) }) {
+        StatusFilterRow(status = status, onStatus = onStatus)
+    }
     item(key = "search", span = { GridItemSpan(maxLineSpan) }) {
         OutlinedTextField(
             value = query,
@@ -240,6 +245,8 @@ internal fun LazyListScope.libraryHeaderList(
     onTab: (Tab) -> Unit,
     format: FormatFilter = FormatFilter.ALL,
     onFormat: (FormatFilter) -> Unit = {},
+    status: StatusFilter = StatusFilter.ALL,
+    onStatus: (StatusFilter) -> Unit = {},
     query: String,
     onQuery: (String) -> Unit,
     useFileNameTitle: Boolean = false
@@ -280,6 +287,7 @@ internal fun LazyListScope.libraryHeaderList(
     }
     item(key = "tabs") { LibraryTabs(tab = tab, onTab = onTab) }
     item(key = "format") { FormatFilterRow(format = format, onFormat = onFormat) }
+    item(key = "status") { StatusFilterRow(status = status, onStatus = onStatus) }
     item(key = "search") {
         OutlinedTextField(
             value = query,
@@ -329,6 +337,40 @@ private fun FormatFilterRow(format: FormatFilter, onFormat: (FormatFilter) -> Un
             FilterChip(
                 selected = format == f,
                 onClick = { onFormat(f) },
+                label = { Text(stringResource(label)) }
+            )
+        }
+    }
+}
+
+/** Label resource for a five-state reading status. */
+internal fun readingStatusLabel(status: com.novelfa.reader.domain.ReadingStatus): Int =
+    when (status) {
+        com.novelfa.reader.domain.ReadingStatus.UNREAD -> R.string.status_unread
+        com.novelfa.reader.domain.ReadingStatus.READING -> R.string.status_reading
+        com.novelfa.reader.domain.ReadingStatus.COMPLETED -> R.string.status_completed
+        com.novelfa.reader.domain.ReadingStatus.PLAN -> R.string.status_plan
+        com.novelfa.reader.domain.ReadingStatus.DROPPED -> R.string.status_dropped
+    }
+
+@Composable
+private fun StatusFilterRow(status: StatusFilter, onStatus: (StatusFilter) -> Unit) {
+    val labels = listOf(
+        StatusFilter.ALL to R.string.status_all,
+        StatusFilter.UNREAD to R.string.status_unread,
+        StatusFilter.READING to R.string.status_reading,
+        StatusFilter.COMPLETED to R.string.status_completed,
+        StatusFilter.PLAN to R.string.status_plan,
+        StatusFilter.DROPPED to R.string.status_dropped
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        labels.forEach { (f, label) ->
+            FilterChip(
+                selected = status == f,
+                onClick = { onStatus(f) },
                 label = { Text(stringResource(label)) }
             )
         }
@@ -1092,6 +1134,24 @@ fun BookCard(
                         )
                     }
                 }
+                run {
+                    val eff = com.novelfa.reader.domain.effectiveReadingStatus(book)
+                    if (eff == com.novelfa.reader.domain.ReadingStatus.PLAN ||
+                        eff == com.novelfa.reader.domain.ReadingStatus.DROPPED
+                    ) {
+                        Text(
+                            text = stringResource(readingStatusLabel(eff)),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(6.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.primary)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
                 if (!book.collectionName.isNullOrBlank()) {
                     Text(
                         text = book.collectionName!!,
@@ -1239,7 +1299,8 @@ internal fun BookMenuDialog(
     onPrivate: () -> Unit,
     onReset: () -> Unit,
     onRemove: () -> Unit,
-    onRelink: (() -> Unit)? = null
+    onRelink: (() -> Unit)? = null,
+    onStatus: (com.novelfa.reader.domain.ReadingStatus?) -> Unit = {}
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1260,6 +1321,30 @@ internal fun BookMenuDialog(
                 }
                 TextButton(onClick = onCollection) {
                     Text(stringResource(R.string.add_to_collection))
+                }
+                Text(
+                    stringResource(R.string.reading_status),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val current = com.novelfa.reader.domain.ReadingStatus
+                        .fromKey(book.readingStatus)
+                    FilterChip(
+                        selected = current == null,
+                        onClick = { onStatus(null) },
+                        label = { Text(stringResource(R.string.status_auto)) }
+                    )
+                    com.novelfa.reader.domain.ReadingStatus.entries.forEach { st ->
+                        FilterChip(
+                            selected = current == st,
+                            onClick = { onStatus(st) },
+                            label = { Text(stringResource(readingStatusLabel(st))) }
+                        )
+                    }
                 }
                 TextButton(onClick = onPrivate) {
                     Text(

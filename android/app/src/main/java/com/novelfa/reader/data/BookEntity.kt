@@ -58,7 +58,13 @@ data class BookEntity(
      * before. Its readers: duplicate detection (answers
      * without re-reading stored books) and record restore.
      */
-    val contentHash: String? = null
+    val contentHash: String? = null,
+    /**
+     * Explicit five-state reading status ("unread"|"reading"|
+     * "completed"|"plan"|"dropped"); "" = automatic, derived
+     * from progress (see domain effectiveReadingStatus).
+     */
+    val readingStatus: String = ""
 )
 
 /**

@@ -171,6 +171,17 @@ class PrefsStore(private val context: Context) {
         // is a choice, not a default): volume down = next page,
         // volume up = previous page.
         val COMIC_VOLUME_KEYS = booleanPreferencesKey("comicVolumeKeys")
+        // Koma reader settings (defaults match Koma): keep the
+        // screen awake in the viewer, show the page indicator,
+        // start immersive (chrome hidden), show a time/battery
+        // overlay while immersive, and lock orientation
+        // ("auto" | "portrait" | "landscape").
+        val COMIC_KEEP_SCREEN_ON = booleanPreferencesKey("comicKeepScreenOn")
+        val COMIC_SHOW_PAGE_NUMBERS = booleanPreferencesKey("comicShowPageNumbers")
+        val COMIC_IMMERSIVE = booleanPreferencesKey("comicImmersiveMode")
+        val COMIC_STATUS_OVERLAY = booleanPreferencesKey("comicShowStatusOverlay")
+        val COMIC_ORIENTATION_LOCK = stringPreferencesKey("comicOrientationLock")
+        val COMIC_TAP_HINT_SEEN = booleanPreferencesKey("comicTapHintSeen")
         // Native comic viewer reading mode, separate from the
         // shared readingMode: the comic viewer keeps its own
         // choice so changing it never moves the EPUB reader.
@@ -179,6 +190,31 @@ class PrefsStore(private val context: Context) {
         // A stale saved "horizontal" value (the removed strip
         // mode) falls back to paged in ReadingMode.fromKey.
         val COMIC_READING_MODE = stringPreferencesKey("comicReadingMode")
+        // Koma parity: vertical-strip gap between pages, dp
+        // 0..64 (default 0 = pages touch, the old behaviour).
+        // Distinct from COMIC_PAGE_MARGIN, which shrinks each
+        // page by a padding percent.
+        val COMIC_PAGE_GAP = intPreferencesKey("comicPageGapDp")
+        // Koma parity: cap on strip page width, dp; 0 = off
+        // (full width), otherwise 480..1200, centred.
+        val COMIC_MAX_CONTENT_WIDTH = intPreferencesKey("comicMaxContentWidthDp")
+        // Koma parity: default zoom percent 25..300 (default
+        // 100) applied when a paged comic opens without a
+        // per-book zoom step above fit-width.
+        val COMIC_DEFAULT_ZOOM_PCT = intPreferencesKey("comicDefaultZoomPct")
+        // Koma parity: strip auto-scroll speed, px/s 20..600
+        // (default 140, Koma's default). Playing state itself
+        // is session-only in the viewer, never persisted.
+        val COMIC_AUTO_SCROLL_SPEED =
+            intPreferencesKey("comicAutoScrollSpeed")
+        // Koma per-series profiles (default ON, like Koma): when
+        // on, the comic viewer remembers mode/direction/fit/gap/
+        // width/zoom/filters/dual per series and reapplies them
+        // on open. Profiles live as one JSON map (series key ->
+        // profile) in COMIC_SERIES_PROFILES.
+        val COMIC_PER_SERIES_PROFILES =
+            booleanPreferencesKey("comicPerSeriesProfiles")
+        val COMIC_SERIES_PROFILES = stringPreferencesKey("comicSeriesProfiles")
         // Safe (fast) import: single-read copy + deferred generated
         // covers, toggled from Settings. Default ON: it only changes
         // how import reads and when covers are built, never the book
@@ -366,9 +402,44 @@ class PrefsStore(private val context: Context) {
     /** Native comic viewer volume-key turning (default off). */
     val comicVolumeKeys: Flow<Boolean> =
         context.dataStore.data.map { it[COMIC_VOLUME_KEYS] ?: false }
+    val comicKeepScreenOn: Flow<Boolean> =
+        context.dataStore.data.map { it[COMIC_KEEP_SCREEN_ON] ?: false }
+    val comicShowPageNumbers: Flow<Boolean> =
+        context.dataStore.data.map { it[COMIC_SHOW_PAGE_NUMBERS] ?: true }
+    val comicImmersiveMode: Flow<Boolean> =
+        context.dataStore.data.map { it[COMIC_IMMERSIVE] ?: false }
+    val comicShowStatusOverlay: Flow<Boolean> =
+        context.dataStore.data.map { it[COMIC_STATUS_OVERLAY] ?: true }
+    val comicOrientationLock: Flow<String> =
+        context.dataStore.data.map { it[COMIC_ORIENTATION_LOCK] ?: "auto" }
+    /** First-open tap hint shown once (default not seen). */
+    val comicTapHintSeen: Flow<Boolean> =
+        context.dataStore.data.map { it[COMIC_TAP_HINT_SEEN] ?: false }
     /** Native comic viewer mode override (null = follow shared mode). */
     val comicReadingMode: Flow<String?> =
         context.dataStore.data.map { it[COMIC_READING_MODE] }
+    /** Strip page gap, dp 0..64 (default 0). */
+    val comicPageGap: Flow<Int> =
+        context.dataStore.data.map { (it[COMIC_PAGE_GAP] ?: 0).coerceIn(0, 64) }
+    /** Strip page width cap, dp; 0 = off (default). */
+    val comicMaxContentWidth: Flow<Int> =
+        context.dataStore.data.map { it[COMIC_MAX_CONTENT_WIDTH] ?: 0 }
+    /** Default paged zoom percent 25..300 (default 100). */
+    val comicDefaultZoomPct: Flow<Int> =
+        context.dataStore.data.map { (it[COMIC_DEFAULT_ZOOM_PCT] ?: 100).coerceIn(25, 300) }
+    /** Strip auto-scroll speed, px/s 20..600 (default 140). */
+    val comicAutoScrollSpeed: Flow<Int> =
+        context.dataStore.data.map {
+            (it[COMIC_AUTO_SCROLL_SPEED] ?: 140).coerceIn(20, 600)
+        }
+    /** Koma per-series profiles toggle (default ON). */
+    val comicPerSeriesProfiles: Flow<Boolean> =
+        context.dataStore.data.map { it[COMIC_PER_SERIES_PROFILES] ?: true }
+    /** All saved per-series comic profiles, by series key. */
+    val comicSeriesProfiles: Flow<Map<String, ComicSeriesProfile>> =
+        context.dataStore.data.map {
+            decodeComicSeriesProfiles(it[COMIC_SERIES_PROFILES] ?: "")
+        }
     /** Safe import toggle (default ON; see FAST_IMPORT). */
     val fastImport: Flow<Boolean> = context.dataStore.data.map { it[FAST_IMPORT] ?: true }
 
@@ -676,9 +747,100 @@ class PrefsStore(private val context: Context) {
     suspend fun setComicVolumeKeys(value: Boolean) {
         context.dataStore.edit { it[COMIC_VOLUME_KEYS] = value }
     }
+    suspend fun setComicTapHintSeen(value: Boolean) {
+        context.dataStore.edit { it[COMIC_TAP_HINT_SEEN] = value }
+    }
+    suspend fun setComicKeepScreenOn(value: Boolean) {
+        context.dataStore.edit { it[COMIC_KEEP_SCREEN_ON] = value }
+    }
+    suspend fun setComicShowPageNumbers(value: Boolean) {
+        context.dataStore.edit { it[COMIC_SHOW_PAGE_NUMBERS] = value }
+    }
+    suspend fun setComicImmersiveMode(value: Boolean) {
+        context.dataStore.edit { it[COMIC_IMMERSIVE] = value }
+    }
+    suspend fun setComicShowStatusOverlay(value: Boolean) {
+        context.dataStore.edit { it[COMIC_STATUS_OVERLAY] = value }
+    }
+    suspend fun setComicOrientationLock(value: String) {
+        context.dataStore.edit { it[COMIC_ORIENTATION_LOCK] = value }
+    }
 
     suspend fun setComicReadingMode(value: String) {
         context.dataStore.edit { it[COMIC_READING_MODE] = value }
+    }
+    suspend fun setComicPageGap(value: Int) {
+        context.dataStore.edit { it[COMIC_PAGE_GAP] = value.coerceIn(0, 64) }
+    }
+    suspend fun setComicMaxContentWidth(value: Int) {
+        context.dataStore.edit {
+            it[COMIC_MAX_CONTENT_WIDTH] =
+                if (value <= 0) 0 else value.coerceIn(480, 1200)
+        }
+    }
+    suspend fun setComicDefaultZoomPct(value: Int) {
+        context.dataStore.edit {
+            it[COMIC_DEFAULT_ZOOM_PCT] = value.coerceIn(25, 300)
+        }
+    }
+    suspend fun setComicAutoScrollSpeed(value: Int) {
+        context.dataStore.edit {
+            it[COMIC_AUTO_SCROLL_SPEED] = value.coerceIn(20, 600)
+        }
+    }
+    suspend fun setComicPerSeriesProfiles(value: Boolean) {
+        context.dataStore.edit { it[COMIC_PER_SERIES_PROFILES] = value }
+    }
+
+    /** One-shot toggle read for viewer open (flow initial races). */
+    suspend fun comicPerSeriesProfilesEnabled(): Boolean =
+        context.dataStore.data.map { it[COMIC_PER_SERIES_PROFILES] ?: true }.first()
+
+    suspend fun comicSeriesProfile(seriesKey: String): ComicSeriesProfile? =
+        decodeComicSeriesProfiles(
+            context.dataStore.data.map { it[COMIC_SERIES_PROFILES] ?: "" }.first()
+        )[seriesKey]
+
+    suspend fun saveComicSeriesProfile(
+        seriesKey: String,
+        profile: ComicSeriesProfile
+    ) {
+        context.dataStore.edit { prefs ->
+            val all = decodeComicSeriesProfiles(
+                prefs[COMIC_SERIES_PROFILES] ?: ""
+            ).toMutableMap()
+            all[seriesKey] = profile
+            prefs[COMIC_SERIES_PROFILES] = encodeComicSeriesProfiles(all)
+        }
+    }
+
+    suspend fun deleteComicSeriesProfile(seriesKey: String) {
+        context.dataStore.edit { prefs ->
+            val all = decodeComicSeriesProfiles(
+                prefs[COMIC_SERIES_PROFILES] ?: ""
+            ).toMutableMap()
+            if (all.remove(seriesKey) != null) {
+                prefs[COMIC_SERIES_PROFILES] = encodeComicSeriesProfiles(all)
+            }
+        }
+    }
+
+    /** Apply a series profile to the live comic prefs, one edit. */
+    suspend fun applyComicSeriesProfile(profile: ComicSeriesProfile) {
+        context.dataStore.edit {
+            it[COMIC_READING_MODE] = profile.mode
+            it[COMIC_DIRECTION_RTL] = profile.directionRtl
+            it[COMIC_FIT_MODE] = profile.fitMode
+            it[COMIC_PAGE_GAP] = profile.pageGap.coerceIn(0, 64)
+            it[COMIC_MAX_CONTENT_WIDTH] =
+                if (profile.maxContentWidth <= 0) 0
+                else profile.maxContentWidth.coerceIn(480, 1200)
+            it[COMIC_DEFAULT_ZOOM_PCT] = profile.defaultZoom.coerceIn(25, 300)
+            it[COMIC_FILTER_GRAY] = profile.filterGray
+            it[COMIC_FILTER_CONTRAST] = profile.filterContrast
+            it[COMIC_FILTER_INVERT] = profile.filterInvert
+            it[COMIC_DUAL_PAGE] = profile.dualPage
+        }
     }
 
     suspend fun setFastImport(value: Boolean) {
@@ -819,4 +981,125 @@ class PrefsStore(private val context: Context) {
     /** Sync read of the support toggle (suspend: never blocks the main thread). */
     suspend fun supportEnabledNow(): Boolean =
         context.dataStore.data.map { it[SUPPORT_ENABLED] ?: true }.first()
+}
+
+/**
+ * Koma per-series comic profile: the viewer settings remembered
+ * per series. [mode] is a ReadingMode key ("paged"/"continuous"),
+ * [fitMode] a comic fit key, the rest mirror their prefs.
+ */
+data class ComicSeriesProfile(
+    val mode: String,
+    val directionRtl: Boolean,
+    val fitMode: String,
+    val pageGap: Int,
+    val maxContentWidth: Int,
+    val defaultZoom: Int,
+    val filterGray: Boolean,
+    val filterContrast: Boolean,
+    val filterInvert: Boolean,
+    val dualPage: Boolean
+)
+
+/**
+ * Series identity for per-series profiles: the collection name
+ * when the book sits in one, else the title with trailing
+ * chapter/volume numbering stripped, so "Solo Leveling Ch. 12"
+ * and "Solo Leveling فصل ۱۳" land on the same profile.
+ * Normalized: fa/ar digits to ASCII, lowercase, separators and
+ * repeated spaces collapsed. A title that is only a number is
+ * kept as-is (stripping would leave nothing to key on).
+ */
+fun comicSeriesKey(collectionName: String?, title: String): String {
+    fun normalize(raw: String): String {
+        val ascii = buildString {
+            for (c in raw) append(
+                when (c) {
+                    in '۰'..'۹' -> '0' + (c - '۰')
+                    in '٠'..'٩' -> '0' + (c - '٠')
+                    else -> c
+                }
+            )
+        }
+        return ascii.lowercase()
+            .replace(Regex("[_\\-]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .trim('.', ' ', '#', ':', '(', ')', '[', ']')
+    }
+    collectionName?.takeIf { it.isNotBlank() }?.let { return normalize(it) }
+    var key = normalize(title)
+    // Strip trailing numbering repeatedly: "vol 2 ch 12",
+    // "chapter 12.5", "#12", "- 12", bare "12".
+    val numbered = Regex(
+        // No \b: it is ASCII-only and never matches before فصل.
+        """[\s#.:()\[\]-]*(chapter|chap|ch|volume|vol|episode|ep|part|بخش|فصل|جلد|قسمت)\s*\.?\s*\d+(\.\d+)?$"""
+    )
+    val bare = Regex("""[\s#.:()\[\]-]+\d+(\.\d+)?$""")
+    // Numbered first, repeatedly: applying `bare` in the same
+    // pass would strip ". 2" off "vol. 2" and leave a dangling
+    // "vol" that no later pass can remove.
+    while (true) {
+        val next = key.replace(numbered, "").trim()
+            .trim('.', ' ', '#', ':', '(', ')', '[', ']')
+        if (next.isEmpty() || next == key) break
+        key = next
+    }
+    while (true) {
+        val next = key.replace(bare, "").trim()
+            .trim('.', ' ', '#', ':', '(', ')', '[', ']')
+        if (next.isEmpty() || next == key) break
+        key = next
+    }
+    return key.ifEmpty { normalize(title) }
+}
+
+/** JSON map codec for [ComicSeriesProfile]s (one prefs string). */
+fun encodeComicSeriesProfiles(
+    profiles: Map<String, ComicSeriesProfile>
+): String {
+    val root = org.json.JSONObject()
+    for ((key, p) in profiles) {
+        root.put(
+            key,
+            org.json.JSONObject()
+                .put("mode", p.mode)
+                .put("rtl", p.directionRtl)
+                .put("fit", p.fitMode)
+                .put("gap", p.pageGap)
+                .put("maxW", p.maxContentWidth)
+                .put("zoom", p.defaultZoom)
+                .put("gray", p.filterGray)
+                .put("contrast", p.filterContrast)
+                .put("invert", p.filterInvert)
+                .put("dual", p.dualPage)
+        )
+    }
+    return root.toString()
+}
+
+fun decodeComicSeriesProfiles(
+    json: String
+): Map<String, ComicSeriesProfile> {
+    if (json.isBlank()) return emptyMap()
+    return runCatching {
+        val root = org.json.JSONObject(json)
+        val out = mutableMapOf<String, ComicSeriesProfile>()
+        for (key in root.keys()) {
+            val o = root.optJSONObject(key) ?: continue
+            out[key] = ComicSeriesProfile(
+                mode = o.optString("mode", "paged"),
+                directionRtl = o.optBoolean("rtl", true),
+                fitMode = o.optString("fit", "width"),
+                pageGap = o.optInt("gap", 0).coerceIn(0, 64),
+                maxContentWidth = o.optInt("maxW", 0),
+                defaultZoom = o.optInt("zoom", 100).coerceIn(25, 300),
+                filterGray = o.optBoolean("gray", false),
+                filterContrast = o.optBoolean("contrast", false),
+                filterInvert = o.optBoolean("invert", false),
+                dualPage = o.optBoolean("dual", false)
+            )
+        }
+        out
+    }.getOrDefault(emptyMap())
 }

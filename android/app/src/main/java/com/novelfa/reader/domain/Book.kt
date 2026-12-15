@@ -55,8 +55,42 @@ data class Book(
      * known", never "no hash": callers must fall back to hashing the
      * file, exactly as before.
      */
-    val contentHash: String? = null
+    val contentHash: String? = null,
+    /**
+     * Explicit five-state reading status (Koma parity):
+     * "unread"|"reading"|"completed"|"plan"|"dropped", or ""
+     * (default) = automatic, derived from progress by
+     * [effectiveReadingStatus]. An explicit value always wins
+     * over the derivation, so "plan"/"dropped" survive opening
+     * the book until the user changes them.
+     */
+    val readingStatus: String = ""
 )
+
+/** Koma five-state reading status. */
+enum class ReadingStatus(val key: String) {
+    UNREAD("unread"), READING("reading"), COMPLETED("completed"),
+    PLAN("plan"), DROPPED("dropped");
+
+    companion object {
+        fun fromKey(key: String): ReadingStatus? = entries.firstOrNull { it.key == key }
+    }
+}
+
+/**
+ * The status shown/filtered everywhere: the user's explicit
+ * choice when set, else derived — finished → completed,
+ * opened → reading, never opened → unread. Derivation is the
+ * auto-set: opening a book makes it "reading" and finishing
+ * it makes it "completed" with no writes fighting the
+ * progress-save paths.
+ */
+fun effectiveReadingStatus(book: Book): ReadingStatus =
+    ReadingStatus.fromKey(book.readingStatus) ?: when {
+        isCompleted(book) -> ReadingStatus.COMPLETED
+        !book.lastOpenedDate.isNullOrEmpty() -> ReadingStatus.READING
+        else -> ReadingStatus.UNREAD
+    }
 
 fun progressPercent(book: Book): Double {
     if (book.totalChapters <= 0 || book.lastOpenedDate.isNullOrEmpty()) {

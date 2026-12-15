@@ -90,6 +90,16 @@ fun bookMatchesFormat(book: Book, format: FormatFilter): Boolean {
     return ext in format.extensions
 }
 
+/** Five-state reading-status filter (Koma parity); ALL = no filter. */
+enum class StatusFilter(val status: com.novelfa.reader.domain.ReadingStatus?) {
+    ALL(null),
+    UNREAD(com.novelfa.reader.domain.ReadingStatus.UNREAD),
+    READING(com.novelfa.reader.domain.ReadingStatus.READING),
+    COMPLETED(com.novelfa.reader.domain.ReadingStatus.COMPLETED),
+    PLAN(com.novelfa.reader.domain.ReadingStatus.PLAN),
+    DROPPED(com.novelfa.reader.domain.ReadingStatus.DROPPED)
+}
+
 enum class Tab {
     ALL,
     READING,
@@ -347,10 +357,11 @@ class LibraryViewModel(
     fun filtered(
         tab: Tab,
         query: String,
-        format: FormatFilter = FormatFilter.ALL
+        format: FormatFilter = FormatFilter.ALL,
+        status: StatusFilter = StatusFilter.ALL
     ): Flow<List<Book>> =
         combine(repo.books(), fileNameTitle) { list, useFileName ->
-            applyFilter(list, tab, query, useFileName, format)
+            applyFilter(list, tab, query, useFileName, format, status)
         }
 
     fun byCollection(name: String): Flow<List<Book>> = repo.booksInCollection(name)
@@ -977,6 +988,11 @@ class LibraryViewModel(
         repo.update(book.copy(isFavorite = !book.isFavorite))
     }
 
+    /** Set/clear (null = automatic) the explicit five-state status. */
+    suspend fun setReadingStatus(book: Book, status: com.novelfa.reader.domain.ReadingStatus?) {
+        repo.update(book.copy(readingStatus = status?.key ?: ""))
+    }
+
     suspend fun setCollection(book: Book, name: String?) {
         repo.update(book.copy(collectionName = name?.takeIf { it.isNotBlank() }))
     }
@@ -1077,7 +1093,8 @@ internal fun applyFilter(
     tab: Tab,
     query: String,
     useFileName: Boolean = false,
-    format: FormatFilter = FormatFilter.ALL
+    format: FormatFilter = FormatFilter.ALL,
+    status: StatusFilter = StatusFilter.ALL
 ): List<Book> {
     var list = if (tab == Tab.PRIVATE) {
         all.filter { it.isPrivate }
@@ -1095,6 +1112,11 @@ internal fun applyFilter(
     }
     if (format != FormatFilter.ALL) {
         list = list.filter { bookMatchesFormat(it, format) }
+    }
+    status.status?.let { wanted ->
+        list = list.filter {
+            com.novelfa.reader.domain.effectiveReadingStatus(it) == wanted
+        }
     }
     val titles = displayTitleMap(all, useFileName)
     val q = query.trim()
