@@ -82,6 +82,7 @@ class PrefsStore(private val context: Context) {
         // the date guards the rollover — a stale date reads as 0.
         val SMART_TODAY_DATE = stringPreferencesKey("smartTodayDate")
         val SMART_TODAY_SECONDS = intPreferencesKey("smartTodaySeconds")
+        val READING_HISTORY = stringPreferencesKey("readingHistory")
         val GUIDE_SHOWN = booleanPreferencesKey("guideShown")
         // Reading layout mode (replaces the old continuous toggle).
         val READING_MODE = stringPreferencesKey("readingMode")
@@ -363,6 +364,17 @@ class PrefsStore(private val context: Context) {
      * a stale stored date resets the counter first; the total caps at
      * one day. Called in 30 s chunks while the reader is open.
      */
+    /** Per-day reading seconds history (last ~90 days). */
+    val readingHistory: Flow<Map<String, Int>> = context.dataStore.data.map { prefs ->
+        val h = com.novelfa.reader.domain.ReadingStats.parse(prefs[READING_HISTORY])
+        // Migration: seed from the legacy today-only counter.
+        val today = todayKey()
+        if (h.isEmpty() && (prefs[SMART_TODAY_DATE] ?: "") == today) {
+            val sec = (prefs[SMART_TODAY_SECONDS] ?: 0).coerceIn(0, 86_400)
+            if (sec > 0) mapOf(today to sec) else h
+        } else h
+    }
+
     suspend fun addTodayReadSeconds(deltaSec: Int) {
         if (deltaSec <= 0) return
         val today = todayKey()
@@ -372,6 +384,25 @@ class PrefsStore(private val context: Context) {
             } else 0
             prefs[SMART_TODAY_DATE] = today
             prefs[SMART_TODAY_SECONDS] = minOf(86_400, cur + deltaSec)
+            val hist = com.novelfa.reader.domain.ReadingStats.parse(prefs[READING_HISTORY])
+            val seeded = if (hist.isEmpty() && cur > 0) mapOf(today to cur) else hist
+            prefs[READING_HISTORY] = com.novelfa.reader.domain.ReadingStats.serialize(
+                com.novelfa.reader.domain.ReadingStats.add(seeded, today, deltaSec)
+            )
+        }
+    }
+
+    /** Merge a backup's reading history (per-day max wins). */
+    suspend fun mergeReadingHistory(raw: String) {
+        val incoming = com.novelfa.reader.domain.ReadingStats.parse(raw)
+        if (incoming.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            val cur = com.novelfa.reader.domain.ReadingStats.parse(prefs[READING_HISTORY])
+            val merged = (cur.keys + incoming.keys).associateWith {
+                maxOf(cur[it] ?: 0, incoming[it] ?: 0)
+            }
+            prefs[READING_HISTORY] =
+                com.novelfa.reader.domain.ReadingStats.serialize(merged)
         }
     }
 

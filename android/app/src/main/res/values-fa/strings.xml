@@ -619,4 +619,16 @@
     <string name="status_completed">تمام‌شده</string>
     <string name="status_plan">برای بعد</string>
     <string name="status_dropped">رها شده</string>
+    <string name="reading_stats_title">زمان مطالعه</string>
+    <string name="reading_stats_today">امروز: %1$s</string>
+    <string name="reading_stats_goal">هدف روزانه %1$s</string>
+    <string name="reading_stats_minutes">%1$d دقیقه</string>
+    <string name="reading_stats_hours_min">%1$d ساعت و %2$d دقیقه</string>
+    <string name="reading_stats_week">مجموع ۷ روز گذشته: %1$s · میانگین روزانه: %2$s</string>
+    <string name="reading_stats_streak">%1$d روز پیاپی</string>
+    <string name="reading_stats_best">بهترین روز: %1$s</string>
+    <string name="reading_stats_month">۳۰ روز گذشته</string>
+    <string name="reading_stats_month_total">مجموع ماه: %1$s</string>
+    <string name="reading_stats_more">نمایش بیشتر</string>
+    <string name="reading_stats_less">نمایش کمتر</string>
 </resources>

@@ -619,4 +619,16 @@
     <string name="status_completed">Completed</string>
     <string name="status_plan">Plan to read</string>
     <string name="status_dropped">Dropped</string>
+    <string name="reading_stats_title">Reading time</string>
+    <string name="reading_stats_today">Today: %1$s</string>
+    <string name="reading_stats_goal">daily goal %1$s</string>
+    <string name="reading_stats_minutes">%1$d min</string>
+    <string name="reading_stats_hours_min">%1$dh %2$dmin</string>
+    <string name="reading_stats_week">Last 7 days: %1$s · daily average: %2$s</string>
+    <string name="reading_stats_streak">%1$d-day streak</string>
+    <string name="reading_stats_best">Best day: %1$s</string>
+    <string name="reading_stats_month">Last 30 days</string>
+    <string name="reading_stats_month_total">Month total: %1$s</string>
+    <string name="reading_stats_more">Show more</string>
+    <string name="reading_stats_less">Show less</string>
 </resources>

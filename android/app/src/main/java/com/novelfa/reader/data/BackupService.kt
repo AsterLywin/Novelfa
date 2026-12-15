@@ -59,6 +59,8 @@ data class BackupPreview(
     val totalXp: Int = -1,
     /** Portable (content-keyed) XP ledger ("" = old backup without it). */
     val xpLedger: String = "",
+    /** Per-day reading seconds ("date:sec,...", "" = old backup). */
+    val readingHistory: String = "",
     val secretThemes: List<String>,
     val avatar: File?,
     val fonts: List<BackupFont>,
@@ -613,6 +615,7 @@ class BackupService(
                     .put("totalXp", totalXp)
                     .put("xpLedger", xpLedger)
                     .put("secretThemes", JSONArray(secrets))
+                    .put("readingHistory", com.novelfa.reader.domain.ReadingStats.serialize(prefs.readingHistory.first()))
             )
             .put(
                 "avatar",
@@ -815,6 +818,8 @@ class BackupService(
             // so a hostile backup cannot smuggle a huge string in.
             val xpLedger = profile.optString("xpLedger", "")
                 .takeIf { it.length <= MAX_XP_LEDGER_CHARS } ?: ""
+            val readingHistory = profile.optString("readingHistory", "")
+                .takeIf { it.length <= 4096 } ?: ""
             if (maxRank !in -1..RankService.Ranks.lastIndex) {
                 return@withContext fail(BackupError.CORRUPT)
             }
@@ -1011,6 +1016,7 @@ class BackupService(
                         finishedBooks = finishedBooks,
                         totalXp = totalXp,
                         xpLedger = xpLedger,
+                        readingHistory = readingHistory,
                         secretThemes = secrets,
                         avatar = avatarFile,
                         fonts = fonts,
@@ -1188,6 +1194,11 @@ class BackupService(
             // See backup-anti-cheat-design.md.
             if (preview.profileName.isNotBlank()) {
                 prefs.setProfileName(preview.profileName)
+            }
+            // Reading-time history: merge per day, keeping the larger
+            // value so a restore never shrinks local stats.
+            if (preview.readingHistory.isNotBlank()) {
+                prefs.mergeReadingHistory(preview.readingHistory)
             }
             rankPrefs.awaitLoaded()
             val service = RankService(rankPrefs)

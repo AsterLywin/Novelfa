@@ -567,6 +567,7 @@ fun LibraryScreen(
     // minutes and a per-second number would churn it.
     val todayReadSeconds by prefs.todayReadSeconds.collectAsState(initial = 0)
     val dailyGoalMinutes by prefs.smartDailyGoalMin.collectAsState(initial = 30)
+    val readingHistory by prefs.readingHistory.collectAsState(initial = emptyMap())
     // All collection names (book-anchored + manual empty ones, distinct
     // and sorted): the assign dialog picks from these instead of
     // making the user type a name every time.
@@ -1063,6 +1064,7 @@ fun LibraryScreen(
                     bookCount = visible.size,
                     todayMinutes = todayReadSeconds / 60,
                     dailyGoalMinutes = dailyGoalMinutes,
+                    readingHistory = readingHistory,
                     avatarPath = avatarPath,
                     avatarSignature = avatarSignature,
                     onAvatarClick = { avatarOpen = true },
@@ -1163,6 +1165,7 @@ fun LibraryScreen(
                     bookCount = visible.size,
                     todayMinutes = todayReadSeconds / 60,
                     dailyGoalMinutes = dailyGoalMinutes,
+                    readingHistory = readingHistory,
                     avatarPath = avatarPath,
                     avatarSignature = avatarSignature,
                     onAvatarClick = { avatarOpen = true },

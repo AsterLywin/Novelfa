@@ -59,6 +59,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -678,6 +679,19 @@ internal fun NativeImageBookViewer(
     val snackbar = remember { SnackbarHostState() }
     val prefs = remember(context.applicationContext) {
         PrefsStore(context.applicationContext)
+    }
+    // Daily reading-time counter, same 30 s cadence as the text
+    // reader — comic sessions count toward the daily goal too.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000)
+            if (lifecycleOwner.lifecycle.currentState
+                    .isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+            ) {
+                runCatching { prefs.addTodayReadSeconds(30) }
+            }
+        }
     }
     val savedModeKey by prefs.readingMode.collectAsState(initial = "paged")
     val comicModeKey by prefs.comicReadingMode.collectAsState(initial = null)
@@ -2692,7 +2706,17 @@ internal fun NativeImageBookViewer(
                     // setting can decode pages that were never
                     // composed — but the first turn, the common
                     // case, no longer waits on a decode.
-                    beyondViewportPageCount = 2
+                    beyondViewportPageCount = 2,
+                    // Easier page turns (2026-12-15, user video):
+                    // the default snap positional threshold is
+                    // 0.5, so a slow drag had to pass HALF the
+                    // screen or it snapped back — sliding felt
+                    // like fighting the page. 0.25 turns the page
+                    // once a quarter is dragged, like Mihon/Koma.
+                    flingBehavior = PagerDefaults.flingBehavior(
+                        state = pagerState,
+                        snapPositionalThreshold = 0.25f
+                    )
                 ) { pagerIdx ->
                     // One item, one set of parameters: the only
                     // thing that varies between single and dual

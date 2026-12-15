@@ -873,7 +873,13 @@ fun ZoomablePageContainer(
                                         }
                                     }
                                 }
-                            } else if (zoomState.scale > 1f) {
+                            } else if (zoomState.scale > 1.02f) {
+                                // 1.02, not 1: a pinch that ends a
+                                // hair above fit used to lock the
+                                // pager completely (every drag
+                                // consumed as pan at the edge), so
+                                // sliding felt stuck. Near-fit is
+                                // fit — the drag turns the page.
                                 val (nx, ny) = clampCurrent(
                                     zoomState.offsetX + delta.x,
                                     zoomState.offsetY + delta.y,

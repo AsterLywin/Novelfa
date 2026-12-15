@@ -135,6 +135,7 @@ internal fun LazyGridScope.libraryHeaderSpan(
     bookCount: Int,
     todayMinutes: Int = 0,
     dailyGoalMinutes: Int = 30,
+    readingHistory: Map<String, Int> = emptyMap(),
     avatarPath: String,
     avatarSignature: String,
     onAvatarClick: () -> Unit,
@@ -186,6 +187,9 @@ internal fun LazyGridScope.libraryHeaderSpan(
     item(key = "stats", span = { GridItemSpan(maxLineSpan) }) {
         StatsStrip(total = total, reading = reading, done = done, fav = fav, onPick = onTab)
     }
+    item(key = "readingstats", span = { GridItemSpan(maxLineSpan) }) {
+        ReadingStatsCard(readingHistory, dailyGoalMinutes)
+    }
     if (hero != null) {
         item(key = "hero", span = { GridItemSpan(maxLineSpan) }) {
             HeroCard(
@@ -225,6 +229,7 @@ internal fun LazyListScope.libraryHeaderList(
     bookCount: Int,
     todayMinutes: Int = 0,
     dailyGoalMinutes: Int = 30,
+    readingHistory: Map<String, Int> = emptyMap(),
     avatarPath: String,
     avatarSignature: String,
     onAvatarClick: () -> Unit,
@@ -273,6 +278,7 @@ internal fun LazyListScope.libraryHeaderList(
         GreetingHeader()
     }
     item(key = "stats") { StatsStrip(total = total, reading = reading, done = done, fav = fav, onPick = onTab) }
+    item(key = "readingstats") { ReadingStatsCard(readingHistory, dailyGoalMinutes) }
     if (hero != null) {
         item(key = "hero") {
             HeroCard(
@@ -531,6 +537,7 @@ private fun ProfileHeader(
     bookCount: Int,
     todayMinutes: Int = 0,
     dailyGoalMinutes: Int = 30,
+    readingHistory: Map<String, Int> = emptyMap(),
     avatarPath: String,
     avatarSignature: String,
     onAvatarClick: () -> Unit,
@@ -1540,4 +1547,183 @@ internal fun AboutDialog(onDismiss: () -> Unit, onShowGuide: () -> Unit) {
             }
         }
     )
+}
+
+/** Daily reading-time card: today, 7-day bars, weekly total/average,
+ *  streak, best day; tap expands a 30-day mini chart. */
+@Composable
+internal fun ReadingStatsCard(history: Map<String, Int>, dailyGoalMinutes: Int) {
+    val fa = rememberPersianUi()
+    var expanded by remember { mutableStateOf(false) }
+    val today = remember {
+        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+    }
+    val stats = com.novelfa.reader.domain.ReadingStats
+    val week = remember(history, today) { stats.lastDaysMinutes(history, today, 7) }
+    val month = remember(history, today) { stats.lastDaysMinutes(history, today, 30) }
+    val todayMin = week.lastOrNull()?.second ?: 0
+    val weekTotal = week.sumOf { it.second }
+    val streak = remember(history, today) { stats.streakDays(history, today) }
+    val best = remember(history) { stats.bestDay(history) }
+    fun fmt(min: Int): String = if (min >= 60) {
+        stringResource(R.string.reading_stats_hours_min, min / 60, min % 60)
+            .localizedDigits(fa)
+    } else {
+        stringResource(R.string.reading_stats_minutes, min).localizedDigits(fa)
+    }
+    Card(
+        onClick = { expanded = !expanded },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    stringResource(R.string.reading_stats_title),
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Text(
+                    stringResource(
+                        if (expanded) R.string.reading_stats_less
+                        else R.string.reading_stats_more
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                stringResource(R.string.reading_stats_today, fmt(todayMin)) +
+                    if (dailyGoalMinutes > 0) {
+                        " · " + stringResource(
+                            R.string.reading_stats_goal,
+                            fmt(dailyGoalMinutes)
+                        )
+                    } else "",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Spacer(Modifier.height(10.dp))
+            // 7-day bars, oldest first; today highlighted.
+            val maxMin = maxOf(week.maxOfOrNull { it.second } ?: 0, dailyGoalMinutes, 1)
+            Row(
+                modifier = Modifier.fillMaxWidth().height(84.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                week.forEachIndexed { i, (date, min) ->
+                    val isToday = i == week.lastIndex
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Bottom,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            min.localizedDigits(fa),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isToday) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(18.dp)
+                                .height((52f * min / maxMin).coerceAtLeast(3f).dp)
+                                .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                                .background(
+                                    if (isToday) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                                )
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            weekdayShort(date, fa),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isToday) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                stringResource(
+                    R.string.reading_stats_week,
+                    fmt(weekTotal),
+                    fmt(weekTotal / 7)
+                ),
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (streak > 0) Text(
+                    stringResource(R.string.reading_stats_streak, streak)
+                        .localizedDigits(fa),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                if (best != null && best.second > 0) Text(
+                    stringResource(R.string.reading_stats_best, fmt(best.second)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (expanded) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    stringResource(R.string.reading_stats_month),
+                    style = MaterialTheme.typography.labelMedium
+                )
+                Spacer(Modifier.height(6.dp))
+                val mMax = maxOf(month.maxOfOrNull { it.second } ?: 0, 1)
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(56.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    month.forEachIndexed { i, (_, min) ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height((48f * min / mMax).coerceAtLeast(2f).dp)
+                                .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
+                                .background(
+                                    if (i == month.lastIndex)
+                                        MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                                )
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    stringResource(
+                        R.string.reading_stats_month_total,
+                        fmt(month.sumOf { it.second })
+                    ),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+    }
+}
+
+private fun weekdayShort(dateKey: String, fa: Boolean): String {
+    val cal = java.util.Calendar.getInstance()
+    cal.time = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        .parse(dateKey) ?: return ""
+    return if (fa) {
+        when (cal.get(java.util.Calendar.DAY_OF_WEEK)) {
+            java.util.Calendar.SATURDAY -> "شنبه"
+            java.util.Calendar.SUNDAY -> "یکشنبه"
+            java.util.Calendar.MONDAY -> "دوشنبه"
+            java.util.Calendar.TUESDAY -> "سه‌شنبه"
+            java.util.Calendar.WEDNESDAY -> "چهارشنبه"
+            java.util.Calendar.THURSDAY -> "پنجشنبه"
+            else -> "جمعه"
+        }
+    } else {
+        java.text.SimpleDateFormat("EEE", java.util.Locale.US).format(cal.time)
+    }
 }
