@@ -319,7 +319,17 @@ private fun Modifier.stripPinchDetector(
                 val mainPos = if (horizontal) centroid.x else centroid.y
                 val page = pageAt(mainPos)
                 if (page != null) {
-                    val off = itemOffsetMain(page)
+                    // Anchor on the FIRST visible item, not the
+                    // centroid item: LazyList preserves the first
+                    // visible item's offset across the resize, and
+                    // every item above the centroid grows too.
+                    // Anchoring on the centroid item under-scrolls
+                    // by that growth, so the zoom visibly pulls
+                    // toward the top of the strip (user report
+                    // 2026-12-15: pinching the bottom of the
+                    // screen zoomed the top).
+                    val off = listState.layoutInfo.visibleItemsInfo
+                        .firstOrNull()?.offset?.toFloat()
                     if (off != null) {
                         val delta = stripScrollDelta(off, mainPos, cur.scale, newScale)
                         // dispatchRawDelta, not scrollBy: the loop

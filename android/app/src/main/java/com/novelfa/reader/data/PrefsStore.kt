@@ -210,6 +210,7 @@ class PrefsStore(private val context: Context) {
         // max(libraryFinished, floor) so a restored record survives an
         // empty library on a new device; monotonic, never decreases.
         val FINISHED_BOOKS_RESTORED = intPreferencesKey("FinishedBooksRestored")
+        val PENDING_DELETE_IDS = stringPreferencesKey("PendingDeleteIds")
         // Upstream CollectionRegistry parity: manually-created collection
         // names (including empty ones, which have no books to anchor them).
         val MANUAL_COLLECTIONS = stringSetPreferencesKey("manualCollections")
@@ -477,6 +478,26 @@ class PrefsStore(private val context: Context) {
      */
     suspend fun setFinishedBooksRestored(value: Int) {
         raiseFinishedBooksRestored(value)
+    }
+
+    /**
+     * Books whose delete-with-Undo window was open when the
+     * process died. The Undo chance is gone with the process,
+     * so the delete itself must still happen on next launch —
+     * otherwise the book silently comes back (user report
+     * 2026-12-15: delete, close the app, book still there).
+     */
+    suspend fun getPendingDeleteIds(): Set<String> =
+        context.dataStore.data.map {
+            it[PENDING_DELETE_IDS]?.split(",")?.filter { id -> id.isNotBlank() }
+                ?.toSet() ?: emptySet()
+        }.first()
+
+    suspend fun setPendingDeleteIds(ids: Set<String>) {
+        context.dataStore.edit {
+            if (ids.isEmpty()) it.remove(PENDING_DELETE_IDS)
+            else it[PENDING_DELETE_IDS] = ids.joinToString(",")
+        }
     }
 
     suspend fun setThemeParticles(value: Boolean) {

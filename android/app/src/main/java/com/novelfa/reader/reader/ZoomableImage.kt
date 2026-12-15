@@ -452,11 +452,17 @@ fun ZoomablePageContainer(
                 (target.toScale - target.fromScale) * eased
             // Main axis: scroll so the focal content point
             // stays under the finger.
-            val currentItem = host.listState.layoutInfo.visibleItemsInfo
-                .firstOrNull { it.index == page }
-            if (currentItem != null) {
+            // Anchor on the first visible item (the offset
+            // LazyList preserves across the resize), not the
+            // tapped item — same fix as the pinch detector:
+            // anchoring on the tapped item under-scrolls by
+            // the growth of the items above it and the zoom
+            // pulls toward the top of the strip.
+            val anchorItem = host.listState.layoutInfo.visibleItemsInfo
+                .firstOrNull()
+            if (anchorItem != null) {
                 val delta = stripScrollDelta(
-                    currentItem.offset.toFloat(), focalMain, prevScale, value
+                    anchorItem.offset.toFloat(), focalMain, prevScale, value
                 )
                 if (delta != 0f) host.listState.scroll { scrollBy(delta) }
             }

@@ -259,6 +259,10 @@ fun LibraryScreen(
         if (doomed.isEmpty()) return
         pendingDeleteIds = pendingDeleteIds + doomed.map { it.id }
         scope.launch {
+            // Persist BEFORE the Undo window opens: if the app
+            // is closed inside the window, the delete is applied
+            // on next launch instead of the book coming back.
+            prefs.setPendingDeleteIds(pendingDeleteIds)
             val result = snackbar.showSnackbar(
                 message = context.getString(R.string.n_deleted, doomed.size),
                 actionLabel = context.getString(R.string.undo),
@@ -270,6 +274,22 @@ fun LibraryScreen(
                 }
             }
             pendingDeleteIds = pendingDeleteIds - doomed.map { it.id }.toSet()
+            prefs.setPendingDeleteIds(pendingDeleteIds)
+        }
+    }
+    // Apply a delete whose Undo window was cut short by the
+    // process dying (see PrefsStore.getPendingDeleteIds).
+    var leftoverDeleteApplied by remember { mutableStateOf(false) }
+    LaunchedEffect(allBooksState) {
+        if (leftoverDeleteApplied || allBooksState == null) return@LaunchedEffect
+        leftoverDeleteApplied = true
+        val leftover = prefs.getPendingDeleteIds()
+        if (leftover.isNotEmpty()) {
+            val doomed = allBooksState.orEmpty().filter { it.id in leftover }
+            withContext(Dispatchers.IO) {
+                doomed.forEach { viewModel.removeBook(it) }
+            }
+            prefs.setPendingDeleteIds(emptySet())
         }
     }
     val missingFileMsg = stringResource(R.string.book_file_missing)
