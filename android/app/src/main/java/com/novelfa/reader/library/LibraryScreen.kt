@@ -585,6 +585,8 @@ fun LibraryScreen(
             RankHook.refreshXpRank(viewModel.repo, rankPrefs, prefs.getFinishedBooksRestored(), prefs)
                 ?.let { xpRankUp = it }
             xpLevel = RankHook.xpLevelNow(viewModel.repo, rankPrefs, prefs.getFinishedBooksRestored(), prefs)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             // Was runCatching{} with no onFailure: a failing refresh silently
             // skipped the celebration with nothing in logcat. Log it so a
@@ -618,6 +620,8 @@ fun LibraryScreen(
             RankHook.refreshXpRank(viewModel.repo, rankPrefs, prefs.getFinishedBooksRestored(), prefs)
                 ?.let { xpRankUp = it }
             xpLevel = RankHook.xpLevelNow(viewModel.repo, rankPrefs, prefs.getFinishedBooksRestored(), prefs)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             // See the LaunchedEffect(tab) block above: never swallow this
             // silently, or a missing celebration leaves no trace.
