@@ -97,7 +97,9 @@ enum class AppIconKind(val data: String, val duo: Boolean = false) {
     // The filled 960 path is NOT pasted here: this set is
     // stroke-only (16-unit box, 1.6 stroke), so the shape is
     // re-drawn from its geometry (÷60), not copied.
-    Crop("M12,15.3 V12 H4 V4 H1.3 M12,10 V4 H6.7"),
+    // Lucide crop (ISC), redrawn on the 16-unit grid: two
+    // offset corner brackets.
+    Crop("M4,1.5 V11 L5.5,12.5 H14.5 M12,14.5 V5 L10.5,3.5 H1.5"),
     // Kept margin after auto-crop (the two crop-pad sliders):
     // the page frame with the kept bands marked — side bands
     // for the horizontal pad, top/bottom bands for the
@@ -106,7 +108,9 @@ enum class AppIconKind(val data: String, val duo: Boolean = false) {
     // so the axis is visible at a glance.
     MarginH("M3,2.5 H13 V13.5 H3 Z M5.5,2.5 V13.5 M10.5,2.5 V13.5"),
     MarginV("M3,2.5 H13 V13.5 H3 Z M3,5.5 H13 M3,10.5 H13"),
-    Padding("M7,8 H2 M4.5,5.5 L2,8 L4.5,10.5 M9,8 H14 M11.5,5.5 L14,8 L11.5,10.5"),
+    // Brackets + gap double-arrow (chosen 2026-12-15): two
+    // edge lines with the kept distance measured between them.
+    Padding("M4,2 V14 M12,2 V14 M6,8 H10 M7.3,6.3 L6,8 L7.3,9.7 M8.7,6.3 L10,8 L8.7,9.7"),
     Minus("M2.5,8 H13.5"),
     Bookmark("M4,2 H12 V14 L8,11 L4,14 Z", duo = true),
     // Plus centred on the bookmark (x = 7.5, the bookmark's own
