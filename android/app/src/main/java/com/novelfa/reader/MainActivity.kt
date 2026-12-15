@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
      */
     private var viewUri by mutableStateOf<Uri?>(null)
     private var openBookId by mutableStateOf<String?>(null)
+    private var openStats by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // targetSdk 35: Android 15 enforces edge-to-edge; Scaffolds apply the
@@ -46,6 +47,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         viewUri = extractBookUri(intent)
         openBookId = intent?.getStringExtra(com.novelfa.reader.widget.ContinueReadingWidget.EXTRA_OPEN_BOOK_ID)
+        openStats = intent?.getBooleanExtra(com.novelfa.reader.widget.ContinueReadingWidget.EXTRA_OPEN_STATS, false) == true
         // Cold-start flash fix: read the appearance prefs ONCE, before the
         // first frame, and seed the UI with them. Without this the first
         // frames render with the collectAsState defaults (dark base,
@@ -112,7 +114,9 @@ class MainActivity : ComponentActivity() {
                 openBookUri = viewUri,
                 onBookUriConsumed = { viewUri = null },
                 openBookId = openBookId,
-                onBookIdConsumed = { openBookId = null }
+                onBookIdConsumed = { openBookId = null },
+                openStats = openStats,
+                onStatsConsumed = { openStats = false }
             )
         }
     }
@@ -129,6 +133,9 @@ class MainActivity : ComponentActivity() {
         extractBookUri(intent)?.let { viewUri = it }
         intent.getStringExtra(com.novelfa.reader.widget.ContinueReadingWidget.EXTRA_OPEN_BOOK_ID)
             ?.let { openBookId = it }
+        if (intent.getBooleanExtra(com.novelfa.reader.widget.ContinueReadingWidget.EXTRA_OPEN_STATS, false)) {
+            openStats = true
+        }
     }
 
     private fun extractBookUri(intent: Intent?): Uri? {

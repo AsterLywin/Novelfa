@@ -51,7 +51,9 @@ fun NovelfaApp(
     openBookUri: Uri? = null,
     onBookUriConsumed: () -> Unit = {},
     openBookId: String? = null,
-    onBookIdConsumed: () -> Unit = {}
+    onBookIdConsumed: () -> Unit = {},
+    openStats: Boolean = false,
+    onStatsConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val prefs = remember { PrefsStore(context.applicationContext) } // applicationContext: the DataStore delegate is process-wide; an Activity context would leak on recreation
@@ -122,7 +124,9 @@ fun NovelfaApp(
                     openBookUri = openBookUri,
                     onBookUriConsumed = onBookUriConsumed,
                     openBookId = openBookId,
-                    onBookIdConsumed = onBookIdConsumed
+                    onBookIdConsumed = onBookIdConsumed,
+                    openStats = openStats,
+                    onStatsConsumed = onStatsConsumed
                 )
             }
         }

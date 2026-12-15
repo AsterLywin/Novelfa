@@ -648,4 +648,9 @@
     <string name="widget_description">Last book, progress, today minutes and streak</string>
     <string name="widget_empty">Open a book to start reading</string>
     <string name="widget_today_streak">Today %1$d min · %2$d-day streak</string>
+    <string name="widget_goal">Daily goal: %1$d / %2$d min</string>
+    <string name="widget_week_streak">This week %1$d min · %2$d-day streak</string>
+    <string name="widget_rank">Rank: %1$s</string>
+    <string name="widget_action_library">Library</string>
+    <string name="widget_action_stats">Stats</string>
 </resources>

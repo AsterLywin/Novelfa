@@ -648,4 +648,9 @@
     <string name="widget_description">آخرین کتاب، پیشرفت، دقیقه‌ی امروز و روزهای پیاپی</string>
     <string name="widget_empty">برای شروع مطالعه یک کتاب باز کنید</string>
     <string name="widget_today_streak">امروز %1$d دقیقه · %2$d روز پیاپی</string>
+    <string name="widget_goal">هدف روزانه: %1$d از %2$d دقیقه</string>
+    <string name="widget_week_streak">این هفته %1$d دقیقه · %2$d روز پیاپی</string>
+    <string name="widget_rank">رتبه: %1$s</string>
+    <string name="widget_action_library">کتابخانه</string>
+    <string name="widget_action_stats">آمار</string>
 </resources>

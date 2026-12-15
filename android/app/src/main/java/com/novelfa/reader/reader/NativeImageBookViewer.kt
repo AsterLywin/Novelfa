@@ -470,6 +470,21 @@ private fun PdfSearchHighlightOverlay(
 }
 
 /**
+ * PDF search UI state in a plain holder (vc12 crash fix): the
+ * viewer's giant composition read a null `by remember` delegate
+ * for the search result on comic open (R8-optimized release only,
+ * mapping line 3613). Delegates initialized in this constructor
+ * cannot be null; only the holder itself is remembered.
+ */
+private class PdfSearchUiState {
+    var open by mutableStateOf(false)
+    var query by mutableStateOf("")
+    var result by mutableStateOf(PdfSearchState(emptyList()))
+    var busy by mutableStateOf(false)
+    var ran by mutableStateOf(false)
+}
+
+/**
  * PDF search overlay, extracted from [NativeImageBookViewer] so the
  * inset regression test can render it alone (and so the viewer body
  * stays readable). Pure UI: every state lives in the caller, this
@@ -1020,19 +1035,15 @@ internal fun NativeImageBookViewer(
 
     // Search UI state (mirrors the text reader's search bar in
     // ReaderScreen: query field, "N of M" count, prev/next that
-    // clamp at the ends). pdfSearchRan is the "a search ran"
+    // clamp at the ends). pdfUi.ran is the "a search ran"
     // signal for the "no match" text — a blank query is not a
     // no-match. pdfHitGeom is the current hit's highlight
     // geometry (see the overlay note above); the effect below
     // recomputes it whenever the current hit changes.
-    var searchOpen by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
-    var pdfSearch by remember { mutableStateOf(PdfSearchState(emptyList())) }
-    var pdfSearchBusy by remember { mutableStateOf(false) }
-    var pdfSearchRan by remember { mutableStateOf(false) }
+    val pdfUi = remember { PdfSearchUiState() }
     var pdfHitGeom by remember { mutableStateOf<PdfHitGeom?>(null) }
-    LaunchedEffect(pdfSearch.current, pdfSearcher, source) {
-        val hit = pdfSearch.current
+    LaunchedEffect(pdfUi.result.current, pdfSearcher, source) {
+        val hit = pdfUi.result.current
         val searcher = pdfSearcher
         val src = source
         if (hit == null || searcher == null || src == null) {
@@ -1859,36 +1870,36 @@ internal fun NativeImageBookViewer(
     // clearSearch.
     fun runPdfSearch() {
         val searcher = pdfSearcher ?: return
-        val q = searchQuery.trim()
+        val q = pdfUi.query.trim()
         if (q.isEmpty()) {
-            pdfSearch = PdfSearchState(emptyList())
-            pdfSearchRan = false
+            pdfUi.result = PdfSearchState(emptyList())
+            pdfUi.ran = false
             return
         }
         scope.launch {
-            pdfSearchBusy = true
+            pdfUi.busy = true
             val hits = withContext(Dispatchers.IO) {
                 runCatching { searcher.searchAll(q) }.getOrDefault(emptyList())
             }
-            pdfSearchBusy = false
-            pdfSearchRan = true
+            pdfUi.busy = false
+            pdfUi.ran = true
             val landed = PdfSearchState(hits).next()
-            pdfSearch = landed
+            pdfUi.result = landed
             landed.current?.let { jumpTo(it.page) }
         }
     }
 
     fun stepPdfSearch(dir: Int) {
-        val stepped = if (dir > 0) pdfSearch.next() else pdfSearch.prev()
-        if (stepped.index == pdfSearch.index) return
-        pdfSearch = stepped
+        val stepped = if (dir > 0) pdfUi.result.next() else pdfUi.result.prev()
+        if (stepped.index == pdfUi.result.index) return
+        pdfUi.result = stepped
         stepped.current?.let { jumpTo(it.page) }
     }
 
     fun clearPdfSearch() {
-        searchQuery = ""
-        pdfSearch = PdfSearchState(emptyList())
-        pdfSearchRan = false
+        pdfUi.query = ""
+        pdfUi.result = PdfSearchState(emptyList())
+        pdfUi.ran = false
     }
 
     val density = LocalDensity.current
@@ -2779,7 +2790,7 @@ internal fun NativeImageBookViewer(
                             // on a turn; it takes no pointer input,
                             // so taps still reach the page.
                             val geom = pdfHitGeom
-                            if (geom != null && pdfSearch.current?.page == page &&
+                            if (geom != null && pdfUi.result.current?.page == page &&
                                 halfSide == 0 &&
                                 fitMode != "height" && fitMode != "original" &&
                                 fitMode != "stretch" &&
@@ -3007,7 +3018,7 @@ internal fun NativeImageBookViewer(
                             // cross-axis pan is not tracked, like
                             // the paged pinch.
                             val geom = pdfHitGeom
-                            if (geom != null && pdfSearch.current?.page == page &&
+                            if (geom != null && pdfUi.result.current?.page == page &&
                                 viewRotation == 0 && !cutMargin &&
                                 manualCropRects[page] == null
                             ) {
@@ -3193,7 +3204,7 @@ internal fun NativeImageBookViewer(
                                         leadingIcon = { AppIcon(AppIconKind.Search, tint = MaterialTheme.colorScheme.onSurface, size = 18.dp) },
                                         onClick = {
                                             overflowOpen = false
-                                            if (pdfSearchAvailable) searchOpen = true
+                                            if (pdfSearchAvailable) pdfUi.open = true
                                             else scope.launch { snackbar.showSnackbar(context.getString(R.string.pdf_search_unavailable)) }
                                         }
                                     )
@@ -3598,25 +3609,25 @@ internal fun NativeImageBookViewer(
         // PDF search bar (task 4b): extracted to PdfSearchOverlay
         // above so the inset regression test can render it alone.
         PdfSearchOverlay(
-            searchOpen = searchOpen,
-            searchQuery = searchQuery,
+            searchOpen = pdfUi.open,
+            searchQuery = pdfUi.query,
             onQueryChange = {
-                searchQuery = it
+                pdfUi.query = it
                 // The shown results belong to the old query: clear
                 // them while the user edits, so the count never
                 // disagrees with the field.
-                if (pdfSearch.count > 0 || pdfSearchRan) {
-                    pdfSearch = PdfSearchState(emptyList())
-                    pdfSearchRan = false
+                if (pdfUi.result.count > 0 || pdfUi.ran) {
+                    pdfUi.result = PdfSearchState(emptyList())
+                    pdfUi.ran = false
                 }
             },
-            searchResult = pdfSearch,
-            searchRan = pdfSearchRan,
+            searchResult = pdfUi.result,
+            searchRan = pdfUi.ran,
             searchAvailable = pdfSearchAvailable,
-            searchBusy = pdfSearchBusy,
+            searchBusy = pdfUi.busy,
             chromeTapSource = chromeTapSource,
             onRunSearch = { runPdfSearch() },
-            onClearAndClose = { clearPdfSearch(); searchOpen = false },
+            onClearAndClose = { clearPdfSearch(); pdfUi.open = false },
             onStep = { stepPdfSearch(it) }
         )
         // First-open tap hint pill (once ever, auto-fades).

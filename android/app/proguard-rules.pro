@@ -23,3 +23,7 @@
 -keep class com.novelfa.reader.parser.RarNative { *; }
 -keep class com.novelfa.reader.reader.AvifDecoder { *; }
 -keep class com.novelfa.reader.reader.PdfiumText { *; }
+
+# vc12 crash: R8 optimization of the giant viewer composition
+# read a null State delegate on comic open; keep it unoptimized.
+-keep class com.novelfa.reader.reader.NativeImageBookViewerKt { *; }

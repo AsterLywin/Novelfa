@@ -42,7 +42,9 @@ fun NavGraph(
     openBookUri: Uri? = null,
     onBookUriConsumed: () -> Unit = {},
     openBookId: String? = null,
-    onBookIdConsumed: () -> Unit = {}
+    onBookIdConsumed: () -> Unit = {},
+    openStats: Boolean = false,
+    onStatsConsumed: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     // Widget tap: open that book directly (cold or warm start).
@@ -51,6 +53,17 @@ fun NavGraph(
         onBookIdConsumed()
         if (navController.currentDestination?.route != Routes.READER) {
             navController.navigate("reader/$id")
+        }
+    }
+    // Widget stats action: land on library (stats card lives there).
+    LaunchedEffect(openStats) {
+        if (!openStats) return@LaunchedEffect
+        onStatsConsumed()
+        if (navController.currentDestination?.route != Routes.LIBRARY) {
+            navController.navigate(Routes.LIBRARY) {
+                popUpTo(Routes.LIBRARY) { inclusive = false }
+                launchSingleTop = true
+            }
         }
     }
     // Instant reading: a file opened from outside the app starts on
