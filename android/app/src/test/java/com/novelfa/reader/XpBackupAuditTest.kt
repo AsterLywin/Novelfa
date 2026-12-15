@@ -190,8 +190,21 @@ class XpBackupAuditTest {
 class XpBackupAuditRobolectricTest {
 
     @Before
-    fun setUp() {
+    fun setUp() = runBlocking {
         XpGuard.resetForTest()
+        // Isolation: every test in this class shares one
+        // DataStore and the bridge's static cache, so leftover
+        // ledger/pending/secret values from a previous test
+        // made exact-match assertions fail depending on order
+        // (each method passed alone, the class failed together).
+        val store = PrefsStore(RuntimeEnvironment.getApplication())
+        // Drain any async bridge writes from the previous test
+        // first, or they can land after the reset below.
+        PrefsStoreRankPrefs(store).flush()
+        store.setString(PrefsStore.XP_LEDGER, "")
+        store.setString(PrefsStore.XP_PENDING, "")
+        store.setString(PrefsStore.SECRET_THEMES, "")
+        clearBridgeSharedCache()
     }
 
     /** Drop PrefsStoreRankPrefs' static shared cache (process death). */
