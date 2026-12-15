@@ -150,6 +150,9 @@ import com.novelfa.reader.data.BookRepository
 import com.novelfa.reader.data.DiagLog
 import com.novelfa.reader.data.InPlaceSource
 import com.novelfa.reader.domain.Book
+import com.novelfa.reader.domain.ReadingStatus
+import com.novelfa.reader.domain.effectiveReadingStatus
+import com.novelfa.reader.domain.progressPercent
 import com.novelfa.reader.domain.localizedDigits
 import com.novelfa.reader.domain.rememberPersianUi
 import com.novelfa.reader.data.PrefsStore
@@ -1809,6 +1812,12 @@ internal fun NativeImageBookViewer(
     // library tabs. Tab index survives close/reopen in-session.
     var showDrawer by remember { mutableStateOf(false) }
     var drawerTab by remember { mutableIntStateOf(0) }
+    // Koma ThumbnailDrawer strip (grid button in bottom HUD).
+    var showThumbs by remember { mutableStateOf(false) }
+    // History tab state survives tab switches in-session.
+    var historyQuery by remember { mutableStateOf("") }
+    var historyFavOnly by remember { mutableStateOf(false) }
+    var confirmClearHistory by remember { mutableStateOf(false) }
     var showCropEditor by remember { mutableStateOf(false) }
     // Double-tap support: the chrome toggle waits 300ms to
     // tell a single tap from the first tap of a double-tap
@@ -3004,9 +3013,14 @@ internal fun NativeImageBookViewer(
                             }
                             IconButton(
                                 modifier = Modifier.size(38.dp),
-                                onClick = { showOverview = true }
+                                onClick = { showThumbs = !showThumbs }
                             ) {
-                                AppIcon(AppIconKind.Grid, tint = MaterialTheme.colorScheme.onSurface, size = 19.dp)
+                                AppIcon(
+                                    AppIconKind.Grid,
+                                    tint = if (showThumbs) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurface,
+                                    size = 19.dp
+                                )
                             }
                             if (pageCount > 0) {
                                 val bookmarked = currentPage in bookmarks
@@ -3293,6 +3307,138 @@ internal fun NativeImageBookViewer(
         }
     }
 
+    // Koma ThumbnailDrawer: floating glass strip above the
+    // bottom HUD, horizontal thumbnails, current highlighted
+    // and scrolled into view, tap jumps and closes. The full
+    // overview grid stays reachable from the top bar/settings.
+    BackHandler(enabled = showThumbs) { showThumbs = false }
+    Box(
+        modifier = Modifier.fillMaxSize()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(
+                start = 12.dp, end = 12.dp,
+                bottom = if (chromeVisible) 150.dp else 16.dp
+            ),
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        AnimatedVisibility(
+            visible = showThumbs && pageCount > 0,
+            enter = slideInVertically(tween(220)) { it / 3 } + fadeIn(tween(220)),
+            exit = slideOutVertically(tween(180)) { it / 3 } + fadeOut(tween(180))
+        ) {
+            val thumbShape = RoundedCornerShape(20.dp)
+            Column(
+                modifier = Modifier.fillMaxWidth()
+                    .shadow(12.dp, thumbShape)
+                    .clip(thumbShape)
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                        thumbShape
+                    )
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {}
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.thumbnails_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        modifier = Modifier.size(32.dp),
+                        onClick = { showThumbs = false }
+                    ) {
+                        AppIcon(
+                            AppIconKind.Close,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            size = 16.dp
+                        )
+                    }
+                }
+                val thumbListState = rememberLazyListState()
+                LaunchedEffect(showThumbs) {
+                    if (showThumbs && pageCount > 0) {
+                        // Centre the current page in the strip
+                        // (item ~74dp wide incl. spacing).
+                        thumbListState.scrollToItem(
+                            currentPage.coerceIn(0, pageCount - 1),
+                            -220
+                        )
+                    }
+                }
+                LazyRow(
+                    state = thumbListState,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(pageCount) { page ->
+                        val active = page == currentPage
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (active) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                            .copy(alpha = 0.55f)
+                                    } else {
+                                        Color.Transparent
+                                    }
+                                )
+                                .border(
+                                    width = if (active) 2.dp else 1.dp,
+                                    color = if (active) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant
+                                            .copy(alpha = 0.5f)
+                                    },
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable {
+                                    showThumbs = false
+                                    jumpTo(page, animate = true)
+                                }
+                                .padding(4.dp)
+                        ) {
+                            PageThumbnail(
+                                source = source,
+                                page = page,
+                                modifier = Modifier.width(64.dp).height(96.dp)
+                                    .clip(RoundedCornerShape(8.dp)),
+                                contentScale = ContentScale.Crop
+                            )
+                            Text(
+                                text = (page + 1).toString().localizedDigits(faUi),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = if (active) {
+                                    FontWeight.Bold
+                                } else {
+                                    FontWeight.Normal
+                                },
+                                color = if (active) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // Koma-style menu drawer (SidebarDrawer): slide-in panel
     // from the start edge with sections / history / library
     // tabs, Novelfa theme colors. History and collections are
@@ -3317,9 +3463,10 @@ internal fun NativeImageBookViewer(
         ) {
             AnimatedVisibility(
                 visible = showDrawer,
-                modifier = Modifier.align(
-                    if (drawerRtl) Alignment.CenterEnd else Alignment.CenterStart
-                ),
+                // CenterStart is layout-direction aware: right
+                // in RTL (same side as the hamburger), left in
+                // LTR. CenterEnd here put it on the wrong side.
+                modifier = Modifier.align(Alignment.CenterStart),
                 enter = slideInHorizontally(tween(240)) {
                     if (drawerRtl) it else -it
                 },
@@ -3510,65 +3657,507 @@ internal fun NativeImageBookViewer(
                             }
                         }
                         1 -> {
+                            // Koma history tab: search, all/favorites
+                            // filter, clear-all, rich entries.
                             val allBooks by repo.books()
                                 .collectAsState(initial = emptyList())
                             val recent = remember(allBooks) {
                                 allBooks
-                                    .filter { !it.isPrivate }
-                                    .sortedByDescending { it.lastOpenedDate ?: "" }
-                                    .take(20)
+                                    .filter {
+                                        !it.isPrivate &&
+                                            !it.lastOpenedDate.isNullOrEmpty()
+                                    }
+                                    .sortedByDescending { it.lastOpenedDate }
                             }
-                            if (recent.isEmpty()) {
-                                Text(
-                                    stringResource(R.string.drawer_no_history),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            } else {
-                                LazyColumn(Modifier.weight(1f)) {
-                                    items(recent.size) { i ->
-                                        val b = recent[i]
-                                        Column(
-                                            modifier = Modifier.fillMaxWidth()
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .clickable {
-                                                    showDrawer = false
-                                                    if (b.id != book.id) closeViewer()
-                                                }
-                                                .padding(
-                                                    horizontal = 12.dp,
-                                                    vertical = 10.dp
+                            val filtered = remember(
+                                recent, historyQuery, historyFavOnly
+                            ) {
+                                recent.filter { b ->
+                                    (!historyFavOnly || b.isFavorite) &&
+                                        (historyQuery.isBlank() ||
+                                            b.title.contains(
+                                                historyQuery.trim(),
+                                                ignoreCase = true
+                                            ))
+                                }
+                            }
+                            Column(Modifier.weight(1f)) {
+                                OutlinedTextField(
+                                    value = historyQuery,
+                                    onValueChange = { historyQuery = it },
+                                    placeholder = {
+                                        Text(stringResource(R.string.history_search))
+                                    },
+                                    leadingIcon = {
+                                        AppIcon(
+                                            AppIconKind.Search,
+                                            tint = MaterialTheme.colorScheme
+                                                .onSurfaceVariant,
+                                            size = 18.dp
+                                        )
+                                    },
+                                    trailingIcon = if (historyQuery.isNotEmpty()) {
+                                        {
+                                            IconButton(
+                                                modifier = Modifier.size(32.dp),
+                                                onClick = { historyQuery = "" }
+                                            ) {
+                                                AppIcon(
+                                                    AppIconKind.Close,
+                                                    tint = MaterialTheme.colorScheme
+                                                        .onSurfaceVariant,
+                                                    size = 15.dp
                                                 )
-                                        ) {
+                                            }
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(
+                                                MaterialTheme.colorScheme
+                                                    .surfaceVariant.copy(alpha = 0.6f)
+                                            )
+                                            .padding(3.dp),
+                                        horizontalArrangement =
+                                            Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        listOf(
+                                            false to R.string.history_all,
+                                            true to R.string.history_favorites_only
+                                        ).forEach { (fav, res) ->
+                                            val selected = historyFavOnly == fav
                                             Text(
-                                                text = b.title,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = if (b.id == book.id) {
+                                                text = stringResource(res),
+                                                style = MaterialTheme.typography
+                                                    .labelMedium,
+                                                fontWeight = if (selected) {
                                                     FontWeight.SemiBold
                                                 } else {
                                                     FontWeight.Normal
                                                 },
-                                                color = if (b.id == book.id) {
-                                                    MaterialTheme.colorScheme.primary
+                                                color = if (selected) {
+                                                    MaterialTheme.colorScheme
+                                                        .onPrimaryContainer
                                                 } else {
-                                                    MaterialTheme.colorScheme.onSurface
-                                                },
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            if (b.totalChapters > 0) {
-                                                Text(
-                                                    text = stringResource(
-                                                        R.string.page_indicator,
-                                                        b.lastChapterIndex + 1,
-                                                        b.totalChapters
-                                                    ).localizedDigits(faUi),
-                                                    style = MaterialTheme.typography
-                                                        .bodySmall,
-                                                    color = MaterialTheme.colorScheme
+                                                    MaterialTheme.colorScheme
                                                         .onSurfaceVariant
+                                                },
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(
+                                                        if (selected) {
+                                                            MaterialTheme.colorScheme
+                                                                .primaryContainer
+                                                        } else {
+                                                            Color.Transparent
+                                                        }
+                                                    )
+                                                    .clickable {
+                                                        historyFavOnly = fav
+                                                    }
+                                                    .padding(
+                                                        horizontal = 10.dp,
+                                                        vertical = 5.dp
+                                                    )
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.weight(1f))
+                                    if (recent.isNotEmpty()) {
+                                        if (confirmClearHistory) {
+                                            TextButton(onClick = {
+                                                confirmClearHistory = false
+                                                scope.launch {
+                                                    recent.forEach { b ->
+                                                        repo.update(
+                                                            b.copy(
+                                                                lastOpenedDate = null
+                                                            )
+                                                        )
+                                                    }
+                                                }
+                                            }) {
+                                                Text(
+                                                    stringResource(
+                                                        R.string.history_confirm_clear
+                                                    ),
+                                                    color = MaterialTheme
+                                                        .colorScheme.error
                                                 )
+                                            }
+                                            TextButton(onClick = {
+                                                confirmClearHistory = false
+                                            }) {
+                                                Text(stringResource(R.string.cancel))
+                                            }
+                                        } else {
+                                            val clearDesc = stringResource(
+                                                R.string.history_clear_all
+                                            )
+                                            IconButton(
+                                                modifier = Modifier.size(34.dp)
+                                                    .semantics {
+                                                        contentDescription = clearDesc
+                                                    },
+                                                onClick = {
+                                                    confirmClearHistory = true
+                                                }
+                                            ) {
+                                                AppIcon(
+                                                    AppIconKind.Trash,
+                                                    tint = MaterialTheme.colorScheme
+                                                        .onSurfaceVariant,
+                                                    size = 17.dp
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                if (filtered.isEmpty()) {
+                                    Text(
+                                        stringResource(
+                                            when {
+                                                historyQuery.isNotBlank() ->
+                                                    R.string.history_no_matches
+                                                historyFavOnly ->
+                                                    R.string.history_no_favorites
+                                                else -> R.string.drawer_no_history
+                                            }
+                                        ),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme
+                                            .onSurfaceVariant,
+                                        modifier = Modifier.padding(vertical = 16.dp)
+                                    )
+                                } else {
+                                    LazyColumn(
+                                        Modifier.weight(1f),
+                                        verticalArrangement =
+                                            Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        items(filtered.size) { i ->
+                                            val b = filtered[i]
+                                            val isCurrent = b.id == book.id
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth()
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(
+                                                        if (isCurrent) {
+                                                            MaterialTheme.colorScheme
+                                                                .primaryContainer
+                                                                .copy(alpha = 0.45f)
+                                                        } else {
+                                                            Color.Transparent
+                                                        }
+                                                    )
+                                                    .clickable {
+                                                        showDrawer = false
+                                                        if (!isCurrent) closeViewer()
+                                                    }
+                                                    .padding(
+                                                        horizontal = 8.dp,
+                                                        vertical = 8.dp
+                                                    ),
+                                                verticalAlignment =
+                                                    Alignment.CenterVertically
+                                            ) {
+                                                val coverBmp =
+                                                    remember(b.coverPath) {
+                                                        b.coverPath?.let { path ->
+                                                            runCatching {
+                                                                val opts =
+                                                                    android.graphics
+                                                                        .BitmapFactory
+                                                                        .Options()
+                                                                opts.inSampleSize = 4
+                                                                android.graphics
+                                                                    .BitmapFactory
+                                                                    .decodeFile(path, opts)
+                                                            }.getOrNull()
+                                                        }
+                                                    }
+                                                if (coverBmp != null) {
+                                                    Image(
+                                                        bitmap = coverBmp
+                                                            .asImageBitmap(),
+                                                        contentDescription = null,
+                                                        contentScale =
+                                                            ContentScale.Crop,
+                                                        modifier = Modifier
+                                                            .size(
+                                                                width = 36.dp,
+                                                                height = 48.dp
+                                                            )
+                                                            .clip(
+                                                                RoundedCornerShape(
+                                                                    6.dp
+                                                                )
+                                                            )
+                                                    )
+                                                } else {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(
+                                                                width = 36.dp,
+                                                                height = 48.dp
+                                                            )
+                                                            .clip(
+                                                                RoundedCornerShape(
+                                                                    6.dp
+                                                                )
+                                                            )
+                                                            .background(
+                                                                MaterialTheme
+                                                                    .colorScheme
+                                                                    .surfaceVariant
+                                                            ),
+                                                        contentAlignment =
+                                                            Alignment.Center
+                                                    ) {
+                                                        AppIcon(
+                                                            AppIconKind.Reading,
+                                                            tint = MaterialTheme
+                                                                .colorScheme
+                                                                .onSurfaceVariant,
+                                                            size = 18.dp
+                                                        )
+                                                    }
+                                                }
+                                                Spacer(Modifier.width(10.dp))
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = b.title,
+                                                        style = MaterialTheme
+                                                            .typography.bodyMedium,
+                                                        fontWeight = if (isCurrent) {
+                                                            FontWeight.SemiBold
+                                                        } else {
+                                                            FontWeight.Normal
+                                                        },
+                                                        color = if (isCurrent) {
+                                                            MaterialTheme
+                                                                .colorScheme.primary
+                                                        } else {
+                                                            MaterialTheme
+                                                                .colorScheme.onSurface
+                                                        },
+                                                        maxLines = 1,
+                                                        overflow =
+                                                            TextOverflow.Ellipsis
+                                                    )
+                                                    Row(
+                                                        verticalAlignment =
+                                                            Alignment.CenterVertically,
+                                                        horizontalArrangement =
+                                                            Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        if (b.totalChapters > 0) {
+                                                            Text(
+                                                                text = stringResource(
+                                                                    R.string
+                                                                        .page_indicator,
+                                                                    b.lastChapterIndex + 1,
+                                                                    b.totalChapters
+                                                                ).localizedDigits(faUi),
+                                                                style = MaterialTheme
+                                                                    .typography
+                                                                    .bodySmall,
+                                                                fontFamily =
+                                                                    FontFamily.Monospace,
+                                                                color = MaterialTheme
+                                                                    .colorScheme.primary
+                                                            )
+                                                        }
+                                                        val openedMs = remember(
+                                                            b.lastOpenedDate
+                                                        ) {
+                                                            runCatching {
+                                                                Instant.parse(
+                                                                    b.lastOpenedDate
+                                                                ).toEpochMilli()
+                                                            }.getOrNull()
+                                                        }
+                                                        if (openedMs != null) {
+                                                            val diffMin =
+                                                                (System.currentTimeMillis() -
+                                                                    openedMs) / 60000
+                                                            Text(
+                                                                text = when {
+                                                                    diffMin < 1 ->
+                                                                        stringResource(
+                                                                            R.string
+                                                                                .history_just_now
+                                                                        )
+                                                                    diffMin < 60 ->
+                                                                        stringResource(
+                                                                            R.string
+                                                                                .history_minutes_ago,
+                                                                            diffMin.toInt()
+                                                                        )
+                                                                    diffMin < 1440 ->
+                                                                        stringResource(
+                                                                            R.string
+                                                                                .history_hours_ago,
+                                                                            (diffMin / 60)
+                                                                                .toInt()
+                                                                        )
+                                                                    else ->
+                                                                        stringResource(
+                                                                            R.string
+                                                                                .history_days_ago,
+                                                                            (diffMin / 1440)
+                                                                                .toInt()
+                                                                        )
+                                                                }.localizedDigits(faUi),
+                                                                style = MaterialTheme
+                                                                    .typography
+                                                                    .bodySmall,
+                                                                color = MaterialTheme
+                                                                    .colorScheme
+                                                                    .onSurfaceVariant
+                                                            )
+                                                        }
+                                                        // Status pill.
+                                                        val statusRes = when (
+                                                            effectiveReadingStatus(b)
+                                                        ) {
+                                                            ReadingStatus.UNREAD ->
+                                                                R.string.status_unread
+                                                            ReadingStatus.READING ->
+                                                                R.string.status_reading
+                                                            ReadingStatus.COMPLETED ->
+                                                                R.string.status_completed
+                                                            ReadingStatus.PLAN ->
+                                                                R.string.status_plan
+                                                            ReadingStatus.DROPPED ->
+                                                                R.string.status_dropped
+                                                        }
+                                                        Text(
+                                                            text = stringResource(
+                                                                statusRes
+                                                            ),
+                                                            style = MaterialTheme
+                                                                .typography.labelSmall,
+                                                            color = MaterialTheme
+                                                                .colorScheme
+                                                                .onSecondaryContainer,
+                                                            modifier = Modifier
+                                                                .clip(
+                                                                    RoundedCornerShape(
+                                                                        50
+                                                                    )
+                                                                )
+                                                                .background(
+                                                                    MaterialTheme
+                                                                        .colorScheme
+                                                                        .secondaryContainer
+                                                                )
+                                                                .padding(
+                                                                    horizontal = 7.dp,
+                                                                    vertical = 2.dp
+                                                                ),
+                                                            maxLines = 1
+                                                        )
+                                                    }
+                                                    if (b.totalChapters > 0) {
+                                                        Spacer(Modifier.height(5.dp))
+                                                        LinearProgressIndicator(
+                                                            progress = {
+                                                                (progressPercent(b) /
+                                                                    100.0).toFloat()
+                                                                    .coerceIn(0f, 1f)
+                                                            },
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .height(4.dp)
+                                                                .clip(
+                                                                    RoundedCornerShape(
+                                                                        50
+                                                                    )
+                                                                ),
+                                                            color = MaterialTheme
+                                                                .colorScheme.primary,
+                                                            trackColor = MaterialTheme
+                                                                .colorScheme
+                                                                .surfaceVariant
+                                                        )
+                                                    }
+                                                }
+                                                val favDesc = stringResource(
+                                                    R.string.favorites
+                                                )
+                                                IconButton(
+                                                    modifier = Modifier.size(34.dp)
+                                                        .semantics {
+                                                            contentDescription = favDesc
+                                                        },
+                                                    onClick = {
+                                                        scope.launch {
+                                                            repo.update(
+                                                                b.copy(
+                                                                    isFavorite =
+                                                                        !b.isFavorite
+                                                                )
+                                                            )
+                                                        }
+                                                    }
+                                                ) {
+                                                    AppIcon(
+                                                        AppIconKind.Heart,
+                                                        tint = if (b.isFavorite) {
+                                                            MaterialTheme
+                                                                .colorScheme.primary
+                                                        } else {
+                                                            MaterialTheme
+                                                                .colorScheme
+                                                                .onSurfaceVariant
+                                                                .copy(alpha = 0.55f)
+                                                        },
+                                                        size = 17.dp
+                                                    )
+                                                }
+                                                val removeDesc = stringResource(
+                                                    R.string.history_remove
+                                                )
+                                                IconButton(
+                                                    modifier = Modifier.size(34.dp)
+                                                        .semantics {
+                                                            contentDescription =
+                                                                removeDesc
+                                                        },
+                                                    onClick = {
+                                                        scope.launch {
+                                                            repo.update(
+                                                                b.copy(
+                                                                    lastOpenedDate =
+                                                                        null
+                                                                )
+                                                            )
+                                                        }
+                                                    }
+                                                ) {
+                                                    AppIcon(
+                                                        AppIconKind.Trash,
+                                                        tint = MaterialTheme
+                                                            .colorScheme
+                                                            .onSurfaceVariant
+                                                            .copy(alpha = 0.7f),
+                                                        size = 16.dp
+                                                    )
+                                                }
                                             }
                                         }
                                     }
