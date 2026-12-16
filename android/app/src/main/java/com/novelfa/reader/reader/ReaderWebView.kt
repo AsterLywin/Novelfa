@@ -445,25 +445,11 @@ fun ReaderWebView(
                             e1: MotionEvent?, e2: MotionEvent,
                             velocityX: Float, velocityY: Float
                         ): Boolean {
-                            // No paged gate here before: a fling in
-                            // vertical mode — or in a torn-down paged
-                            // document that must scroll natively now —
-                            // still fired a turn callback, double-acting
-                            // with the WebView's own fling-scroll.
-                            if (e1 == null || turnedThisGesture || !pagedNow.value || selectionActiveNow.value) return false
-                            val dx = e2.x - e1.x
-                            val dy = e2.y - e1.y
-                            val qualified = abs(dx) > abs(dy) * 1.5f &&
-                                abs(dx) > 80f && abs(velocityX) > 400f
-                            Log.d(
-                                "NovelfaTouch",
-                                "fling dx=$dx dy=$dy vx=$velocityX qualified=$qualified paged=${pagedNow.value}"
-                            )
-                            if (qualified) {
-                                if (dx < 0) onSwipeLeftNow.value() else onSwipeRightNow.value()
-                                turnedThisGesture = true
-                                return true
-                            }
+                            // JS finger-follow drag owns horizontal
+                            // paging (HtmlBuilder PAGER_JS); native
+                            // fling-turn would double-turn and was
+                            // the perceived slide delay (page frozen
+                            // until release). Tap zones stay native.
                             return false
                         }
 
@@ -471,15 +457,7 @@ fun ReaderWebView(
                             e1: MotionEvent?, e2: MotionEvent,
                             distanceX: Float, distanceY: Float
                         ): Boolean {
-                            if (e1 == null || turnedThisGesture || !pagedNow.value || selectionActiveNow.value) return false
-                            val dx = e2.x - e1.x
-                            val dy = e2.y - e1.y
-                            if (abs(dx) > abs(dy) * 1.5f && abs(dx) > 140f) {
-                                Log.d("NovelfaTouch", "drag-turn dx=$dx dy=$dy")
-                                if (dx < 0) onSwipeLeftNow.value() else onSwipeRightNow.value()
-                                turnedThisGesture = true
-                                return true
-                            }
+                            // See onFling: JS drag owns paging.
                             return false
                         }
 

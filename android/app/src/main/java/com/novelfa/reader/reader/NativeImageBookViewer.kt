@@ -725,12 +725,20 @@ internal fun NativeImageBookViewer(
     }
 
     val directionRtl by prefs.comicDirectionRtl.collectAsState(initial = true)
-    val sharpen by prefs.comicSharpen.collectAsState(initial = false)
+    val sharpenRaw by prefs.comicSharpen.collectAsState(initial = false)
+    // PDF ignores comic image-processing prefs (vc23 hid the UI;
+    // applying them still inverted/shrank/clipped PDF pages —
+    // Aster's 86 vol.10 screenshot 2026-12-16). PDF renders
+    // plain: fit-width, no crop/padding/filters/sharpen/dual.
+    val sharpen = sharpenRaw && !isPdf
     val sharpenLevel by prefs.comicSharpenLevel.collectAsState(initial = 5)
     val upscaleMode by prefs.comicUpscaleMode.collectAsState(initial = "cubic")
-    val filterGray by prefs.comicFilterGray.collectAsState(initial = false)
-    val filterContrast by prefs.comicFilterContrast.collectAsState(initial = false)
-    val filterInvert by prefs.comicFilterInvert.collectAsState(initial = false)
+    val filterGrayRaw by prefs.comicFilterGray.collectAsState(initial = false)
+    val filterGray = filterGrayRaw && !isPdf
+    val filterContrastRaw by prefs.comicFilterContrast.collectAsState(initial = false)
+    val filterContrast = filterContrastRaw && !isPdf
+    val filterInvertRaw by prefs.comicFilterInvert.collectAsState(initial = false)
+    val filterInvert = filterInvertRaw && !isPdf
     val volumeKeysOn by prefs.comicVolumeKeys.collectAsState(initial = false)
     // Koma reader settings: keep screen on, page indicator,
     // immersive start, status overlay, orientation lock.
@@ -751,9 +759,11 @@ internal fun NativeImageBookViewer(
     val doubleTapZoomSpeed by prefs.comicDoubleTapZoomSpeed.collectAsState(initial = 120)
     val zoomStartPosition by prefs.comicZoomStartPosition.collectAsState(initial = "center")
     val navigatePan by prefs.comicNavigatePan.collectAsState(initial = false)
-    val splitWidePages by prefs.comicSplitWidePages.collectAsState(initial = false)
+    val splitWidePagesRaw by prefs.comicSplitWidePages.collectAsState(initial = false)
+    val splitWidePages = splitWidePagesRaw && !isPdf
     val dualInvertOrder by prefs.comicDualInvertOrder.collectAsState(initial = false)
-    val brightness by prefs.comicBrightness.collectAsState(initial = 0)
+    val brightnessRaw by prefs.comicBrightness.collectAsState(initial = 0)
+    val brightness = if (isPdf) 0 else brightnessRaw
     val showModeToast by prefs.comicShowModeToast.collectAsState(initial = false)
     // Koma per-series profiles: identity is the collection, else
     // the title minus chapter/volume numbering (comicSeriesKey).
@@ -769,7 +779,7 @@ internal fun NativeImageBookViewer(
     // touches anything; one-shot reads avoid flow-initial races.
     var seriesProfileReady by remember(book.id) { mutableStateOf(false) }
     LaunchedEffect(book.id) {
-        if (prefs.comicPerSeriesProfilesEnabled()) {
+        if (!isPdf && prefs.comicPerSeriesProfilesEnabled()) {
             prefs.comicSeriesProfile(seriesKey)?.let {
                 prefs.applyComicSeriesProfile(it)
             }
@@ -1114,7 +1124,8 @@ internal fun NativeImageBookViewer(
     // Pairs are computed on IO from bounds-only sizes (no pixel
     // decode), cached per source, and only when the switch is on
     // — a dual-off book never pays for them.
-    val dualPage by prefs.comicDualPage.collectAsState(initial = false)
+    val dualPageRaw by prefs.comicDualPage.collectAsState(initial = false)
+    val dualPage = dualPageRaw && !isPdf
     val dualSoloCover by prefs.comicDualSoloCover.collectAsState(initial = true)
     var dualPairs by remember { mutableStateOf<List<DualPair>?>(null) }
     var dualPairsFor by remember { mutableStateOf<NativePageSource?>(null) }
@@ -1938,7 +1949,8 @@ internal fun NativeImageBookViewer(
     // book has no per-book step above fit-width. The viewer
     // zooms in steps (1x/1.5x/2x, never below fit-width),
     // so the percent maps to the nearest step.
-    val defaultZoomPct by prefs.comicDefaultZoomPct.collectAsState(initial = 100)
+    val defaultZoomPctRaw by prefs.comicDefaultZoomPct.collectAsState(initial = 100)
+    val defaultZoomPct = if (isPdf) 100 else defaultZoomPctRaw
     var defaultZoomApplied by remember(book.id) { mutableStateOf(false) }
     LaunchedEffect(savedZoom, defaultZoomPct) {
         if (savedZoom >= 0 && !defaultZoomApplied) {
@@ -2324,7 +2336,8 @@ internal fun NativeImageBookViewer(
         "white" -> Color.White
         else -> Color(0xFF1E1E1E)
     }
-    val cutMargin by prefs.comicCutMargin.collectAsState(initial = false)
+    val cutMarginRaw by prefs.comicCutMargin.collectAsState(initial = false)
+    val cutMargin = cutMarginRaw && !isPdf
     val cropPadH by prefs.comicCropPadH.collectAsState(initial = 0)
     val cropPadV by prefs.comicCropPadV.collectAsState(initial = 0)
     val paddingEnabled by prefs.comicPaddingEnabled.collectAsState(initial = false)
@@ -2342,8 +2355,9 @@ internal fun NativeImageBookViewer(
     val pageMarginPct by prefs.comicPageMargin.collectAsState(initial = 0)
     // Koma pageGap / maxContentWidth (strip only).
     val pageGapDp by prefs.comicPageGap.collectAsState(initial = 0)
-    val maxContentWidthDp by prefs.comicMaxContentWidth.collectAsState(initial = 0)
-    val paddingRatio = if (paddingEnabled) pageMarginPct / 100f else 0f
+    val maxContentWidthDpRaw by prefs.comicMaxContentWidth.collectAsState(initial = 0)
+    val maxContentWidthDp = if (isPdf) 0 else maxContentWidthDpRaw
+    val paddingRatio = if (paddingEnabled && !isPdf) pageMarginPct / 100f else 0f
     // The strip's fit fraction (the padding shrink): the
     // detector's cross-axis anchor math needs the item's real
     // width, which the list layout does not report.
@@ -2359,7 +2373,8 @@ internal fun NativeImageBookViewer(
     // Page fit, direction and sharpen (ComicScreen's fitscreen /
     // page-direction / filter-sharp settings, same defaults):
     // fit-width, right-to-left, sharpen off.
-    val fitMode by prefs.comicFitMode.collectAsState(initial = "width")
+    val fitModeRaw by prefs.comicFitMode.collectAsState(initial = "width")
+    val fitMode = if (isPdf) "width" else fitModeRaw
     // Per-series profile save: the first settled settings tuple
     // after open is the baseline (global settings, or the just
     // applied profile) and is NOT saved — a profile is created
@@ -2384,7 +2399,7 @@ internal fun NativeImageBookViewer(
     LaunchedEffect(
         seriesProfileReady, perSeriesProfiles, profileTuple, seriesKey
     ) {
-        if (!seriesProfileReady) return@LaunchedEffect
+        if (!seriesProfileReady || isPdf) return@LaunchedEffect
         if (!perSeriesProfiles) {
             profileBaseline = null
             return@LaunchedEffect
@@ -2756,7 +2771,7 @@ internal fun NativeImageBookViewer(
                                 filterGray = filterGray,
                                 filterContrast = filterContrast,
                                 filterInvert = filterInvert,
-                                manualCropRect = manualCropRects[page],
+                                manualCropRect = if (isPdf) null else manualCropRects[page],
                                 halfSide = halfSide,
                                 onTap = { fx, fy -> handlePageTap(fx, fy) },
                                 onDoubleTap = { tapSuppress = true },
@@ -2991,7 +3006,7 @@ internal fun NativeImageBookViewer(
                                 filterGray = filterGray,
                                 filterContrast = filterContrast,
                                 filterInvert = filterInvert,
-                                manualCropRect = manualCropRects[page],
+                                manualCropRect = if (isPdf) null else manualCropRects[page],
                                 onTap = { fx, fy -> handlePageTap(fx, fy) },
                                 onDoubleTap = { tapSuppress = true },
                                 onLongTap = { handleLongTap() },
@@ -3194,16 +3209,22 @@ internal fun NativeImageBookViewer(
                                     leadingIcon = { AppIcon(if (isPaged) AppIconKind.DualPage else AppIconKind.FitPage, tint = MaterialTheme.colorScheme.onSurface, size = 18.dp) },
                                     onClick = { overflowOpen = false; toggleMode() }
                                 )
-                                DropdownMenuItem(
+                                                                if (!isPdf) {
+DropdownMenuItem(
                                     text = { Text(stringResource(R.string.comic_cut_margin)) },
                                     leadingIcon = { AppIcon(AppIconKind.Crop, tint = if (cutMargin) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, size = 18.dp) },
                                     onClick = { overflowOpen = false; scope.launch { prefs.setComicCutMargin(!cutMargin) } }
                                 )
-                                DropdownMenuItem(
+                                }
+
+                                                                if (!isPdf) {
+DropdownMenuItem(
                                     text = { Text(stringResource(R.string.comic_page_margin)) },
                                     leadingIcon = { AppIcon(AppIconKind.Padding, tint = if (paddingEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, size = 18.dp) },
                                     onClick = { overflowOpen = false; scope.launch { prefs.setComicPaddingEnabled(!paddingEnabled) } }
                                 )
+                                }
+
                                 if (isPdf) {
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.search_hint)) },
@@ -5533,7 +5554,8 @@ internal fun NativeImageBookViewer(
                         )
                     )
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (!isPdf) {
+Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -5589,6 +5611,8 @@ internal fun NativeImageBookViewer(
                     )
                     if (!isPaged) dimHint(R.string.comic_hint_paged_only)
                 }
+                }
+
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = stringResource(R.string.comic_direction),
@@ -5652,7 +5676,7 @@ internal fun NativeImageBookViewer(
                     }
                     Switch(
                         checked = dualPage,
-                        enabled = isPaged,
+                        enabled = isPaged && !isPdf,
                         onCheckedChange = { checked ->
                             scope.launch { prefs.setComicDualPage(checked) }
                         }
@@ -5850,7 +5874,8 @@ internal fun NativeImageBookViewer(
                 }
                 // Koma default zoom percent, applied on open
                 // (nearest viewer step; see defaultZoomPct).
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (!isPdf) {
+Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = stringResource(R.string.comic_default_zoom),
                         style = MaterialTheme.typography.bodyMedium
@@ -5875,6 +5900,8 @@ internal fun NativeImageBookViewer(
                         valueChip(("$defaultZoomPct%").localizedDigits(faUi))
                     }
                 }
+                }
+
                 // Koma auto-scroll: toggle + speed (px/s,
                 // 20..600, default 140). Strip only, dimmed in
                 // paged mode. Turning it on here starts when

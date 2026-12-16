@@ -1398,15 +1398,6 @@ object HtmlBuilder {
         if (!pages.length) return;
         cur = Math.max(0, Math.min(i, pages.length - 1));
         var tx = -physLeft(cur, pages.length, stageW());
-        // Pivot the swing on the visible page, not on the strip's
-        // own origin: the strip spans the whole chapter, so its
-        // default origin sits far off-screen, and perspective then
-        // magnifies the page on the turn direction that swings
-        // toward the viewer (the backward-turn "zoom" bug).
-        // The viewport centre in strip-local coordinates is
-        // stageW()/2 - tx. Harmless for the instant branch (no
-        // rotation is applied there).
-        strip.style.transformOrigin = (stageW() / 2 - tx) + 'px 50%';
         if (turnAnim) { cancelAnimationFrame(turnAnim); turnAnim = 0; }
         // Window the strip: only the current page and its two
         // neighbours on each side stay visible. The strip is one
@@ -1431,7 +1422,7 @@ object HtmlBuilder {
             strip.classList.remove('rdr-notrans');
         } else {
             var from = curTx;
-            var dur = anim === 1 ? TURN_MS : JUMP_MS;
+            var dur = anim === 1 ? Math.max(120, Math.min(TURN_MS, Math.abs(tx - from) / Math.max(1, stageW()) * TURN_MS)) : JUMP_MS;
             var dir = tx >= from ? 1 : -1;
             var t0 = performance.now();
             lockUntil = Date.now() + dur;
@@ -1788,7 +1779,6 @@ object HtmlBuilder {
                 // just be overridden by the completion restore.
                 if (!pages.length) return 'busy';
                 if (strip && strip.style.visibility === 'hidden') return 'busy';
-                if (Date.now() < lockUntil) return 'busy';
                 var nb = cur + d;
                 if (nb < 0) return 'start';
                 if (nb >= pages.length) return 'busy';
@@ -1796,7 +1786,6 @@ object HtmlBuilder {
                 return 'page';
             }
             if (!ready) return 'busy';
-            if (Date.now() < lockUntil) return 'busy';
             var n = cur + d;
             if (n < 0) return 'start';
             if (n >= pages.length) return 'end';
@@ -1938,7 +1927,9 @@ object HtmlBuilder {
     // exactly like a swipe turn does. A 'busy' answer (pagination
     // still building, or mid-animation) is retried like native
     // turnPage does instead of being dropped.
+    var suppressClickUntil = 0;
     document.addEventListener('click', function (e) {
+        if (Date.now() < suppressClickUntil) return;
         var t = e.target;
         if (t && t.nodeType !== 1) t = t.parentElement;
         if (t && t.closest && t.closest('a[href]')) return;
@@ -1975,6 +1966,82 @@ object HtmlBuilder {
             }
         })(0);
     });
+
+    // Finger-follow drag (Aster 2026-12-16: horizontal slide delay).
+    // The page used to stay frozen during the whole gesture — native
+    // fling fired only on release, drag-turn only past 140px — then
+    // animated the full width from zero. Now the strip tracks the
+    // finger 1:1 once the gesture locks horizontal, and release
+    // animates only the remaining distance (show() starts from
+    // curTx). Vertical-first gestures never lock, so tall-page
+    // scrolling and text selection are untouched.
+    var drag = null;
+    document.addEventListener('touchstart', function (e) {
+        if (!ready || building || !pages.length || e.touches.length !== 1) { drag = null; return; }
+        var t = e.touches[0];
+        drag = { x0: t.clientX, y0: t.clientY, baseTx: curTx, locked: false,
+                 lastX: t.clientX, lastT: performance.now(), vx: 0 };
+    }, { passive: true });
+    document.addEventListener('touchmove', function (e) {
+        if (!drag || e.touches.length !== 1) return;
+        var t = e.touches[0];
+        var dx = t.clientX - drag.x0, dy = t.clientY - drag.y0;
+        if (!drag.locked) {
+            if (Math.abs(dy) > Math.abs(dx) * 1.5 && Math.abs(dy) > 10) { drag = null; return; }
+            if (Math.abs(dx) <= 10 || Math.abs(dx) <= Math.abs(dy) * 1.5) return;
+            drag.locked = true;
+            if (turnAnim) { cancelAnimationFrame(turnAnim); turnAnim = 0; }
+            drag.baseTx = curTx;
+            strip.classList.add('rdr-notrans');
+            strip.style.willChange = 'transform';
+            // Neighbours must be painted while dragging.
+            for (var wi = 0; wi < pages.length; wi++) {
+                var wv = Math.abs(wi - cur) <= 1 ? '' : 'hidden';
+                if (pages[wi].el.style.visibility !== wv) pages[wi].el.style.visibility = wv;
+            }
+        }
+        e.preventDefault();
+        var now = performance.now();
+        if (now > drag.lastT) drag.vx = (t.clientX - drag.lastX) / (now - drag.lastT);
+        drag.lastX = t.clientX; drag.lastT = now;
+        var w = stageW();
+        var lo = -physLeft(pages.length - 1, pages.length, w);
+        var hi = -physLeft(0, pages.length, w);
+        if (lo > hi) { var tmp = lo; lo = hi; hi = tmp; }
+        var tx = drag.baseTx + dx;
+        // Rubber-band past the chapter edges.
+        if (tx < lo) tx = lo + (tx - lo) * 0.35;
+        if (tx > hi) tx = hi + (tx - hi) * 0.35;
+        curTx = tx;
+        strip.style.transform = 'translate3d(' + tx + 'px,0,0)';
+    }, { passive: false });
+    function dragEnd(e) {
+        if (!drag) return;
+        var wasLocked = drag.locked;
+        var dx = drag.lastX - drag.x0;
+        var vx = drag.vx;
+        drag = null;
+        if (!wasLocked) return;
+        suppressClickUntil = Date.now() + 350;
+        strip.style.willChange = '';
+        var w = stageW();
+        var d = rtl ? (dx > 0 ? 1 : -1) : (dx < 0 ? 1 : -1);
+        var commit = Math.abs(dx) > w * 0.18 ||
+            (Math.abs(vx) > 0.35 && ((vx > 0) === (dx > 0)));
+        if (!commit) { show(cur, 1); return; }
+        var n = cur + d;
+        if (n < 0) {
+            show(cur, 1);
+            try { if (window.Android && Android.onPageEdge) Android.onPageEdge(-1); } catch (err) { }
+        } else if (n >= pages.length) {
+            show(cur, 1);
+            try { if (window.Android && Android.onPageEdge) Android.onPageEdge(1); } catch (err) { }
+        } else {
+            show(n, 1);
+        }
+    }
+    document.addEventListener('touchend', dragEnd, { passive: true });
+    document.addEventListener('touchcancel', dragEnd, { passive: true });
 
     // ------------------------------------------------------------------
     // Boot: park the original chapter content in .rdr-source, create the
@@ -2098,7 +2165,9 @@ object HtmlBuilder {
 //                       chapter, then lands on the fragment.
 //   - http/mailto/…  -> swallowed (the reader is fully offline).
 (function () {
+    var suppressClickUntil = 0;
     document.addEventListener('click', function (e) {
+        if (Date.now() < suppressClickUntil) return;
         var t = e.target;
         if (t && t.nodeType !== 1) t = t.parentElement;
         if (!t || !t.closest) return;
@@ -2220,7 +2289,9 @@ object HtmlBuilder {
      */
     private const val IMAGE_JS = """// Novelfa image-save tap — injected into EVERY reader document
 (function () {
+    var suppressClickUntil = 0;
     document.addEventListener('click', function (e) {
+        if (Date.now() < suppressClickUntil) return;
         var t = e.target;
         if (t && t.nodeType !== 1) t = t.parentElement;
         if (!t || !t.closest) return;

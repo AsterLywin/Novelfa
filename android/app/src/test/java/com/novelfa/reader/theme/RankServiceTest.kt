@@ -43,15 +43,15 @@ class RankServiceTest {
     @Test
     fun echidna_rankGated_notSecretOnly() {
         // In the current CharacterThemes, echidna is rank-gated
-        // (legacy rank 5, XP title 9), not secret-only. Two themes are
-        // secret-only (reif and julius, requiredRank 99), so 9 of the
-        // 11 themes are visible even when locked.
+        // (legacy rank 5, XP title 9), not secret-only. Three themes
+        // are secret-only (reif, julius and throne, requiredRank 99),
+        // so 15 of the 18 themes are visible even when locked.
         val echidna = CharacterThemes.find("echidna")!!
         assertFalse(echidna.secretOnly)
         assertEquals(5, echidna.requiredRank)
         assertEquals(9, echidna.xpTitle)
         val s = service()
-        assertEquals(9, s.visibleCount())
+        assertEquals(15, s.visibleCount())
         assertFalse(s.isUnlocked(echidna))
         s.secretUnlock("echidna")
         assertTrue(s.isUnlocked(echidna))
@@ -89,8 +89,9 @@ class RankServiceTest {
         val s = service()
         assertEquals(1, s.unlockedCount())
         s.recordProgress(1)
-        assertEquals(2, s.unlockedCount())
-        s.secretUnlock("echidna")
+        // Rank 1 unlocks ram and kai on top of subaru.
         assertEquals(3, s.unlockedCount())
+        s.secretUnlock("echidna")
+        assertEquals(4, s.unlockedCount())
     }
 }

@@ -110,6 +110,12 @@ fun ParticleLayer(
     }
 }
 
+/** Shadow Slave particle kinds — sizes in dp, not px (see drawSeed). */
+private val SHADOW_SLAVE_KINDS = setOf(
+    "threads", "shards", "souls", "whiteflames",
+    "memoryshards", "warsparks", "feathers"
+)
+
 /** Per-kind parameters, verbatim from ThemeParticles.cs Build(). */
 private data class KindParams(
     val count: Int,
@@ -140,13 +146,13 @@ private fun paramsFor(type: String) = when (type) {
     // Shadow Slave kinds (Aster, 2026-12-16): Weaver threads rise,
     // shadow shards and memory shards fall/rotate, soul and white
     // flames rise, war sparks rise/rotate, feathers drift down.
-    "threads" -> KindParams(10, 10f, 18f, 11f, 20f, 0.85f, true, 22f, false, "thread")
-    "shards" -> KindParams(12, 8f, 16f, 10f, 18f, 0.8f, false, 20f, true, "crystal")
-    "souls" -> KindParams(10, 12f, 22f, 11f, 20f, 0.85f, true, 24f, false, "soulflame")
-    "whiteflames" -> KindParams(10, 12f, 22f, 11f, 20f, 0.85f, true, 24f, false, "whiteflame")
-    "memoryshards" -> KindParams(11, 9f, 17f, 12f, 22f, 0.85f, false, 26f, true, "memoryshard")
-    "warsparks" -> KindParams(14, 7f, 14f, 8f, 15f, 0.85f, true, 20f, true, "warspark")
-    "feathers" -> KindParams(10, 11f, 20f, 14f, 26f, 0.8f, false, 44f, true, "feather")
+    "threads" -> KindParams(10, 22f, 40f, 11f, 20f, 0.85f, true, 22f, false, "thread")
+    "shards" -> KindParams(12, 18f, 36f, 10f, 18f, 0.8f, false, 20f, true, "crystal")
+    "souls" -> KindParams(10, 26f, 48f, 11f, 20f, 0.85f, true, 24f, false, "soulflame")
+    "whiteflames" -> KindParams(10, 26f, 48f, 11f, 20f, 0.85f, true, 24f, false, "whiteflame")
+    "memoryshards" -> KindParams(11, 20f, 38f, 12f, 22f, 0.85f, false, 26f, true, "memoryshard")
+    "warsparks" -> KindParams(14, 16f, 32f, 8f, 15f, 0.85f, true, 20f, true, "warspark")
+    "feathers" -> KindParams(10, 24f, 44f, 14f, 26f, 0.8f, false, 44f, true, "feather")
     else -> KindParams(14, 6f, 12f, 12f, 20f, 0.75f, false, 24f, false, null)
 }
 
@@ -216,6 +222,12 @@ private fun fillFor(type: String, i: Int, b1: Color, b2: Color, b3: Color): Colo
         "embers" -> if (i % 4 == 0) b2 else b1
         "butterflies", "petals", "leaves" -> if (i % 2 == 0) b1 else b2
         "ash" -> if (i % 9 == 0) b2 else if (i % 2 == 0) b1 else b3
+        // Shadow Slave kinds: aura2 (b2) is a dark slate/violet/
+        // green in these palettes — a third of particles in b2
+        // vanished against the dark background (Aster 2026-12-16).
+        // Mostly accent/text, b2 only as an occasional deep note.
+        in SHADOW_SLAVE_KINDS ->
+            if (i % 5 == 4) b2 else if (i % 2 == 0) b1 else b3
         else -> if (i % 3 == 0) b2 else if (i % 3 == 1) b1 else b3
     }
 
@@ -270,8 +282,12 @@ private fun DrawScope.drawSeed(
             }
         }
         glyph != null -> {
-            // Glyphs live in a 20x20 box.
-            val k = s.size / 20f
+            // Glyphs live in a 20x20 box. Shadow Slave kinds are sized
+            // in dp (Aster 2026-12-16: raw px rendered them ~3x too
+            // small on his phone — 22-48px is only 8-17dp); the older
+            // WPF-ported kinds keep their verbatim px sizes.
+            val sizePx = if (type in SHADOW_SLAVE_KINDS) s.size * density else s.size
+            val k = sizePx / 20f
             val rot = if (p.rotates) {
                 s.spinDir * 360f * (((t + s.t0) / s.spinDur) % 1f)
             } else 0f
