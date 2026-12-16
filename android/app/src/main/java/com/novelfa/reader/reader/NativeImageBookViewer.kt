@@ -3191,7 +3191,7 @@ internal fun NativeImageBookViewer(
                             ) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(if (isPaged) R.string.mode_horizontal else R.string.mode_vertical_continuous)) },
-                                    leadingIcon = { AppIcon(if (isPaged) AppIconKind.Pages else AppIconKind.Scroll, tint = MaterialTheme.colorScheme.onSurface, size = 18.dp) },
+                                    leadingIcon = { AppIcon(if (isPaged) AppIconKind.DualPage else AppIconKind.FitPage, tint = MaterialTheme.colorScheme.onSurface, size = 18.dp) },
                                     onClick = { overflowOpen = false; toggleMode() }
                                 )
                                 DropdownMenuItem(
@@ -5035,7 +5035,8 @@ internal fun NativeImageBookViewer(
                 @Composable
                 fun segmented(
                     options: List<Triple<String, Boolean, () -> Unit>>,
-                    enabled: Boolean = true
+                    enabled: Boolean = true,
+                    icons: List<AppIconKind?> = emptyList()
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth()
@@ -5047,7 +5048,7 @@ internal fun NativeImageBookViewer(
                             .padding(3.dp),
                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        options.forEach { (label, selected, onClick) ->
+                        options.forEachIndexed { index, (label, selected, onClick) ->
                             Box(
                                 modifier = Modifier.weight(1f)
                                     .clip(RoundedCornerShape(9.dp))
@@ -5062,6 +5063,23 @@ internal fun NativeImageBookViewer(
                                     .padding(vertical = 8.dp, horizontal = 4.dp),
                                 contentAlignment = Alignment.Center
                             ) {
+                              Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                              ) {
+                                icons.getOrNull(index)?.let { kind ->
+                                    AppIcon(
+                                        kind,
+                                        tint = when {
+                                            !enabled -> LocalContentColor.current
+                                                .copy(alpha = 0.38f)
+                                            selected ->
+                                                MaterialTheme.colorScheme.onPrimary
+                                            else -> LocalContentColor.current
+                                        },
+                                        size = 16.dp
+                                    )
+                                }
                                 Text(
                                     text = label,
                                     style = MaterialTheme.typography.labelMedium,
@@ -5074,6 +5092,7 @@ internal fun NativeImageBookViewer(
                                     },
                                     maxLines = 1
                                 )
+                              }
                             }
                         }
                     }
@@ -5504,6 +5523,10 @@ internal fun NativeImageBookViewer(
                                 ),
                                 !isPaged
                             ) { setMode(ReadingMode.CONTINUOUS_VERTICAL) }
+                        ),
+                        icons = listOf(
+                            AppIconKind.DualPage,
+                            AppIconKind.FitPage
                         )
                     )
                 }

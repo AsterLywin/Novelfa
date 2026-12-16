@@ -9,11 +9,16 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import com.novelfa.reader.data.ReaderExtrasStore
 import kotlin.math.roundToInt
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
@@ -55,10 +60,10 @@ import kotlin.coroutines.resume
  * reports the same number a visible reader would eventually report
  * for it. No JS changes were needed for this.
  *
- * One hidden WebView does the whole pass, chapter by chapter, for
- * BOTH modes before moving to the next chapter (so an early close
- * still leaves whichever chapters it finished fully measured for
- * both pills, instead of racing two separate passes). It is
+ * Two hidden WebViews measure in parallel (2026-12-16 speed
+ * report), current mode first, chapters ordered current ->
+ * spread sample -> nearest-first so the estimate freezes on a
+ * representative sample within seconds. They are
  * attached to the real activity window (off-screen, translated out
  * of the visible area) rather than left unattached, because the
  * pager refuses to build below a 50x120 px stage (see
@@ -80,23 +85,31 @@ class BackgroundPaginator(
         /** Matches HtmlBuilder's own settle budget, plus slack for the time-sliced build loop. */
         private const val PER_CHAPTER_TIMEOUT_MS = 6_000L
 
-        /** Breathing room between chapters: this is a background courtesy job, not a race. */
-        private const val BETWEEN_CHAPTERS_DELAY_MS = 60L
-
         /**
          * Idle delay before the pass starts: measuring from the
          * first frame competed with the live reader's own build
          * and the user's first page turns — the repeated paged
-         * lag on the Redmi 9 (phone report 2026-12-13).
+         * lag on the Redmi 9 (phone report 2026-12-13). 700ms is
+         * enough for the first page to settle; the old 3.5s was
+         * most of the perceived "counting is slow" on books whose
+         * chapters each measure in a few hundred ms (2026-12-16).
+         * Skipped entirely when the cache is already complete.
          */
-        private const val START_DELAY_MS = 3_500L
+        private const val START_DELAY_MS = 700L
+
+        /**
+         * Hidden WebViews measuring in parallel. Two halves the
+         * wall time on multi-core phones without the memory/CPU
+         * spike of a third renderer on weak devices (Redmi 9).
+         */
+        private const val WORKERS = 2
 
         /** Chapters per DataStore batch write (see ReaderExtrasStore.setChapterPageCounts). */
         private const val WRITE_BATCH = 4
     }
 
-    private var webView: WebView? = null
-    private var host: FrameLayout? = null
+    private val webViews = mutableListOf<WebView>()
+    private val hosts = mutableListOf<FrameLayout>()
 
     /** True once [cancel] has run; guards against using a torn-down WebView. */
     @Volatile private var cancelled = false
@@ -112,10 +125,6 @@ class BackgroundPaginator(
      */
     suspend fun run(viewportWCss: Int, viewportHCss: Int) {
         if (viewportWCss <= 0 || viewportHCss <= 0) return
-        // Courtesy delay: let the live reader build and the user
-        // start reading before this pass touches the CPU.
-        delay(START_DELAY_MS)
-        if (cancelled) return
         val pagedFp = vm.layoutSettingsKey() + "|${viewportWCss}x$viewportHCss"
         val verticalFp = pagedFp + "|verticalH"
         val pagedDone = runCatching {
@@ -124,46 +133,91 @@ class BackgroundPaginator(
         val verticalDone = runCatching {
             extrasStore.chapterPageCounts(bookId, verticalFp).first()
         }.getOrDefault(emptyMap()).toMutableMap()
-
-        val wv = ensureWebView(viewportWCss, viewportHCss) ?: return
+        val total = vm.chapters.size
+        if (pagedDone.size >= total && verticalDone.size >= total) return
+        // Courtesy delay: let the live reader build and the user
+        // start reading before this pass touches the CPU.
+        delay(START_DELAY_MS)
+        if (cancelled) return
 
         // The mode being read is measured first, the other mode
         // after: the visible pill becomes exact as early as
         // possible, and a book closed mid-pass never spent its
         // budget on a mode nobody was looking at.
+        val views = (1..WORKERS).mapNotNull { createWebView(viewportWCss, viewportHCss) }
+        if (views.isEmpty()) return
         val pagedFirst = vm.isPaged()
         val modes = if (pagedFirst) listOf(true, false) else listOf(false, true)
         for (paged in modes) {
+            if (cancelled) return
             val fp = if (paged) pagedFp else verticalFp
             val done = if (paged) pagedDone else verticalDone
+            val missing = measureOrder(done)
+            if (missing.isEmpty()) continue
+            val cursor = AtomicInteger(0)
             val batch = mutableMapOf<Int, Int>()
-            suspend fun flush() {
+            val batchMutex = Mutex()
+            suspend fun flushLocked() {
                 if (batch.isEmpty()) return
                 val toWrite = batch.toMap()
                 batch.clear()
                 runCatching { extrasStore.setChapterPageCounts(bookId, fp, toWrite) }
             }
-            for (i in vm.chapters.indices) {
-                if (cancelled) {
-                    flush()
-                    return
+            // Two workers pull chapters from one ordered queue.
+            // Chapter HTML builds on IO in parallel; each WebView
+            // only ever loads its own worker's chapter.
+            coroutineScope {
+                for (wv in views) {
+                    launch {
+                        while (!cancelled) {
+                            val pos = cursor.getAndIncrement()
+                            if (pos >= missing.size) break
+                            val i = missing[pos]
+                            val count = measureOne(wv, i, paged)
+                            if (count != null && count > 0) {
+                                batchMutex.withLock {
+                                    done[i] = count
+                                    batch[i] = count
+                                    // Flush early batches fast: the
+                                    // estimate freezes once ~5 chapters
+                                    // are measured, so the first writes
+                                    // must not wait for a full batch.
+                                    val threshold = if (done.size < 8) 2 else WRITE_BATCH
+                                    if (batch.size >= threshold) flushLocked()
+                                }
+                            }
+                        }
+                    }
                 }
-                if (done.containsKey(i)) continue
-                val count = measureOne(wv, i, paged)
-                if (cancelled) {
-                    flush()
-                    return
-                }
-                if (count != null && count > 0) {
-                    done[i] = count
-                    batch[i] = count
-                    if (batch.size >= WRITE_BATCH) flush()
-                }
-                delay(BETWEEN_CHAPTERS_DELAY_MS)
             }
-            flush()
+            batchMutex.withLock { flushLocked() }
         }
         Log.d(TAG, "background pagination pass finished for $bookId")
+    }
+
+    /**
+     * Order chapters are measured in: the chapter being read
+     * first (its count anchors the pill), then a spread sample
+     * across the book (quartiles + ends) so the calibration
+     * sample the estimate freezes on is representative within
+     * the first few measurements instead of front-matter-heavy,
+     * then the rest nearest-first from the current chapter.
+     */
+    private fun measureOrder(done: Map<Int, Int>): List<Int> {
+        val n = vm.chapters.size
+        if (n == 0) return emptyList()
+        val current = vm.index.coerceIn(0, n - 1)
+        val priority = listOf(current, n / 4, n / 2, (3 * n) / 4, n - 1, 0)
+        val seen = mutableSetOf<Int>()
+        val ordered = mutableListOf<Int>()
+        for (i in priority) {
+            if (i in 0 until n && !done.containsKey(i) && seen.add(i)) ordered += i
+        }
+        val rest = (0 until n)
+            .filter { !done.containsKey(it) && it !in seen }
+            .sortedBy { kotlin.math.abs(it - current) }
+        ordered += rest
+        return ordered
     }
 
     /** Builds, loads and measures one chapter's standalone document; null on any failure/timeout. */
@@ -184,7 +238,7 @@ class BackgroundPaginator(
         }
     }
 
-    /** Polls the JS side every 150ms until the chapter's count is final, or gives up on cancellation. */
+    /** Polls the JS side every 50ms until the chapter's count is final, or gives up on cancellation. */
     private fun pollUntilReady(
         wv: WebView,
         chapter: Int,
@@ -195,7 +249,8 @@ class BackgroundPaginator(
     ) {
         if (cancelled || !cont.isActive) return
         val js = if (paged) {
-            "(function(){try{return window.rdrPagerState?window.rdrPagerState():'';}catch(e){return '';}})();"
+            // State and count in one round-trip: 'ready:<pages>'.
+            "(function(){try{if(!window.rdrPagerState||window.rdrPagerState()!=='ready')return window.rdrPagerState?window.rdrPagerState():'';return 'ready:'+(window.rdrPageCount?window.rdrPageCount():0);}catch(e){return '';}})();"
         } else {
             // Flow document: report the chapter height only once
             // every image has finished loading. The first height
@@ -208,6 +263,7 @@ class BackgroundPaginator(
             "(function(){try{var c=document.documentElement.clientHeight||document.body.clientHeight||0;" +
                 "if(c<=0)return 'building';" +
                 "var im=document.images;for(var i=0;i<im.length;i++){if(!im[i].complete)return 'building';}" +
+                "if(document.fonts&&document.fonts.status!=='loaded')return 'building';" +
                 "var hh=(window.__rdrHeights&&window.__rdrHeights[$chapter])||0;" +
                 "return hh>0?('h'+hh):'building';" +
                 "}catch(e){return 'building';}})();"
@@ -216,42 +272,32 @@ class BackgroundPaginator(
             if (cancelled || !cont.isActive) return@evaluateJavascript
             val state = raw?.trim('"')
             when {
-                state == "ready" -> readCount(wv, chapter, paged, cont)
+                state != null && state.startsWith("ready:") -> {
+                    val count = state.drop(6).toIntOrNull() ?: 0
+                    if (cont.isActive) cont.resume(if (count > 0) count else null)
+                }
                 state == "torn" -> cont.resume(null)
                 !paged && state != null && state.startsWith("h") -> {
                     val height = state.drop(1).toIntOrNull() ?: 0
+                    // Images all complete + fonts loaded (JS side),
+                    // so one repeated height 80ms later is final;
+                    // the old 2x200ms wait added 400ms to every
+                    // vertical chapter for no extra safety.
                     val stable = if (height == lastHeight) stablePolls + 1 else 0
-                    if (height > 0 && stable >= 2) {
+                    if (height > 0 && stable >= 1) {
                         if (cont.isActive) cont.resume(height)
                     } else {
                         wv.postDelayed(
                             { pollUntilReady(wv, chapter, paged, cont, height, stable) },
-                            200L
+                            80L
                         )
                     }
                 }
                 else -> {
                     // Still building (or JS not ready yet) — try again shortly.
-                    wv.postDelayed({ pollUntilReady(wv, chapter, paged, cont) }, 150L)
+                    wv.postDelayed({ pollUntilReady(wv, chapter, paged, cont) }, 50L)
                 }
             }
-        }
-    }
-
-    private fun readCount(
-        wv: WebView,
-        chapter: Int,
-        paged: Boolean,
-        cont: CancellableContinuation<Int?>
-    ) {
-        val js = if (paged) {
-            "(function(){try{return window.rdrPageCount?window.rdrPageCount():0;}catch(e){return 0;}})();"
-        } else {
-            "(function(){try{return (window.__rdrHeights&&window.__rdrHeights[$chapter])||0;}catch(e){return 0;}})();"
-        }
-        wv.evaluateJavascript(js) { raw ->
-            val count = raw?.toIntOrNull() ?: 0
-            if (cont.isActive) cont.resume(if (count > 0) count else null)
         }
     }
 
@@ -264,8 +310,7 @@ class BackgroundPaginator(
      * screen was already torn down), in which case the whole pass
      * is simply skipped rather than risking a half-attached view.
      */
-    private fun ensureWebView(wCss: Int, hCss: Int): WebView? {
-        webView?.let { return it }
+    private fun createWebView(wCss: Int, hCss: Int): WebView? {
         val activity = context.unwrapActivity() ?: return null
         val root = activity.window?.decorView as? ViewGroup ?: return null
         val density = context.resources.displayMetrics.density.takeIf { it > 0f } ?: 1f
@@ -303,26 +348,28 @@ class BackgroundPaginator(
         // needed (or safe to rely on) on a view already attached to
         // a live window — the next real pass would just override it.
         root.addView(frame, ViewGroup.LayoutParams(wPx, hPx))
-        host = frame
-        webView = wv
+        hosts += frame
+        webViews += wv
         return wv
     }
 
-    /** Stops the pass and frees the hidden WebView; safe to call more than once. */
+    /** Stops the pass and frees the hidden WebViews; safe to call more than once. */
     fun cancel() {
         if (cancelled) return
         cancelled = true
-        val wv = webView
-        webView = null
-        val frame = host
-        host = null
-        wv?.let {
-            it.stopLoading()
-            it.webViewClient = WebViewClient()
-            (it.parent as? ViewGroup)?.removeView(it)
-            it.destroy()
+        val views = webViews.toList()
+        webViews.clear()
+        val frames = hosts.toList()
+        hosts.clear()
+        for (wv in views) {
+            wv.stopLoading()
+            wv.webViewClient = WebViewClient()
+            (wv.parent as? ViewGroup)?.removeView(wv)
+            wv.destroy()
         }
-        frame?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        for (frame in frames) {
+            (frame.parent as? ViewGroup)?.removeView(frame)
+        }
     }
 }
 

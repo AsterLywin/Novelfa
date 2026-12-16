@@ -102,6 +102,35 @@ class ThemesTest {
     }
 
     @Test
+    fun categories_rezeroAndOther_inDisplayOrder() {
+        // Nothing unlocked: secret-only reif/julius stay hidden,
+        // the rest keep Aster's category order.
+        val locked = CharacterThemes.visibleByCategory { false }
+        assertEquals(listOf("rezero", "other"), locked.map { it.first })
+        assertEquals(
+            listOf(
+                "subaru", "ram", "rem", "echidna", "beatrice",
+                "tsugi", "emilia", "otto"
+            ),
+            locked[0].second.map { it.id }
+        )
+        assertEquals(listOf("gta"), locked[1].second.map { it.id })
+        // Everything unlocked: reif and julius join Re:Zero in place.
+        val all = CharacterThemes.visibleByCategory { true }
+        assertEquals(
+            listOf(
+                "subaru", "ram", "rem", "echidna", "beatrice",
+                "tsugi", "reif", "emilia", "otto", "julius"
+            ),
+            all[0].second.map { it.id }
+        )
+        assertEquals(
+            CharacterThemes.All.map { it.id }.toSet(),
+            all.flatMap { it.second }.map { it.id }.toSet()
+        )
+    }
+
+    @Test
     fun pageKey_format() {
         val subaru = CharacterThemes.find("subaru")!!
         assertEquals("rz.subaru.night", subaru.pageKeyNight)

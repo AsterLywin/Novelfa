@@ -240,6 +240,43 @@ object CharacterThemes {
         )
     )
 
+    /**
+     * Picker categories in display order (Aster, 2026-12-16): the
+     * Re:Zero cast first, everything else under "other". Theme ids
+     * are listed in the order they should appear inside a category,
+     * which is not the [All] (upstream) order.
+     */
+    val Categories: List<Pair<String, List<String>>> = listOf(
+        "rezero" to listOf(
+            "subaru", "ram", "rem", "echidna", "beatrice",
+            "tsugi", "reif", "emilia", "otto", "julius"
+        ),
+        "other" to listOf("gta")
+    )
+
+    /**
+     * Visible themes grouped by [Categories] for the picker: a
+     * secret-only theme that is not unlocked is skipped entirely
+     * (Windows parity, same rule the flat list used), empty
+     * categories are dropped, and a theme missing from every
+     * category list still shows up under "other" instead of
+     * silently vanishing from the picker.
+     */
+    fun visibleByCategory(
+        isUnlocked: (CharacterTheme) -> Boolean
+    ): List<Pair<String, List<CharacterTheme>>> {
+        val categorized = Categories.flatMap { it.second }.toSet()
+        return Categories.map { (category, ids) ->
+            val allIds = if (category == "other") {
+                ids + All.map { it.id }.filter { it !in categorized }
+            } else {
+                ids
+            }
+            category to allIds.mapNotNull { find(it) }
+                .filter { !it.secretOnly || isUnlocked(it) }
+        }.filter { it.second.isNotEmpty() }
+    }
+
     fun find(id: String?): CharacterTheme? {
         if (id.isNullOrEmpty()) return null
         return All.firstOrNull { it.id == id }

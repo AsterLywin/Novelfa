@@ -229,6 +229,9 @@ class ReaderViewModel(
     private var fontFaceCacheValue: String = ""
 
     @Synchronized
+    // Synchronized: the background paginator now builds chapter
+    // HTML from two IO workers at once.
+    @Synchronized
     private fun cachedFontFaceCss(): String {
         val key = Triple(fontFamily, fontFiles, fallbackFontFiles)
         if (key != fontFaceCacheKey) {

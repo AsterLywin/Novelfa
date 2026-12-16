@@ -216,3 +216,37 @@ fun calibrationSampleReady(
     val measuredWeight = measured.keys.sumOf { chapterWeights[it] }
     return measuredWeight * 10 >= totalWeight
 }
+
+/**
+ * One canonical total for both reading modes (2026-12-16 report:
+ * same book showed 943 pages vertical, ~1139 paged). The two
+ * models measure different things — vertical sums chapter heights
+ * fractionally, paged sums per-chapter page counts (each chapter
+ * rounds up, page padding eats height) — and while one map is
+ * complete (exact) the other may still be a calibrated estimate
+ * inflated by image-heavy, text-light chapters. The user reads
+ * one book, so it gets one total: an exact total from either
+ * mode wins; while both are estimates the paged model is the
+ * canonical one ([preferCurrentTotal] true for paged). The
+ * current page is rescaled proportionally so position in the
+ * book is preserved across the mode switch.
+ */
+fun canonicalPageNumbers(
+    current: BookPageNumbers,
+    other: BookPageNumbers?,
+    preferCurrentTotal: Boolean,
+): BookPageNumbers {
+    if (other == null || other.total == current.total) return current
+    val canonical = when {
+        current.exact -> current
+        other.exact -> other
+        preferCurrentTotal -> current
+        else -> other
+    }
+    if (canonical === current) return current
+    val frac = if (current.total <= 1) 0.0
+        else (current.page - 1).toDouble() / (current.total - 1)
+    val page = (1 + (frac * (canonical.total - 1)).roundToInt())
+        .coerceIn(1, canonical.total)
+    return BookPageNumbers(page = page, total = canonical.total, exact = canonical.exact)
+}

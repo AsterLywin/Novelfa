@@ -2882,21 +2882,32 @@ fun ReaderScreen(
         // mode; vertical shows nothing until heights calibrate.
         val chromePageNumbers: BookPageNumbers? = run {
             val v = vm
+            val w = estimateWeights
+            val viewportH = canonicalViewport?.second?.toFloat() ?: 0f
+            // Both models, every mode: one canonical total for the
+            // book (see canonicalPageNumbers) so switching between
+            // vertical and paged never changes the page count.
+            val pagedNums = if (v == null || w == null) null else
+                bookPageNumbers(
+                    pagedCountsForPill, w, v.index,
+                    if (modeNow == ReadingMode.PAGED_HORIZONTAL) pagedPage else 1
+                )
+            val verticalNums = if (v == null || w == null) null else
+                verticalBookPageNumbers(
+                    verticalCountsForPill, w,
+                    verticalSection?.chapter ?: v.index,
+                    verticalSection?.fraction ?: 0f, viewportH
+                )
             when {
                 v == null -> null
                 modeNow == ReadingMode.PAGED_HORIZONTAL -> {
                     if (pagedPageCount <= 0 || pagedPage !in 1..pagedPageCount) null
-                    else estimateWeights?.let { w ->
-                        bookPageNumbers(pagedCountsForPill, w, v.index, pagedPage)
+                    else pagedNums?.let {
+                        canonicalPageNumbers(it, verticalNums, preferCurrentTotal = true)
                     } ?: BookPageNumbers(pagedPage, pagedPageCount, true)
                 }
-                else -> verticalSection?.let { sec ->
-                    val viewportH = canonicalViewport?.second?.toFloat() ?: 0f
-                    estimateWeights?.let { w ->
-                        verticalBookPageNumbers(
-                            verticalCountsForPill, w, sec.chapter, sec.fraction, viewportH
-                        )
-                    }
+                else -> verticalNums?.let {
+                    canonicalPageNumbers(it, pagedNums, preferCurrentTotal = false)
                 }
             }
         }
@@ -3221,7 +3232,8 @@ fun ReaderScreen(
                         }
                         IconButton(onClick = { modeOpen = true }, enabled = v != null) {
                             AppIcon(
-                                AppIconKind.Pages,
+                                if (modeNow == ReadingMode.PAGED_HORIZONTAL) AppIconKind.DualPage
+                                else AppIconKind.FitPage,
                                 tint = MaterialTheme.colorScheme.onSurface, size = 20.dp
                             )
                         }
@@ -3631,9 +3643,7 @@ fun ReaderScreen(
                     // "~" marks an estimated total (some chapters
                     // not yet counted); without any calibration the
                     // pill falls back to the chapter-local numbers.
-                    val bookNumbers = estimateWeights?.let { w ->
-                        vm?.let { v -> bookPageNumbers(pagedCountsForPill, w, v.index, pagedPage) }
-                    }
+                    val bookNumbers = chromePageNumbers
                     Text(
                         text = when (val n = bookNumbers) {
                             null -> stringResource(R.string.page_indicator, pagedPage, pagedPageCount).localizedDigits(faUi)
@@ -3681,15 +3691,7 @@ fun ReaderScreen(
                 // (2026-12-13). Until heights can calibrate (a
                 // second or so after open), no pill is better than
                 // a wrong, growing one.
-                val verticalBookNumbers = verticalSection?.let { sec ->
-                    val viewportH = canonicalViewport?.second?.toFloat() ?: 0f
-                    estimateWeights?.let { w ->
-                        verticalBookPageNumbers(
-                            verticalCountsForPill, w,
-                            sec.chapter, sec.fraction, viewportH
-                        )
-                    }
-                }
+                val verticalBookNumbers = chromePageNumbers
                 if (modeNow == ReadingMode.CONTINUOUS_VERTICAL && !fullscreenUi &&
                     verticalBookNumbers != null
                 ) {
@@ -4411,7 +4413,7 @@ fun ReaderScreen(
                             key: String,
                             label: String,
                             value: String,
-                            icon: AppIconKind? = when (key) { "mode" -> AppIconKind.Pages; "font" -> AppIconKind.Font; "spacing" -> AppIconKind.Spacing; "autoscroll" -> AppIconKind.Scroll; "theme" -> AppIconKind.Sparkle; else -> null },
+                            icon: AppIconKind? = when (key) { "mode" -> if (modeNow == ReadingMode.PAGED_HORIZONTAL) AppIconKind.DualPage else AppIconKind.FitPage; "font" -> AppIconKind.Font; "spacing" -> AppIconKind.Spacing; "autoscroll" -> AppIconKind.Scroll; "theme" -> AppIconKind.Sparkle; else -> null },
                             content: @Composable () -> Unit
                         ) {
                             Column(
@@ -4920,13 +4922,13 @@ fun ReaderScreen(
                         horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
                         ReadingModeChoice(
-                            icon = AppIconKind.Pages,
+                            icon = AppIconKind.DualPage,
                             label = stringResource(R.string.mode_horizontal),
                             selected = modeNow == ReadingMode.PAGED_HORIZONTAL,
                             onClick = { setMode(ReadingMode.PAGED_HORIZONTAL) }
                         )
                         ReadingModeChoice(
-                            icon = AppIconKind.Scroll,
+                            icon = AppIconKind.FitPage,
                             label = stringResource(R.string.mode_vertical_continuous),
                             selected = modeNow == ReadingMode.CONTINUOUS_VERTICAL,
                             onClick = { setMode(ReadingMode.CONTINUOUS_VERTICAL) }

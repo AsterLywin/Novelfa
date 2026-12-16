@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -139,32 +140,60 @@ fun CharacterSheet(
                 LazyColumn(
                     modifier = Modifier.weight(1f, fill = false)
                 ) {
-                    // Windows parity (CharacterThemeWindow.RebuildCards):
+                    // Themes grouped under category headers (ری:زیرو /
+                    // سایر). Windows parity (CharacterThemeWindow
+                    // .RebuildCards) is kept inside visibleByCategory:
                     // a secret-only theme that is not unlocked is skipped
                     // entirely — it is not shown as a locked row. Before
                     // this, reif sat in the list locked, while Windows
                     // hides it until the PEIDE code opens it.
-                    items(CharacterThemes.All.filter { !it.secretOnly || isUnlocked(it) }) { theme ->
-                        val locked = !isUnlocked(theme)
-                        CharacterRow(
-                            letter = theme.displayName(isEnglishUi).firstOrNull()?.toString() ?: "?",
-                            theme = theme,
-                            name = theme.displayName(isEnglishUi),
-                            tagline = theme.displayTagline(isEnglishUi),
-                            nightBg = theme.dark.card,
-                            dayBg = theme.light.hero1,
-                            accent = theme.dark.accent,
-                            locked = locked,
-                            active = activeId == theme.id,
-                            secretMark = showSecretMark(theme),
-                            onClick = {
-                                if (locked) {
-                                    pendingTheme = theme
-                                } else {
-                                    onPick(theme.id)
+                    CharacterThemes.visibleByCategory(isUnlocked)
+                        .forEachIndexed { index, (category, themes) ->
+                        item(key = "theme-category-$category") {
+                            Column {
+                                if (index > 0) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.fillMaxWidth()
+                                            .padding(top = 12.dp, bottom = 4.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant
+                                    )
                                 }
+                                Text(
+                                    text = stringResource(
+                                        if (category == "rezero") {
+                                            R.string.theme_category_rezero
+                                        } else {
+                                            R.string.theme_category_other
+                                        }
+                                    ),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                                )
                             }
-                        )
+                        }
+                        items(themes, key = { it.id }) { theme ->
+                            val locked = !isUnlocked(theme)
+                            CharacterRow(
+                                letter = theme.displayName(isEnglishUi).firstOrNull()?.toString() ?: "?",
+                                theme = theme,
+                                name = theme.displayName(isEnglishUi),
+                                tagline = theme.displayTagline(isEnglishUi),
+                                nightBg = theme.dark.card,
+                                dayBg = theme.light.hero1,
+                                accent = theme.dark.accent,
+                                locked = locked,
+                                active = activeId == theme.id,
+                                secretMark = showSecretMark(theme),
+                                onClick = {
+                                    if (locked) {
+                                        pendingTheme = theme
+                                    } else {
+                                        onPick(theme.id)
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))

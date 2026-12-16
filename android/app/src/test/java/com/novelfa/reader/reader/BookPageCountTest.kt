@@ -151,4 +151,33 @@ class BookPageCountTest {
             calibrationSampleReady(mapOf(0 to 1, 1 to 2), listOf(100L, 100L))
         )
     }
+
+    @Test
+    fun canonical_exactOtherModeWins() {
+        // Vertical exact 943, paged estimate ~1139: paged shows 943.
+        val paged = BookPageNumbers(page = 1, total = 1139, exact = false)
+        val vertical = BookPageNumbers(page = 1, total = 943, exact = true)
+        assertEquals(
+            BookPageNumbers(page = 1, total = 943, exact = true),
+            canonicalPageNumbers(paged, vertical, preferCurrentTotal = true)
+        )
+        // Position rescales proportionally, ends stay ends.
+        assertEquals(
+            943,
+            canonicalPageNumbers(
+                BookPageNumbers(1139, 1139, false), vertical, true
+            ).page
+        )
+    }
+
+    @Test
+    fun canonical_bothEstimates_pagedTotalWins() {
+        val vertical = BookPageNumbers(page = 472, total = 943, exact = false)
+        val paged = BookPageNumbers(page = 1, total = 1139, exact = false)
+        val out = canonicalPageNumbers(vertical, paged, preferCurrentTotal = false)
+        assertEquals(1139, out.total)
+        assertEquals(false, out.exact)
+        // Paged itself is unchanged.
+        assertEquals(paged, canonicalPageNumbers(paged, vertical, true))
+    }
 }
