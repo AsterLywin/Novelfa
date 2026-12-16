@@ -17,6 +17,10 @@ import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -395,6 +399,13 @@ fun ReaderScreen(
     // viewport is the bars-visible size, so toggling fullscreen
     // must not change the fingerprint (2026-12-13).
     var fullscreenUi by rememberSaveable { mutableStateOf(false) }
+    // Chrome auto-hide (Aster, 2026-12-16): bars fade out after
+    // 5s without interaction; any tap brings them back. There
+    // is no center-tap fullscreen anymore — a tap only toggles
+    // the chrome. chromeTick resets the timer on interaction;
+    // chromeFading runs the fade before the bars leave layout.
+    var chromeTick by remember { mutableIntStateOf(0) }
+    var chromeFading by remember { mutableStateOf(false) }
     var spacingOpen by remember { mutableStateOf(false) }
     // ReadEra-style chrome (layout reference only; Novelfa theme):
     // gear settings panel, collapsible brightness row, overflow menu,
@@ -2916,6 +2927,38 @@ fun ReaderScreen(
         // update + rebuild), so the panel changes nothing about how
         // spacing is stored or restored.
 
+        val chromeOverlayOpen = spacingOpen || settingsPanelOpen ||
+            overflowOpen || supportOpen || themeOpen || fontOpen ||
+            searchOpen || bookmarksOpen || quotesOpen || modeOpen ||
+            drawerState.isOpen || footnoteNote != null ||
+            tappedHighlightId != null || seekFraction != null
+        LaunchedEffect(fullscreenUi, chromeTick, chromeOverlayOpen) {
+            if (!fullscreenUi && !chromeOverlayOpen) {
+                delay(CHROME_AUTO_HIDE_MS)
+                chromeFading = true
+            }
+        }
+        LaunchedEffect(chromeFading) {
+            if (chromeFading) {
+                delay(CHROME_FADE_MS.toLong())
+                fullscreenUi = true
+                chromeFading = false
+            }
+        }
+        val chromeAlpha by animateFloatAsState(
+            targetValue = if (chromeFading) 0f else 1f,
+            animationSpec = tween(CHROME_FADE_MS),
+            label = "chromeAlpha"
+        )
+        val chromeTouchReset = Modifier.pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    awaitPointerEvent(PointerEventPass.Initial)
+                    chromeTick++
+                }
+            }
+        }
+
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
             containerColor = Color.Transparent,
@@ -2934,6 +2977,8 @@ fun ReaderScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .graphicsLayer { alpha = chromeAlpha }
+                        .then(chromeTouchReset)
                         .background(MaterialTheme.colorScheme.surface)
                         .statusBarsPadding()
                 ) {
@@ -2991,7 +3036,7 @@ fun ReaderScreen(
                         IconButton(onClick = { spacingOpen = true }, enabled = v != null) {
                             AppIcon(AppIconKind.Spacing, tint = MaterialTheme.colorScheme.onSurface, size = 20.dp)
                         }
-                        IconButton(onClick = { fullscreenUi = true }, enabled = v != null) {
+                        IconButton(onClick = { chromeFading = true }, enabled = v != null) {
                             AppIcon(AppIconKind.Fullscreen, tint = MaterialTheme.colorScheme.onSurface, size = 20.dp)
                         }
                         Box {
@@ -3004,7 +3049,7 @@ fun ReaderScreen(
                             ) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.reader_fullscreen)) },
-                                    onClick = { overflowOpen = false; fullscreenUi = true }
+                                    onClick = { overflowOpen = false; chromeFading = true }
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.reader_bookmarks)) },
@@ -3167,6 +3212,8 @@ fun ReaderScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .graphicsLayer { alpha = chromeAlpha }
+                        .then(chromeTouchReset)
                         .background(MaterialTheme.colorScheme.surface)
                         .navigationBarsPadding()
                         .padding(horizontal = 8.dp, vertical = 2.dp)
@@ -3604,14 +3651,22 @@ fun ReaderScreen(
                         // page sits on turns to it. RTL: left = forward,
                         // right = back. LTR: the mirror.
                         onTapLeftEdge = {
+                            chromeTick++
                             val v = vm
-                            if (v != null && v.readingMode == ReadingMode.PAGED_HORIZONTAL) {
+                            if (fullscreenUi) {
+                                // Hidden chrome: any tap only
+                                // brings the bars back.
+                                fullscreenUi = false
+                            } else if (v != null && v.readingMode == ReadingMode.PAGED_HORIZONTAL) {
                                 turnPage(v, forward = !v.isEnglish)
                             }
                         },
                         onTapRightEdge = {
+                            chromeTick++
                             val v = vm
-                            if (v != null && v.readingMode == ReadingMode.PAGED_HORIZONTAL) {
+                            if (fullscreenUi) {
+                                fullscreenUi = false
+                            } else if (v != null && v.readingMode == ReadingMode.PAGED_HORIZONTAL) {
                                 turnPage(v, forward = v.isEnglish)
                             }
                         },
@@ -3621,7 +3676,11 @@ fun ReaderScreen(
                         // the top-bar fullscreen button does. The
                         // floating exit button stays as the other way
                         // out while fullscreen is on.
-                        onTapMiddle = { fullscreenUi = !fullscreenUi }
+                        onTapMiddle = {
+                            chromeTick++
+                            if (fullscreenUi) fullscreenUi = false
+                            else chromeFading = true
+                        }
                     )
                 }
                 // Smart eye care (upstream __smartEyeCare): a warm
@@ -3723,24 +3782,6 @@ fun ReaderScreen(
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                     )
-                }
-                if (fullscreenUi) {
-                    IconButton(
-                        onClick = { fullscreenUi = false },
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(8.dp)
-                            .clip(CircleShape)
-                            .background(
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
-                            )
-                    ) {
-                        AppIcon(
-                            AppIconKind.ExitFullscreen,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            size = 18.dp
-                        )
-                    }
                 }
                 // Footnote bubble, Moon+ Reader style (see
                 // handleFootnoteTap and FootnoteBubble): a bubble in

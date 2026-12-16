@@ -2007,6 +2007,9 @@ internal fun NativeImageBookViewer(
     // settings); zoom and fit-width moved into the settings sheet,
     // where text buttons have room.
     var chromeVisible by remember { mutableStateOf(true) }
+    // Chrome auto-hide (Aster, 2026-12-16): bars fade out after
+    // 5s without interaction; a tap anywhere brings them back.
+    var chromeTick by remember { mutableIntStateOf(0) }
     val haptic = LocalHapticFeedback.current
     // First-open tap hint: shown once ever, fades by itself.
     var showTapHint by remember { mutableStateOf(false) }
@@ -2061,6 +2064,12 @@ internal fun NativeImageBookViewer(
     // navigate-pan on and the strip zoomed, the step is a
     // half screen, panning through the zoomed page first).
     fun executeTapAction(action: Int) {
+        chromeTick++
+        if (!chromeVisible) {
+            // Hidden chrome: any tap only brings the bars back.
+            chromeVisible = true
+            return
+        }
         when {
             action == 0 -> chromeVisible = !chromeVisible
             isPaged -> stepTo(currentPage + action)
@@ -2194,6 +2203,15 @@ internal fun NativeImageBookViewer(
     // off leaves the chrome as-is for the user to tap back.
     LaunchedEffect(immersiveMode) {
         if (immersiveMode) chromeVisible = false
+    }
+    val chromeOverlayOpen = showViewSettings || showOverview ||
+        showBookmarks || showDrawer || showThumbs || showCropEditor ||
+        confirmClearHistory
+    LaunchedEffect(chromeVisible, chromeTick, chromeOverlayOpen) {
+        if (chromeVisible && !chromeOverlayOpen) {
+            delay(CHROME_AUTO_HIDE_MS)
+            chromeVisible = false
+        }
     }
     // Tap on a page itself toggles the chrome, ComicScreen-style:
     // tap once -> bars hide, tap again -> bars show. The 300ms
@@ -3108,6 +3126,14 @@ internal fun NativeImageBookViewer(
                 AnimatedVisibility(
                     visible = chromeVisible,
                     modifier = Modifier.fillMaxWidth()
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    awaitPointerEvent(PointerEventPass.Initial)
+                                    chromeTick++
+                                }
+                            }
+                        }
                         .clickable(interactionSource = chromeTapSource, indication = null) {},
                     enter = slideInVertically(tween(220), initialOffsetY = { -it }) + fadeIn(tween(220)),
                     exit = slideOutVertically(tween(180), targetOffsetY = { -it }) + fadeOut(tween(180))
@@ -3255,6 +3281,14 @@ DropdownMenuItem(
                 AnimatedVisibility(
                     visible = chromeVisible && pageCount > 0,
                     modifier = Modifier.fillMaxWidth()
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    awaitPointerEvent(PointerEventPass.Initial)
+                                    chromeTick++
+                                }
+                            }
+                        }
                         .clickable(interactionSource = chromeTapSource, indication = null) {},
                     enter = slideInVertically(tween(220), initialOffsetY = { it }) + fadeIn(tween(220)),
                     exit = slideOutVertically(tween(180), targetOffsetY = { it }) + fadeOut(tween(180))

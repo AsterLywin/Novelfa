@@ -600,7 +600,11 @@ fun ReaderWebView(
                                     val ownsTap = hit == "link" ||
                                         hit.startsWith("image:") ||
                                         hit.startsWith("hl:")
-                                    if (zone == "middle" && !ownsTap) {
+                                    // Tap anywhere toggles the
+                                    // chrome (Aster, 2026-12-16);
+                                    // links/images/highlights keep
+                                    // owning their tap.
+                                    if (!ownsTap) {
                                         onTapMiddleNow.value()
                                     }
                                 } else if (hit.startsWith("image:")) {
