@@ -15,8 +15,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -75,7 +79,6 @@ data class ThemeUnlockInfo(
  * Selection is persisted by the caller via PrefsStore CHAR_THEME
  * ("charTheme"); pass null id to go back to plain app colors.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CharacterSheet(
     activeId: String?,
@@ -107,6 +110,15 @@ fun CharacterSheet(
 ) {
     val isEnglishUi = LocalConfiguration.current.locales[0].language.startsWith("en")
     var pendingTheme by remember { mutableStateOf<CharacterTheme?>(null) }
+    // Accordion: categories start collapsed; the active theme's
+    // category opens so the current pick is visible.
+    val categories = remember(isUnlocked) { CharacterThemes.visibleByCategory(isUnlocked) }
+    var expanded by remember {
+        mutableStateOf(
+            categories.filter { (_, themes) -> themes.any { it.id == activeId } }
+                .map { it.first }.toSet()
+        )
+    }
     var showParticlesNotice by remember { mutableStateOf(false) }
     var infoTheme by remember { mutableStateOf<Pair<CharacterTheme, ThemeUnlockInfo>?>(null) }
     LaunchedEffect(pendingTheme) {
@@ -153,118 +165,140 @@ fun CharacterSheet(
                     // entirely — it is not shown as a locked row. Before
                     // this, reif sat in the list locked, while Windows
                     // hides it until the PEIDE code opens it.
-                    CharacterThemes.visibleByCategory(isUnlocked)
-                        .forEachIndexed { index, (category, themes) ->
-                        stickyHeader(key = "theme-category-$category") {
-                            // Rich category header: gradient pill with an
-                            // emblem chip and a count badge, sticky while
-                            // its themes scroll under it.
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = if (index == 0) 4.dp else 16.dp, bottom = 8.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            listOf(
-                                                MaterialTheme.colorScheme.primaryContainer,
-                                                MaterialTheme.colorScheme.surfaceVariant
+                    categories.forEachIndexed { index, (category, themes) ->
+                        item(key = "theme-category-$category") {
+                            val isOpen = category in expanded
+                            Column(modifier = Modifier.animateContentSize()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = if (index == 0) 4.dp else 16.dp, bottom = 8.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                listOf(
+                                                    MaterialTheme.colorScheme.primaryContainer,
+                                                    MaterialTheme.colorScheme.surfaceVariant
+                                                )
                                             )
                                         )
-                                    )
-                                    .border(
-                                        1.dp,
-                                        MaterialTheme.colorScheme.outlineVariant,
-                                        RoundedCornerShape(16.dp)
-                                    )
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    AppIcon(
-                                        if (category == "rezero") {
-                                            AppIconKind.Sparkle
-                                        } else {
-                                            AppIconKind.Grid
-                                        },
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                        size = 17.dp
-                                    )
-                                }
-                                Text(
-                                    text = stringResource(
-                                        if (category == "rezero") {
-                                            R.string.theme_category_rezero
-                                        } else {
-                                            R.string.theme_category_other
-                                        }
-                                    ),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.65f))
-                                        .padding(horizontal = 9.dp, vertical = 3.dp)
-                                ) {
-                                    Text(
-                                        text = themes.size.localizedDigits(!isEnglishUi),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-                        }
-                        itemsIndexed(themes, key = { _, it -> it.id }) { rowIndex, theme ->
-                            val locked = !isUnlocked(theme)
-                            // Grouped container: rows share one surface,
-                            // only the outer corners are rounded.
-                            val top = if (rowIndex == 0) 16.dp else 0.dp
-                            val bottom = if (rowIndex == themes.lastIndex) 16.dp else 0.dp
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(
-                                        RoundedCornerShape(
-                                            topStart = top, topEnd = top,
-                                            bottomStart = bottom, bottomEnd = bottom
+                                        .border(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.outlineVariant,
+                                            RoundedCornerShape(16.dp)
                                         )
+                                        .clickable {
+                                            expanded = if (isOpen) {
+                                                expanded - category
+                                            } else {
+                                                expanded + category
+                                            }
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        AppIcon(
+                                            if (category == "rezero") {
+                                                AppIconKind.Sparkle
+                                            } else {
+                                                AppIconKind.Grid
+                                            },
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                            size = 17.dp
+                                        )
+                                    }
+                                    Text(
+                                        text = stringResource(
+                                            if (category == "rezero") {
+                                                R.string.theme_category_rezero
+                                            } else {
+                                                R.string.theme_category_other
+                                            }
+                                        ),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.weight(1f)
                                     )
-                                    .background(
-                                        MaterialTheme.colorScheme.surfaceContainerLow
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.65f))
+                                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                                    ) {
+                                        Text(
+                                            text = themes.size.localizedDigits(!isEnglishUi),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    val chevron by animateFloatAsState(
+                                        targetValue = if (isOpen) 180f else 0f,
+                                        label = "categoryChevron"
                                     )
-                                    .padding(horizontal = 10.dp)
-                            ) {
-                                CharacterRow(
-                                    letter = theme.displayName(isEnglishUi).firstOrNull()?.toString() ?: "?",
-                                    theme = theme,
-                                    name = theme.displayName(isEnglishUi),
-                                    tagline = theme.displayTagline(isEnglishUi),
-                                    nightBg = theme.dark.card,
-                                    dayBg = theme.light.hero1,
-                                    accent = theme.dark.accent,
-                                    locked = locked,
-                                    active = activeId == theme.id,
-                                    secretMark = showSecretMark(theme),
-                                    onClick = {
-                                        if (locked) {
-                                            pendingTheme = theme
-                                        } else {
-                                            onPick(theme.id)
+                                    AppIcon(
+                                        AppIconKind.ChevronDown,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        size = 18.dp,
+                                        modifier = Modifier.rotate(chevron)
+                                    )
+                                }
+                                AnimatedVisibility(
+                                    visible = isOpen,
+                                    enter = expandVertically(),
+                                    exit = shrinkVertically()
+                                ) {
+                                    Column {
+                                        themes.forEachIndexed { rowIndex, theme ->
+                                            val locked = !isUnlocked(theme)
+                                            val top = if (rowIndex == 0) 16.dp else 0.dp
+                                            val bottom = if (rowIndex == themes.lastIndex) 16.dp else 0.dp
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(
+                                                        RoundedCornerShape(
+                                                            topStart = top, topEnd = top,
+                                                            bottomStart = bottom, bottomEnd = bottom
+                                                        )
+                                                    )
+                                                    .background(
+                                                        MaterialTheme.colorScheme.surfaceContainerLow
+                                                    )
+                                                    .padding(horizontal = 10.dp)
+                                            ) {
+                                                CharacterRow(
+                                                    letter = theme.displayName(isEnglishUi).firstOrNull()?.toString() ?: "?",
+                                                    theme = theme,
+                                                    name = theme.displayName(isEnglishUi),
+                                                    tagline = theme.displayTagline(isEnglishUi),
+                                                    nightBg = theme.dark.card,
+                                                    dayBg = theme.light.hero1,
+                                                    accent = theme.dark.accent,
+                                                    locked = locked,
+                                                    active = activeId == theme.id,
+                                                    secretMark = showSecretMark(theme),
+                                                    onClick = {
+                                                        if (locked) {
+                                                            pendingTheme = theme
+                                                        } else {
+                                                            onPick(theme.id)
+                                                        }
+                                                    }
+                                                )
+                                            }
                                         }
                                     }
-                                )
+                                }
                             }
                         }
                     }
