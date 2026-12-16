@@ -35,7 +35,14 @@ class SecretCodesTest {
                 "EMT" to "emilia",
                 "TEA" to "echidna",
                 "TSUGI" to "tsugi",
-                "PEIDE" to "reif"
+                "PEIDE" to "reif",
+                "SUNNY" to "sunless",
+                "MONGREL" to "mongrel",
+                "THRONE" to "throne",
+                "NEPHIS" to "nephis",
+                "CASSIE" to "cassie",
+                "EFFIE" to "effie",
+                "KAI" to "kai"
             ),
             CharacterThemes.SecretCodes
         )

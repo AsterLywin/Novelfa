@@ -10,8 +10,18 @@ import androidx.compose.ui.graphics.Path
  * rather than as a member: call sites read it exactly as before
  * (`theme.emblemPath`), null when emblemData is empty/invalid.
  */
+// Parsed-emblem cache: emblemData strings run to tens of KB with
+// thousands of points (Shadow Slave emblems especially), and the
+// getter used to re-tokenize + re-parse on EVERY access. Expanding
+// a picker category composed ~10 rows at once, each parsing its
+// emblem on the main thread mid-animation — the heavy category
+// expand lag Aster reported 2026-12-16. Parse once per theme id.
+private val emblemCache = java.util.concurrent.ConcurrentHashMap<String, Path>()
+
 val CharacterTheme.emblemPath: Path?
-    get() = parseEmblemPath(emblemData)
+    get() = if (emblemData.isBlank()) null
+    else emblemCache.getOrPut(id) { parseEmblemPath(emblemData) ?: Path() }
+        .takeIf { !it.isEmpty }
 
 /**
  * Minimal WPF PathGeometry parser for the character emblems.

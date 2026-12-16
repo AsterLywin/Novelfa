@@ -168,7 +168,7 @@ fun CharacterSheet(
                     categories.forEachIndexed { index, (category, themes) ->
                         item(key = "theme-category-$category") {
                             val isOpen = category in expanded
-                            Column(modifier = Modifier.animateContentSize()) {
+                            Column {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -217,10 +217,13 @@ fun CharacterSheet(
                                     }
                                     Text(
                                         text = stringResource(
-                                            if (category == "rezero") {
-                                                R.string.theme_category_rezero
-                                            } else {
-                                                R.string.theme_category_other
+                                            when (category) {
+                                                "rezero" ->
+                                                    R.string.theme_category_rezero
+                                                "shadowslave" ->
+                                                    R.string.theme_category_shadowslave
+                                                else ->
+                                                    R.string.theme_category_other
                                             }
                                         ),
                                         style = MaterialTheme.typography.titleMedium,

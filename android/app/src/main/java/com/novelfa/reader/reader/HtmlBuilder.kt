@@ -363,7 +363,7 @@ object HtmlBuilder {
         // Windows parity: chapter fades in on load (rdrFade .3s).
         sb.append("animation:rdrFade .3s ease-out;}")
         sb.append("@keyframes rdrFade{from{opacity:.3;}to{opacity:1;}}")
-        sb.append("html.rdr-paged .rdr-chap{position:absolute;top:0;right:0;bottom:0;left:0;overflow:hidden;perspective:1400px;}")
+        sb.append("html.rdr-paged .rdr-chap{position:absolute;top:0;right:0;bottom:0;left:0;overflow:hidden;}")
         sb.append(".rdr-strip{position:absolute;top:0;bottom:0;left:0;")
         sb.append("transition:transform .28s ease;}")
         sb.append(".rdr-strip.rdr-notrans{transition:none !important;}")
@@ -1416,7 +1416,7 @@ object HtmlBuilder {
         // 2026-12-14). visibility:hidden keeps layout/geometry
         // (anchors, hit tests on the visible page) untouched.
         for (var wi = 0; wi < pages.length; wi++) {
-            var wv = Math.abs(wi - cur) <= 2 ? '' : 'hidden';
+            var wv = Math.abs(wi - cur) <= 1 ? '' : 'hidden';
             if (pages[wi].el.style.visibility !== wv) {
                 pages[wi].el.style.visibility = wv;
             }
@@ -1438,21 +1438,25 @@ object HtmlBuilder {
             // Transitions off during the frames, or the CSS
             // transition would fight every frame set.
             strip.classList.add('rdr-notrans');
+            strip.style.willChange = 'transform';
             var step = function (now) {
                 var t = Math.min(1, (now - t0) / dur);
                 var e;
                 if (anim === 1) e = 1 - Math.pow(1 - t, 3);
                 else e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
                 curTx = from + (tx - from) * e;
-                var rot = anim === 1 ? Math.sin(Math.PI * t) * 12 * dir : 0;
-                strip.style.transform = 'translate3d(' + curTx + 'px,0,0)' +
-                    (rot ? ' rotateY(' + rot + 'deg)' : '');
+                // Flat slide only: the old rotateY swing under
+                // perspective forced the chapter-wide strip layer
+                // to re-rasterise every frame on weak GPUs — the
+                // returned horizontal-mode lag (2026-12-16).
+                strip.style.transform = 'translate3d(' + curTx + 'px,0,0)';
                 if (t < 1) {
                     turnAnim = requestAnimationFrame(step);
                 } else {
                     turnAnim = 0;
                     curTx = tx;
                     strip.style.transform = 'translate3d(' + tx + 'px,0,0)';
+                    strip.style.willChange = '';
                     strip.classList.remove('rdr-notrans');
                 }
             };

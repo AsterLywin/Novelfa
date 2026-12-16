@@ -74,10 +74,10 @@ class ThemesTest {
     }
 
     @Test
-    fun characterPages_size22() {
-        // 11 character themes (subaru, ram, rem, beatrice, otto, emilia,
-        // julius, gta, echidna, tsugi, reif) x night + day.
-        assertEquals(22, characterPages().size)
+    fun characterPages_size36() {
+        // 18 character themes (11 Re:Zero/other + 7 Shadow Slave)
+        // x night + day.
+        assertEquals(36, characterPages().size)
     }
 
     @Test
@@ -106,7 +106,15 @@ class ThemesTest {
         // Nothing unlocked: secret-only reif/julius stay hidden,
         // the rest keep Aster's category order.
         val locked = CharacterThemes.visibleByCategory { false }
-        assertEquals(listOf("rezero", "other"), locked.map { it.first })
+        assertEquals(
+            listOf("rezero", "shadowslave", "other"),
+            locked.map { it.first }
+        )
+        // Shadow Slave: secret-only throne hidden until unlocked.
+        assertEquals(
+            listOf("sunless", "mongrel", "nephis", "cassie", "effie", "kai"),
+            locked[1].second.map { it.id }
+        )
         assertEquals(
             listOf(
                 "subaru", "ram", "rem", "echidna", "beatrice",
@@ -114,7 +122,7 @@ class ThemesTest {
             ),
             locked[0].second.map { it.id }
         )
-        assertEquals(listOf("gta"), locked[1].second.map { it.id })
+        assertEquals(listOf("gta"), locked[2].second.map { it.id })
         // Everything unlocked: reif and julius join Re:Zero in place.
         val all = CharacterThemes.visibleByCategory { true }
         assertEquals(
@@ -123,6 +131,13 @@ class ThemesTest {
                 "tsugi", "reif", "emilia", "otto", "julius"
             ),
             all[0].second.map { it.id }
+        )
+        assertEquals(
+            listOf(
+                "sunless", "mongrel", "throne", "nephis", "cassie",
+                "effie", "kai"
+            ),
+            all[1].second.map { it.id }
         )
         assertEquals(
             CharacterThemes.All.map { it.id }.toSet(),

@@ -5278,6 +5278,8 @@ internal fun NativeImageBookViewer(
                         }
                     }
                 }
+                // PDF: no comic tap-zone navigation settings.
+                if (!isPdf) {
                 sectionHeader(
                     AppIconKind.Reading,
                     R.string.comic_section_touch_nav,
@@ -5389,6 +5391,7 @@ internal fun NativeImageBookViewer(
                     navigatePan
                 ) { checked ->
                     scope.launch { prefs.setComicNavigatePan(checked) }
+                }
                 }
                 sectionHeader(AppIconKind.Fullscreen, R.string.comic_section_zoom)
                 mihonSwitch(
@@ -5938,6 +5941,8 @@ internal fun NativeImageBookViewer(
                     }
                 }
                 if (isPaged) dimHint(R.string.comic_hint_strip_only)
+                // PDF: no comic image processing (sharpen/filters/crop/upscale).
+                if (!isPdf) {
                 sectionHeader(AppIconKind.Sparkle, R.string.comic_section_image)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -6357,6 +6362,7 @@ internal fun NativeImageBookViewer(
                         }
                     )
                 }
+                }
                 sectionHeader(AppIconKind.Sliders, R.string.comic_section_behavior)
                 // Volume-key turning (default off: volume keys
                 // normally adjust volume, and hijacking them is
@@ -6475,6 +6481,8 @@ internal fun NativeImageBookViewer(
                         )
                     )
                 }
+                // PDF: no per-series comic profiles (2026-12-16 split).
+                if (!isPdf) {
                 sectionHeader(AppIconKind.Bookmark, R.string.comic_section_profile)
                 // Koma per-series profiles: toggle, active-series
                 // badge, and reset (deletes this series' profile;
@@ -6536,6 +6544,7 @@ internal fun NativeImageBookViewer(
                             )
                         }
                     }
+                }
                 }
                 sectionHeader(AppIconKind.Grid, R.string.comic_section_actions)
                 // Actions: one-tap jobs, not settings. Capture
