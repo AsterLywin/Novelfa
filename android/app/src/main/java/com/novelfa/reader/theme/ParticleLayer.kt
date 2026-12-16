@@ -291,7 +291,9 @@ private fun DrawScope.drawSeed(
             val rot = if (p.rotates) {
                 s.spinDir * 360f * (((t + s.t0) / s.spinDur) % 1f)
             } else 0f
-            withTransform({
+            if (type in SHADOW_SLAVE_KINDS) {
+                drawShadowSlaveParticle(s, p, t, glyph, x, y, sizePx, rot, alpha, b1, b2, b3, type)
+            } else withTransform({
                 translate(x, y)
                 rotate(rot, Offset.Zero)
                 scale(k, k, Offset.Zero)
@@ -338,5 +340,104 @@ private fun DrawScope.drawSeed(
                 drawCircle(c, radius = s.size / 2f, center = Offset(x, y))
             }
         }
+    }
+}
+
+/**
+ * Shadow Slave particles, layered like Aster's approved previews
+ * (2026-12-16): soft halo glow, faint trail ghosts behind the
+ * motion, main glyph, brighter inner glyph (~0.6x), white core,
+ * depth alpha variation and a gentle flicker on flames/sparks.
+ * A single flat glyph fill (vc23/vc24) looked nothing like the
+ * previews. Older kinds keep their flat WPF-faithful look.
+ */
+private fun DrawScope.drawShadowSlaveParticle(
+    s: ParticleSeed, p: KindParams, t: Float, glyph: Path,
+    x: Float, y: Float, sizePx: Float, rot: Float, alpha: Float,
+    b1: Color, b2: Color, b3: Color, type: String
+) {
+    // Depth: bigger seeds are nearer — brighter; smaller fade back.
+    val depth = ((s.size - p.sizeMin) / (p.sizeMax - p.sizeMin).coerceAtLeast(1f))
+        .coerceIn(0f, 1f)
+    val a = alpha * (0.55f + 0.45f * depth)
+    if (a <= 0.01f) return
+    val flicker = when (type) {
+        "souls", "whiteflames", "warsparks", "threads" ->
+            1f + 0.13f * sin(2f * PI.toFloat() * t / (2f * s.flickerDur) + s.swayPhase)
+        else -> 1f
+    }
+    val main = fillFor(type, s.colorIdx, b1, b2, b3)
+    // Halo glow.
+    val haloR = sizePx * 0.9f * flicker
+    drawCircle(
+        brush = Brush.radialGradient(
+            0.0f to main.copy(alpha = a * 0.30f),
+            0.55f to main.copy(alpha = a * 0.12f),
+            1.0f to main.copy(alpha = 0f),
+            center = Offset(x, y), radius = haloR
+        ),
+        radius = haloR, center = Offset(x, y)
+    )
+    val dirY = if (p.rising) 1f else -1f // trail sits opposite motion
+    fun layer(cx: Float, cy: Float, scale: Float, color: Color) {
+        withTransform({
+            translate(cx, cy)
+            rotate(rot, Offset.Zero)
+            scale(scale, scale, Offset.Zero)
+            translate(-10f, -10f)
+        }) { drawPath(glyph, color) }
+    }
+    val k = sizePx / 20f * flicker
+    // Trail ghosts.
+    for (i in 3 downTo 1) {
+        layer(
+            x, y + dirY * i * sizePx * 0.30f, k * (1f - i * 0.13f),
+            main.copy(alpha = a * 0.10f)
+        )
+    }
+    // Main glyph.
+    layer(x, y, k, main.copy(alpha = a))
+    // Inner brighter glyph, anchored low for flames (preview look).
+    val innerPivotY = if (type == "souls" || type == "whiteflames") 14f else 10f
+    withTransform({
+        translate(x, y)
+        rotate(rot, Offset.Zero)
+        scale(k, k, Offset.Zero)
+        translate(-10f, -10f)
+        scale(0.6f, 0.6f, Offset(10f, innerPivotY))
+    }) {
+        drawPath(glyph, Color.White.copy(alpha = a * 0.80f))
+        // Detail strokes the flat glyph cannot carry: feather
+        // barbs, crystal/memory-shard facet lines.
+        val detail = main.copy(alpha = a * 0.55f)
+        when (type) {
+            "feathers" -> {
+                drawLine(Color.White.copy(alpha = a * 0.75f),
+                    Offset(10f, 1f), Offset(10f, 19.5f), strokeWidth = 0.7f)
+                for (yy in listOf(6f, 9f, 12f, 15f)) {
+                    drawLine(detail, Offset(10f, yy), Offset(13f, yy - 3f), strokeWidth = 0.55f)
+                    drawLine(detail, Offset(10f, yy), Offset(7f, yy - 3f), strokeWidth = 0.55f)
+                }
+            }
+            "memoryshards", "shards" -> {
+                drawLine(Color.White.copy(alpha = a * 0.65f),
+                    Offset(10f, 0.5f), Offset(10f, 19.5f), strokeWidth = 0.6f)
+                drawLine(detail, Offset(5.5f, 5.5f), Offset(14.5f, 5.5f), strokeWidth = 0.5f)
+            }
+        }
+    }
+    // Bright core where the preview had one.
+    val coreAt = when (type) {
+        "souls", "whiteflames" -> Offset(0f, sizePx * 0.26f)
+        "threads" -> Offset(0f, -sizePx * 0.37f)
+        "warsparks", "memoryshards", "shards" -> Offset.Zero
+        else -> null
+    }
+    if (coreAt != null) {
+        val cr = sizePx * 0.09f * flicker
+        drawCircle(Color.White.copy(alpha = a), radius = cr,
+            center = Offset(x + coreAt.x, y + coreAt.y))
+        drawCircle(Color.White.copy(alpha = a * 0.35f), radius = cr * 2.1f,
+            center = Offset(x + coreAt.x, y + coreAt.y))
     }
 }
