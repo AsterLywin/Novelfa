@@ -228,7 +228,6 @@ class ReaderViewModel(
     private var fontFaceCacheKey: Triple<String, List<File>, List<File>>? = null
     private var fontFaceCacheValue: String = ""
 
-    @Synchronized
     // Synchronized: the background paginator now builds chapter
     // HTML from two IO workers at once.
     @Synchronized
