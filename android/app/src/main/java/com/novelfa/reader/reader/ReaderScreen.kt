@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -53,7 +54,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
-import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
@@ -66,9 +66,12 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -392,6 +395,13 @@ fun ReaderScreen(
     // must not change the fingerprint (2026-12-13).
     var fullscreenUi by rememberSaveable { mutableStateOf(false) }
     var spacingOpen by remember { mutableStateOf(false) }
+    // ReadEra-style chrome (layout reference only; Novelfa theme):
+    // gear settings panel, collapsible brightness row, overflow menu,
+    // and the bottom progress-slider seek position while dragging.
+    var settingsPanelOpen by remember { mutableStateOf(false) }
+    var brightnessRowOpen by rememberSaveable { mutableStateOf(true) }
+    var overflowOpen by remember { mutableStateOf(false) }
+    var seekFraction by remember { mutableStateOf<Float?>(null) }
     // Smart reading prefs (upstream SmartSettings): collected here so
     // the engine, the eye-care overlay and the ETA all read the same
     // values; the settings screen writes them.
@@ -2864,6 +2874,36 @@ fun ReaderScreen(
             }
         }
 
+
+        // Chrome page numbers (top subtitle + bottom bar): the same
+        // book-wide numbers the in-page pill shows, computed once
+        // here so both bars agree. Chapter-local fallback in paged
+        // mode; vertical shows nothing until heights calibrate.
+        val chromePageNumbers: BookPageNumbers? = run {
+            val v = vm
+            when {
+                v == null -> null
+                modeNow == ReadingMode.PAGED_HORIZONTAL -> {
+                    if (pagedPageCount <= 0 || pagedPage !in 1..pagedPageCount) null
+                    else estimateWeights?.let { w ->
+                        bookPageNumbers(pagedCountsForPill, w, v.index, pagedPage)
+                    } ?: BookPageNumbers(pagedPage, pagedPageCount, true)
+                }
+                else -> verticalSection?.let { sec ->
+                    val viewportH = canonicalViewport?.second?.toFloat() ?: 0f
+                    estimateWeights?.let { w ->
+                        verticalBookPageNumbers(
+                            verticalCountsForPill, w, sec.chapter, sec.fraction, viewportH
+                        )
+                    }
+                }
+            }
+        }
+        // Live spacing apply for the settings panel steppers: the
+        // exact path SpacingDialog's Apply used (persist + JS style
+        // update + rebuild), so the panel changes nothing about how
+        // spacing is stored or restored.
+
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
             containerColor = Color.Transparent,
@@ -2875,51 +2915,202 @@ fun ReaderScreen(
                 val bookmarked = v?.index?.let { idx ->
                     textBookmarks.any { it.chapter == idx }
                 } == true
+                // ReadEra layout, Novelfa style: icon row, then book
+                // title + section/page subtitle, then the collapsible
+                // brightness row. All colors/shapes/typography come
+                // from the Novelfa (character) theme.
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .statusBarsPadding()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { closeReader() }) {
+                            AppIcon(
+                                if (faUi) AppIconKind.ArrowForward else AppIconKind.ArrowBack,
+                                tint = MaterialTheme.colorScheme.onSurface, size = 20.dp
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        // No TTS in Novelfa: auto-scroll takes the
+                        // speaker slot (play/pause the existing engine).
+                        IconButton(
+                            onClick = {
+                                if (autoScrollRunning) {
+                                    autoScrollRunning = false
+                                } else {
+                                    if (smartAutoScrollMode == "off") {
+                                        scope.launch { prefs.setSmartAutoScrollMode("smooth") }
+                                    }
+                                    autoScrollRunning = true
+                                }
+                            },
+                            enabled = v != null,
+                            modifier = Modifier.semantics {
+                                contentDescription = "auto-scroll"
+                            }
+                        ) {
+                            AppIcon(
+                                if (autoScrollRunning) AppIconKind.Pause else AppIconKind.Play,
+                                tint = if (autoScrollRunning) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurface,
+                                size = 19.dp
+                            )
+                        }
+                        IconButton(onClick = { searchOpen = true }, enabled = v != null) {
+                            AppIcon(AppIconKind.Search, tint = MaterialTheme.colorScheme.onSurface, size = 19.dp)
+                        }
+                        IconButton(
+                            onClick = { scope.launch { drawerState.open() } },
+                            enabled = v != null
+                        ) {
+                            AppIcon(AppIconKind.List, tint = MaterialTheme.colorScheme.onSurface, size = 19.dp)
+                        }
+                        IconButton(onClick = { settingsPanelOpen = true }, enabled = v != null) {
+                            AppIcon(AppIconKind.Gear, tint = MaterialTheme.colorScheme.onSurface, size = 20.dp)
+                        }
+                        Box {
+                            IconButton(onClick = { overflowOpen = true }) {
+                                AppIcon(AppIconKind.DotsVertical, tint = MaterialTheme.colorScheme.onSurface, size = 19.dp)
+                            }
+                            DropdownMenu(
+                                expanded = overflowOpen,
+                                onDismissRequest = { overflowOpen = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.reader_fullscreen)) },
+                                    onClick = { overflowOpen = false; fullscreenUi = true }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.reader_bookmarks)) },
+                                    onClick = { overflowOpen = false; bookmarksOpen = true }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.quotes_title)) },
+                                    onClick = { overflowOpen = false; quotesOpen = true }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.spacing_settings)) },
+                                    onClick = { overflowOpen = false; spacingOpen = true }
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = v?.bookTitle?.takeIf { it.isNotBlank() } ?: "",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                    val subtitle = when {
+                        v == null -> ""
+                        chromePageNumbers != null -> stringResource(
+                            R.string.reader_section_page,
+                            v.index + 1, chromePageNumbers.page, chromePageNumbers.total
+                        ).localizedDigits(faUi)
+                        else -> stringResource(
+                            R.string.reader_section_of, v.index + 1, v.chapters.size
+                        ).localizedDigits(faUi)
+                    }
+                    if (subtitle.isNotEmpty()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+                        )
+                    }
+                    if (brightnessRowOpen) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier.size(28.dp).clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "A",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                            Slider(
+                                value = smartBrightness.toFloat(),
+                                onValueChange = {
+                                    scope.launch { prefs.setSmartBrightness(it.roundToInt()) }
+                                },
+                                valueRange = 45f..100f,
+                                modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+                                    .semantics { contentDescription = "reader brightness" }
+                            )
+                            IconButton(onClick = { brightnessRowOpen = false }) {
+                                AppIcon(
+                                    AppIconKind.ChevronDown,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 18.dp
+                                )
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable { brightnessRowOpen = true }
+                                .padding(horizontal = 12.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AppIcon(
+                                AppIconKind.Sun,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 16.dp
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                stringResource(R.string.smart_brightness),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                }
+            },
+            bottomBar = {
+                if (!fullscreenUi) {
+                val v = vm
+                @Suppress("UNUSED_EXPRESSION")
+                rev
+                val bookmarked = v?.index?.let { idx ->
+                    textBookmarks.any { it.chapter == idx }
+                } == true
                 val bookmarkDescription = stringResource(
                     if (bookmarked) R.string.reader_bookmark_remove
                     else R.string.reader_bookmark_add
                 )
-                TopAppBar(
-                    // No title text: with seven action icons in the bar
-                    // the "section X of Y" label was squeezed into an
-                    // unreadable vertical wrap next to the drawer button
-                    // (removed at Aster's request, both languages).
-                    title = {},
-                    navigationIcon = {
-                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                            AppIcon(AppIconKind.List, tint = LocalContentColor.current, size = 19.dp)
-                        }
-                    },
-                    actions = {
-                        // Reading layout mode (replaces the old continuous
-                        // toggle): ⇄ horizontal paging, ↕ vertical-continuous.
-                        IconButton(onClick = { modeOpen = true }, enabled = vm != null) {
-                            AppIcon(
-                                if (modeNow == ReadingMode.PAGED_HORIZONTAL) AppIconKind.Pages
-                                else AppIconKind.Scroll,
-                                tint = LocalContentColor.current,
-                                size = 19.dp
-                            )
-                        }
-                        IconButton(onClick = { themeOpen = true }, enabled = vm != null) {
-                            ContrastIcon(tint = LocalContentColor.current, size = 19.dp)
-                        }
-                        IconButton(onClick = { fontOpen = true }, enabled = vm != null) {
-                            AppIcon(AppIconKind.Font, tint = LocalContentColor.current, size = 17.dp)
-                        }
-                        IconButton(onClick = { searchOpen = true }, enabled = vm != null) {
-                            AppIcon(AppIconKind.Search, tint = LocalContentColor.current, size = 18.dp)
-                        }
-                        // Bookmark toggle for the current chapter
-                        // (native viewer parity: filled when this
-                        // chapter is bookmarked, outline+plus
-                        // otherwise). One tap toggles; the list lives
-                        // in the section drawer. The description
-                        // names the action the tap will do, like the
-                        // viewer's bookmark button.
+                // ReadEra layout, Novelfa style: bookmark / prev /
+                // page X of Y / next / mode, then the progress slider
+                // with one tick per section. Seeking jumps to that
+                // section through the existing gotoChapter path.
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         IconButton(
                             onClick = { toggleCurrentBookmark() },
-                            enabled = vm != null,
+                            enabled = v != null,
                             modifier = Modifier.semantics {
                                 contentDescription = bookmarkDescription
                             }
@@ -2927,140 +3118,94 @@ fun ReaderScreen(
                             AppIcon(
                                 if (bookmarked) AppIconKind.BookmarkCheck
                                 else AppIconKind.Bookmark,
-                                tint = if (bookmarked) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    LocalContentColor.current
-                                },
-                                size = 18.dp
+                                tint = if (bookmarked) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurface,
+                                size = 19.dp
                             )
                         }
-                        IconButton(onClick = { fullscreenUi = true }, enabled = vm != null) {
-                            AppIcon(AppIconKind.Fullscreen, tint = LocalContentColor.current, size = 17.dp)
+                        IconButton(
+                            onClick = { v?.let { jumpChapter(it, -1) } },
+                            enabled = v != null && v.index > 0,
+                            modifier = Modifier.semantics {
+                                contentDescription = "previous"
+                            }
+                        ) {
+                            AppIcon(
+                                if (faUi) AppIconKind.ChevronForward else AppIconKind.ChevronBack,
+                                tint = MaterialTheme.colorScheme.onSurface, size = 19.dp
+                            )
                         }
-                        IconButton(onClick = { closeReader() }) {
-                            AppIcon(AppIconKind.Close, tint = LocalContentColor.current, size = 16.dp)
+                        Text(
+                            text = chromePageNumbers?.let { n ->
+                                if (n.exact) stringResource(R.string.page_indicator, n.page, n.total)
+                                else stringResource(R.string.page_indicator_approx, n.page, n.total)
+                            }?.localizedDigits(faUi) ?: "",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { v?.let { jumpChapter(it, 1) } },
+                            enabled = v != null && v.index < v.chapters.size - 1,
+                            modifier = Modifier.semantics {
+                                contentDescription = "next"
+                            }
+                        ) {
+                            AppIcon(
+                                if (faUi) AppIconKind.ChevronBack else AppIconKind.ChevronForward,
+                                tint = MaterialTheme.colorScheme.onSurface, size = 19.dp
+                            )
+                        }
+                        IconButton(onClick = { modeOpen = true }, enabled = v != null) {
+                            AppIcon(
+                                AppIconKind.Rotate,
+                                tint = MaterialTheme.colorScheme.onSurface, size = 19.dp
+                            )
                         }
                     }
-                )
-                }
-            },
-            bottomBar = {
-                if (!fullscreenUi) {
-                val v = vm
-                BottomAppBar {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Paged (horizontal) mode: chapter jumps happen
-                        // by turning past the chapter's edges (tap zones,
-                        // swipe, drag) and via the chapter drawer, so the
-                        // Previous/Next section buttons are replaced by
-                        // those gestures here. Vertical mode keeps them.
-                        if (modeNow != ReadingMode.PAGED_HORIZONTAL) {
-                        // Flexible width, never fixed: this Row used to
-                        // measure both section buttons at full
-                        // intrinsic width with no weight, so on a
-                        // narrow screen — or with the longer English
-                        // labels ("Previous section" / "Next section"
-                        // vs "بخش قبلی" / "بخش بعدی") — the row
-                        // overflowed past its end edge and pushed −A,
-                        // the size box, +A and spacing off-screen
-                        // (right edge in LTR, left edge in RTL). With
-                        // weight(1f, fill = false) the buttons take
-                        // only the space left after the fixed font
-                        // controls (a Row measures fixed children
-                        // first), and their text ellipsizes instead
-                        // of pushing anything out — on wide screens
-                        // they still keep natural size and even
-                        // spacing.
-                        TextButton(
-                            modifier = Modifier.weight(1f, fill = false),
-                            onClick = {
-                                val vv = vm ?: return@TextButton
-                                jumpChapter(vv, -1)
-                            },
-                            enabled = v != null && v.index > 0
-                        ) {
-                            Text(
-                                stringResource(R.string.previous_chapter),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                    val chapterCount = v?.chapters?.size ?: 0
+                    val progress = seekFraction ?: if (chapterCount > 1 && v != null) {
+                        val within = if (modeNow == ReadingMode.PAGED_HORIZONTAL) {
+                            if (pagedPageCount > 0) (pagedPage - 1).toFloat() / pagedPageCount else 0f
+                        } else {
+                            verticalSection?.takeIf { it.chapter == v.index }?.fraction ?: 0f
                         }
-                        TextButton(
-                            modifier = Modifier.weight(1f, fill = false),
-                            onClick = {
-                                val vv = vm ?: return@TextButton
-                                jumpChapter(vv, 1)
-                            },
-                            enabled = v != null && v.index < v.chapters.size - 1
-                        ) {
-                            Text(
-                                stringResource(R.string.next_chapter),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        }
-                        TextButton(
-                            onClick = {
-                                scope.launch {
-                                    val vv = vm ?: return@launch
-                                    if (vv.fontSize <= 10) {
-                                        snackbar.showSnackbar(fontMinMsg)
-                                    } else {
-                                        vv.changeFontSize(-2)
-                                        pageHtml = vv.html
-                                        rev++
-                                    }
-                                }
-                            },
-                            enabled = v != null
-                        ) { Text("−A") }
-                        // Numeric size box between −A and +A (WPF txtFontSize
-                        // parity): shows the current size, tap to type one.
-                        // A typed value outside 10..72 is reported (not
-                        // silently snapped): the ViewModel still clamps as
-                        // a safety net, but the user now knows the limit.
-                        FontSizeBox(
-                            fontSize = v?.fontSize ?: 18,
-                            enabled = v != null,
-                            onCommit = { size ->
-                                scope.launch {
-                                    val vv = vm ?: return@launch
-                                    if (size < 10) {
-                                        snackbar.showSnackbar(fontMinMsg)
-                                    } else if (size > 72) {
-                                        snackbar.showSnackbar(fontMaxMsg)
-                                    }
-                                    vv.setFontSize(size)
-                                    pageHtml = vv.html
-                                    rev++
+                        ((v.index + within.coerceIn(0f, 1f)) / (chapterCount - 1))
+                            .coerceIn(0f, 1f)
+                    } else 0f
+                    Box(modifier = Modifier.fillMaxWidth().height(28.dp)) {
+                        val tickColor = MaterialTheme.colorScheme.outlineVariant
+                        Canvas(modifier = Modifier.fillMaxWidth().height(28.dp)) {
+                            if (chapterCount > 1) {
+                                for (i in 0 until chapterCount) {
+                                    val x = size.width * i / (chapterCount - 1)
+                                    drawLine(
+                                        color = tickColor,
+                                        start = Offset(x, size.height / 2 - 5f),
+                                        end = Offset(x, size.height / 2 + 5f),
+                                        strokeWidth = 2f
+                                    )
                                 }
                             }
-                        )
-                        TextButton(
-                            onClick = {
-                                scope.launch {
-                                    val vv = vm ?: return@launch
-                                    if (vv.fontSize >= 72) {
-                                        snackbar.showSnackbar(fontMaxMsg)
-                                    } else {
-                                        vv.changeFontSize(2)
-                                        pageHtml = vv.html
-                                        rev++
+                        }
+                        Slider(
+                            value = progress,
+                            onValueChange = { seekFraction = it },
+                            onValueChangeFinished = {
+                                val frac = seekFraction
+                                seekFraction = null
+                                if (frac != null && v != null && chapterCount > 1) {
+                                    val target = (frac * (chapterCount - 1)).roundToInt()
+                                        .coerceIn(0, chapterCount - 1)
+                                    if (target != v.index) {
+                                        scope.launch { gotoChapter(v, target) }
                                     }
                                 }
                             },
-                            enabled = v != null
-                        ) { Text("+A") }
-                        TextButton(
-                            onClick = { spacingOpen = true },
-                            enabled = v != null
-                        ) { AppIcon(AppIconKind.Spacing, tint = LocalContentColor.current, size = 19.dp) }
+                            enabled = v != null && chapterCount > 1,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
                 }
@@ -4110,6 +4255,408 @@ fun ReaderScreen(
             onSaved = {},
             onFailed = {}
         )
+    }
+
+
+    // Gear settings panel (ReadEra layout reference, Novelfa style):
+    // one card of rows — label + current value, dropdown rows expand
+    // inline, steppers/toggle apply live through the existing
+    // setters. Only settings Novelfa actually has: no text-align,
+    // text-direction or font-weight rows (no such prefs exist).
+    if (settingsPanelOpen) {
+        val v = vm
+        if (v != null) {
+            @Suppress("UNUSED_EXPRESSION")
+            rev
+            var expandedRow by remember { mutableStateOf<String?>(null) }
+            var panelFamilies by remember { mutableStateOf(emptyList<String>()) }
+            var lastMargin by remember {
+                mutableIntStateOf(v.sideMargin.takeIf { it > 0 } ?: 24)
+            }
+            LaunchedEffect(settingsPanelOpen) {
+                panelFamilies = withContext(Dispatchers.IO) {
+                    FontStore(context).list()
+                        .map { it.nameWithoutExtension }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                }
+            }
+            val allThemes = remember { Themes.ALL + characterPages() }
+            Dialog(onDismissRequest = { settingsPanelOpen = false }) {
+                Card(
+                    shape = MaterialTheme.shapes.extraLarge,
+                    colors = androidx.compose.material3.CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    ),
+                    modifier = Modifier.fillMaxWidth().widthIn(max = 360.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = 640.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            stringResource(R.string.reader_settings_title),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        )
+
+                        @Composable
+                        fun panelRow(
+                            key: String,
+                            label: String,
+                            value: String,
+                            content: @Composable () -> Unit
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.large)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth()
+                                        .clickable {
+                                            expandedRow = if (expandedRow == key) null else key
+                                        },
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            value,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    AppIcon(
+                                        AppIconKind.ChevronDown,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        size = 18.dp
+                                    )
+                                }
+                                if (expandedRow == key) content()
+                            }
+                        }
+
+                        @Composable
+                        fun optionRow(label: String, selected: Boolean, onClick: () -> Unit) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth()
+                                    .clickable { onClick() }
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (selected) {
+                                    AppIcon(
+                                        AppIconKind.Check,
+                                        tint = MaterialTheme.colorScheme.primary, size = 16.dp
+                                    )
+                                }
+                            }
+                        }
+
+                        @Composable
+                        fun stepperRow(
+                            label: String,
+                            value: String,
+                            onMinus: () -> Unit,
+                            onPlus: () -> Unit
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.large)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        value,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                IconButton(onClick = onMinus) {
+                                    AppIcon(
+                                        AppIconKind.Minus,
+                                        tint = MaterialTheme.colorScheme.onSurface, size = 18.dp
+                                    )
+                                }
+                                IconButton(onClick = onPlus) {
+                                    AppIcon(
+                                        AppIconKind.Plus,
+                                        tint = MaterialTheme.colorScheme.onSurface, size = 18.dp
+                                    )
+                                }
+                            }
+                        }
+
+                        panelRow(
+                            "mode",
+                            stringResource(R.string.reader_page_turn),
+                            stringResource(
+                                if (modeNow == ReadingMode.PAGED_HORIZONTAL) R.string.mode_horizontal
+                                else R.string.mode_vertical_continuous
+                            )
+                        ) {
+                            optionRow(
+                                stringResource(R.string.mode_horizontal),
+                                modeNow == ReadingMode.PAGED_HORIZONTAL
+                            ) { setMode(ReadingMode.PAGED_HORIZONTAL); expandedRow = null }
+                            optionRow(
+                                stringResource(R.string.mode_vertical_continuous),
+                                modeNow == ReadingMode.CONTINUOUS_VERTICAL
+                            ) { setMode(ReadingMode.CONTINUOUS_VERTICAL); expandedRow = null }
+                        }
+
+                        panelRow(
+                            "theme",
+                            stringResource(R.string.reader_color_mode),
+                            ReaderViewModel.themeDisplayName(v.theme.key, !faUi)
+                        ) {
+                            Column(
+                                modifier = Modifier.heightIn(max = 220.dp)
+                                    .verticalScroll(rememberScrollState())
+                            ) {
+                                allThemes.forEach { t ->
+                                    optionRow(
+                                        ReaderViewModel.themeDisplayName(t.key, !faUi),
+                                        t.key == v.theme.key
+                                    ) {
+                                        scope.launch {
+                                            if (v.applyTheme(t)) {
+                                                pageHtml = v.html
+                                                pageBase = v.baseUrl
+                                                rev++
+                                                withContext(Dispatchers.IO) {
+                                                    prefs.setReaderTheme(bookId, t.key)
+                                                }
+                                            } else {
+                                                snackbar.showSnackbar(themeErr)
+                                            }
+                                        }
+                                        expandedRow = null
+                                    }
+                                }
+                            }
+                        }
+
+                        panelRow(
+                            "font",
+                            stringResource(R.string.reader_font_type),
+                            v.fontFamily.ifBlank { stringResource(R.string.reader_font_default) }
+                        ) {
+                            if (panelFamilies.isEmpty()) {
+                                Text(
+                                    stringResource(R.string.reader_no_fonts),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 8.dp)
+                                )
+                            } else {
+                                Column(
+                                    modifier = Modifier.heightIn(max = 220.dp)
+                                        .verticalScroll(rememberScrollState())
+                                ) {
+                                    panelFamilies.forEach { family ->
+                                        optionRow(family, family == v.fontFamily) {
+                                            scope.launch {
+                                                val files = withContext(Dispatchers.IO) {
+                                                    FontStore(context).list().filter {
+                                                        it.nameWithoutExtension.contains(
+                                                            family, ignoreCase = true
+                                                        )
+                                                    }
+                                                }
+                                                if (v.changeFontFamily(family, files)) {
+                                                    pageHtml = v.html
+                                                    pageBase = v.baseUrl
+                                                    rev++
+                                                }
+                                            }
+                                            expandedRow = null
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        stepperRow(
+                            stringResource(R.string.reader_font_size),
+                            v.fontSize.toString().localizedDigits(faUi),
+                            onMinus = {
+                                scope.launch {
+                                    if (v.fontSize <= 10) snackbar.showSnackbar(fontMinMsg)
+                                    else { v.changeFontSize(-2); pageHtml = v.html; rev++ }
+                                }
+                            },
+                            onPlus = {
+                                scope.launch {
+                                    if (v.fontSize >= 72) snackbar.showSnackbar(fontMaxMsg)
+                                    else { v.changeFontSize(2); pageHtml = v.html; rev++ }
+                                }
+                            }
+                        )
+
+                        stepperRow(
+                            stringResource(R.string.line_spacing),
+                            String.format(Locale.US, "%.1f", v.lineHeight).localizedDigits(faUi),
+                            onMinus = {
+                                scope.launch { v.applySpacing((v.lineHeight - 0.1).coerceIn(1.2, 3.0), v.sideMargin, v.paragraphSpacing
+                                ); webView?.updateSpacingJs(v.spacingCss()); webView?.updatePagedStyleJs(v.pagedCss()); pageHtml = v.html; rev++ }
+                            },
+                            onPlus = {
+                                scope.launch { v.applySpacing((v.lineHeight + 0.1).coerceIn(1.2, 3.0), v.sideMargin, v.paragraphSpacing
+                                ); webView?.updateSpacingJs(v.spacingCss()); webView?.updatePagedStyleJs(v.pagedCss()); pageHtml = v.html; rev++ }
+                            }
+                        )
+
+                        stepperRow(
+                            stringResource(R.string.paragraph_spacing),
+                            String.format(Locale.US, "%.1f", v.paragraphSpacing)
+                                .localizedDigits(faUi),
+                            onMinus = {
+                                scope.launch { v.applySpacing(v.lineHeight, v.sideMargin, (v.paragraphSpacing - 0.1).coerceIn(0.0, 2.5)); webView?.updateSpacingJs(v.spacingCss()); webView?.updatePagedStyleJs(v.pagedCss()); pageHtml = v.html; rev++ }
+                            },
+                            onPlus = {
+                                scope.launch { v.applySpacing(v.lineHeight, v.sideMargin, (v.paragraphSpacing + 0.1).coerceIn(0.0, 2.5)); webView?.updateSpacingJs(v.spacingCss()); webView?.updatePagedStyleJs(v.pagedCss()); pageHtml = v.html; rev++ }
+                            }
+                        )
+
+                        panelRow(
+                            "footnote",
+                            stringResource(R.string.footnote_display),
+                            stringResource(
+                                if (v.footnotePopup) R.string.footnote_display_popup
+                                else R.string.footnote_display_navigate
+                            )
+                        ) {
+                            optionRow(
+                                stringResource(R.string.footnote_display_popup),
+                                v.footnotePopup
+                            ) {
+                                scope.launch { applyFootnoteDisplay(v, true) }
+                                expandedRow = null
+                            }
+                            optionRow(
+                                stringResource(R.string.footnote_display_navigate),
+                                !v.footnotePopup
+                            ) {
+                                scope.launch { applyFootnoteDisplay(v, false) }
+                                expandedRow = null
+                            }
+                        }
+
+                        panelRow(
+                            "autoscroll",
+                            stringResource(R.string.smart_autoscroll),
+                            stringResource(
+                                when (smartAutoScrollMode) {
+                                    "step" -> R.string.smart_autoscroll_step
+                                    "smooth" -> R.string.smart_autoscroll_smooth
+                                    else -> R.string.smart_autoscroll_off
+                                }
+                            )
+                        ) {
+                            optionRow(
+                                stringResource(R.string.smart_autoscroll_off),
+                                smartAutoScrollMode == "off"
+                            ) {
+                                scope.launch { prefs.setSmartAutoScrollMode("off") }
+                                autoScrollRunning = false
+                                expandedRow = null
+                            }
+                            optionRow(
+                                stringResource(R.string.smart_autoscroll_step),
+                                smartAutoScrollMode == "step"
+                            ) {
+                                scope.launch { prefs.setSmartAutoScrollMode("step") }
+                                autoScrollRunning = true
+                                expandedRow = null
+                            }
+                            optionRow(
+                                stringResource(R.string.smart_autoscroll_smooth),
+                                smartAutoScrollMode == "smooth"
+                            ) {
+                                scope.launch { prefs.setSmartAutoScrollMode("smooth") }
+                                autoScrollRunning = true
+                                expandedRow = null
+                            }
+                            etaMinutes?.let { mins ->
+                                if (mins > 0) {
+                                    Text(
+                                        stringResource(R.string.smart_eta_section, mins)
+                                            .localizedDigits(faUi),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth()
+                                .clip(MaterialTheme.shapes.large)
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                stringResource(R.string.reader_page_margin),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Switch(
+                                checked = v.sideMargin > 0,
+                                onCheckedChange = { on ->
+                                    if (on) {
+                                        scope.launch { v.applySpacing(v.lineHeight, lastMargin, v.paragraphSpacing
+                                        ); webView?.updateSpacingJs(v.spacingCss()); webView?.updatePagedStyleJs(v.pagedCss()); pageHtml = v.html; rev++ }
+                                    } else {
+                                        if (v.sideMargin > 0) lastMargin = v.sideMargin
+                                        scope.launch { v.applySpacing(v.lineHeight, 0, v.paragraphSpacing
+                                        ); webView?.updateSpacingJs(v.spacingCss()); webView?.updatePagedStyleJs(v.pagedCss()); pageHtml = v.html; rev++ }
+                                    }
+                                }
+                            )
+                        }
+
+                        TextButton(
+                            onClick = {
+                                scope.launch { v.applySpacing(1.8, 24, 0.0); webView?.updateSpacingJs(v.spacingCss()); webView?.updatePagedStyleJs(v.pagedCss()); pageHtml = v.html; rev++ }
+                            },
+                            modifier = Modifier.align(Alignment.End)
+                        ) {
+                            Text(stringResource(R.string.reset_to_default))
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if (spacingOpen) {

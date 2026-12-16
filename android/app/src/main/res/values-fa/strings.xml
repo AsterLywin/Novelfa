@@ -669,4 +669,13 @@
     <string name="widget_rank">رتبه: %1$s</string>
     <string name="widget_action_library">کتابخانه</string>
     <string name="widget_action_stats">آمار</string>
+    <string name="reader_section_page">بخش %1$d · صفحه %2$d از %3$d</string>
+    <string name="reader_section_of">بخش %1$d از %2$d</string>
+    <string name="reader_page_turn">ورق زدن صفحه</string>
+    <string name="reader_color_mode">حالت رنگ</string>
+    <string name="reader_font_type">نوع فونت</string>
+    <string name="reader_font_default">پیش‌فرض</string>
+    <string name="reader_font_size">سایز فونت</string>
+    <string name="reader_page_margin">حاشیه‌ی صفحه</string>
+    <string name="reader_fullscreen">تمام‌صفحه</string>
 </resources>

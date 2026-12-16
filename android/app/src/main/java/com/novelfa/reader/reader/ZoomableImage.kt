@@ -295,6 +295,12 @@ fun ZoomablePageContainer(
     // so the fractions come from the box's window position
     // plus the tap inside it, over the screen size.
     onTap: (Float, Float) -> Unit = { _, _ -> },
+    // Live zoom scale report for the viewer's Koma-style
+    // percent badge: fired on every scale change (pinch,
+    // double-tap animation, reset). Null = nobody listening
+    // (strip items: the viewer observes the shared strip
+    // state itself).
+    onZoomScale: ((Float) -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     // Plain state, not Animatable, for the gesture loop: the
@@ -321,6 +327,13 @@ fun ZoomablePageContainer(
     // on the shared state in strips without knowing it.
     val zoomStateHolder = externalZoomState ?: ownZoomState
     var zoomState by zoomStateHolder
+    // Latest badge callback: the effect below is keyed on the
+    // scale only, so it must not capture a stale lambda (the
+    // viewer's current-page gate changes as pages turn).
+    val onZoomScaleState = rememberUpdatedState(onZoomScale)
+    LaunchedEffect(zoomState.scale) {
+        onZoomScaleState.value?.invoke(zoomState.scale)
+    }
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
     var zoomAnimTarget by remember(sessionKey, zoomPageId) {
         mutableStateOf<ZoomAnimTarget?>(null)

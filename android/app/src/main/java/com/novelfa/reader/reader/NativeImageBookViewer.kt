@@ -1181,6 +1181,11 @@ internal fun NativeImageBookViewer(
     // original complaint all over again. Paged mode keeps its
     // own per-box states and is untouched.
     val stripZoomState = remember(book.id) { mutableStateOf(PageZoomState(pageId = "strip")) }
+    // Koma-style live zoom percent badge: paged mode's scale
+    // lives per page box, so the current page reports it up
+    // through NativePageItem; strip mode reads the shared
+    // stripZoomState directly in the badge.
+    var pagedZoomScale by remember(book.id) { mutableFloatStateOf(1f) }
     val pagerState = rememberPagerState(
         initialPage = initialPage,
         pageCount = { pagerPageCount }
@@ -2794,6 +2799,13 @@ internal fun NativeImageBookViewer(
                                     )
                                 },
                                 onNavigatePan = { handleNavigatePan() },
+                                onZoomScale = { scale ->
+                                    // Current page, plus its dual
+                                    // partner half when spread.
+                                    if (page == currentPage ||
+                                        (dualPage && page == currentPage + 1)
+                                    ) pagedZoomScale = scale
+                                },
                                 sessionKey = book.id,
                                 slotKey = pagerIdx,
                                 activeSlotKey = pagerState.currentPage,
@@ -3683,6 +3695,21 @@ internal fun NativeImageBookViewer(
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             )
         }
+        // Koma-style live zoom percent badge, top-centre:
+        // visible while pinch / double-tap zoom is moving and
+        // for a beat after it settles, then fades out. The
+        // scale is read through a provider lambda so pinch
+        // frames recompose only the badge, never the viewer.
+        ZoomPercentBadge(
+            scaleProvider = {
+                if (isPaged) pagedZoomScale else stripZoomState.value.scale
+            },
+            displayMultiplier = if (isPaged) zoomFactors[zoomIndex] else 1f,
+            faUi = faUi,
+            modifier = Modifier.align(Alignment.TopCenter)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(top = 76.dp)
+        )
         // Koma showStatusOverlay: while immersive (chrome
         // hidden), a small time + battery readout in the top
         // corner replaces the hidden system status bar.
@@ -6550,5 +6577,62 @@ internal fun NativeImageBookViewer(
             }
             }
         }
+    }
+}
+
+/**
+ * Koma-style live zoom percentage pill: shows the current
+ * zoom while it is changing (pinch / double-tap animation)
+ * and for ~800ms after it settles, then fades. Returning to
+ * 100% shows briefly and hides the same way; a steady 100%
+ * (opening the book, turning to an unzoomed page) never
+ * flashes. [scaleProvider] is read inside this composable
+ * only, so pinch frames recompose the pill alone.
+ * [displayMultiplier] folds the sheet's zoom step into the
+ * shown percent in paged mode.
+ */
+@Composable
+private fun ZoomPercentBadge(
+    scaleProvider: () -> Float,
+    displayMultiplier: Float,
+    faUi: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val scale = scaleProvider()
+    var visible by remember { mutableStateOf(false) }
+    var lastScale by remember { mutableFloatStateOf(1f) }
+    LaunchedEffect(scale) {
+        val changed = kotlin.math.abs(scale - lastScale) > 0.001f
+        val wasZoomed = lastScale > 1.001f
+        lastScale = scale
+        if (changed && (scale > 1.001f || wasZoomed)) {
+            visible = true
+            delay(800)
+            visible = false
+        }
+    }
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = fadeIn(tween(120)),
+        exit = fadeOut(tween(300))
+    ) {
+        val pct = kotlin.math.round(scale * displayMultiplier * 100f).toInt()
+        Text(
+            text = "\u2066$pct%\u2069".localizedDigits(faUi),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+                .background(
+                    MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
+                    RoundedCornerShape(50)
+                )
+                .border(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant,
+                    RoundedCornerShape(50)
+                )
+                .padding(horizontal = 14.dp, vertical = 6.dp)
+        )
     }
 }

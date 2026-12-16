@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.flow.first
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -324,6 +325,7 @@ internal fun CropEditorDialog(
                         ) {
                             Image(
                                 bitmap = bmp.asImageBitmap(),
+                                filterQuality = FilterQuality.High,
                                 contentDescription = null,
                                 contentScale = ContentScale.FillBounds,
                                 modifier = Modifier.fillMaxSize()
@@ -474,6 +476,7 @@ internal fun PageThumbnail(
     if (bmp != null && !bmp.isRecycled) {
         Image(
             bitmap = bmp.asImageBitmap(),
+                                filterQuality = FilterQuality.High,
             contentDescription = null,
             contentScale = contentScale,
             modifier = modifier.background(Color(0xFF1E1E1E))
@@ -821,6 +824,9 @@ internal fun NativePageItem(
     effectiveRtl: Boolean = true,
     tapActionFor: (Float, Float) -> Int = { _, _ -> 0 },
     onNavigatePan: () -> Unit = {},
+    // Live zoom scale report, handed to ZoomablePageContainer
+    // for the viewer's percent badge (paged mode).
+    onZoomScale: ((Float) -> Unit)? = null,
     // Per-page-box finger zoom (see ZoomablePageContainer):
     // a paged box remembers its own zoom state, and a strip
     // box renders the ONE shared strip state the viewer owns
@@ -1179,14 +1185,40 @@ internal fun NativePageItem(
                     // Oversized targets keep the native bitmap
                     // for the GPU path, exactly like oversized
                     // sources.
-                    if (current.width.toLong() * current.height <= MAX_SOFTWARE_PIXELS &&
-                        targetW.toLong() * targetH <= MAX_SOFTWARE_PIXELS &&
-                        current.width != targetW
+                    // Clarity vs Koma/ComicScreen: they keep the
+                    // native bitmap (tile decode), so pinch zoom
+                    // shows real pixels. Resizing a 1600px manga
+                    // page down to the 1080px slot threw away a
+                    // third of its detail before display and
+                    // every zoom after that upscaled the 1080px
+                    // copy — the softness report. A page within
+                    // 1.5x of the slot now stays native (GPU
+                    // bilinear+High filter handles the small
+                    // downscale); only much larger pages box-
+                    // downscale, and then to 1.5x the slot, not
+                    // 1x, keeping zoom headroom.
+                    val keepNative = current.width > targetW &&
+                        current.width.toLong() * 2 <= targetW.toLong() * 3
+                    val effTargetW = if (current.width > targetW) {
+                        minOf(current.width, targetW * 3 / 2)
+                    } else {
+                        targetW
+                    }
+                    val effTargetH = if (current.width > targetW) {
+                        (effTargetW.toLong() * current.height / current.width)
+                            .toInt().coerceAtLeast(1)
+                    } else {
+                        targetH
+                    }
+                    if (!keepNative &&
+                        current.width.toLong() * current.height <= MAX_SOFTWARE_PIXELS &&
+                        effTargetW.toLong() * effTargetH <= MAX_SOFTWARE_PIXELS &&
+                        current.width != effTargetW
                     ) {
-                        val resized = if (current.width < targetW) {
-                            upscaleByMode(current, targetW, targetH, upscaleMode)
+                        val resized = if (current.width < effTargetW) {
+                            upscaleByMode(current, effTargetW, effTargetH, upscaleMode)
                         } else {
-                            resizeBox(current, targetW, targetH)
+                            resizeBox(current, effTargetW, effTargetH)
                         }
                         if (resized !== current) {
                             current.recycle()
@@ -1626,6 +1658,7 @@ internal fun NativePageItem(
                     screenHeightPx = screenHeightPx,
                     tapActionFor = tapActionFor,
                     onNavigatePan = onNavigatePan,
+                    onZoomScale = onZoomScale,
                 ) {
                     AnimatedPageImage(
                         rotation = viewRotation.toFloat(),
@@ -1679,6 +1712,7 @@ internal fun NativePageItem(
                         ) {
                             Image(
                                 bitmap = bmp.asImageBitmap(),
+                                filterQuality = FilterQuality.High,
                                 contentDescription = null,
                                 modifier = Modifier
                                     .fillMaxHeight(shrink)
@@ -1704,6 +1738,7 @@ internal fun NativePageItem(
                                 }
                                 Image(
                                     bitmap = bmp.asImageBitmap(),
+                                filterQuality = FilterQuality.High,
                                     contentDescription = null,
                                     modifier = Modifier
                                         .width(nativeWidthDp)
@@ -1721,6 +1756,7 @@ internal fun NativePageItem(
                         ) {
                             Image(
                                 bitmap = bmp.asImageBitmap(),
+                                filterQuality = FilterQuality.High,
                                 contentDescription = null,
                                 contentScale = ContentScale.FillBounds,
                                 modifier = Modifier
@@ -1815,9 +1851,11 @@ internal fun NativePageItem(
                     screenHeightPx = screenHeightPx,
                     tapActionFor = tapActionFor,
                     onNavigatePan = onNavigatePan,
+                    onZoomScale = onZoomScale,
                                     ) {
                                         Image(
                                             bitmap = bmp.asImageBitmap(),
+                                filterQuality = FilterQuality.High,
                                             contentDescription = null,
                                             modifier = Modifier
                                                 .fillMaxSize()
@@ -1865,9 +1903,11 @@ internal fun NativePageItem(
                     screenHeightPx = screenHeightPx,
                     tapActionFor = tapActionFor,
                     onNavigatePan = onNavigatePan,
+                    onZoomScale = onZoomScale,
                 ) {
                     Image(
                         bitmap = bmp.asImageBitmap(),
+                                filterQuality = FilterQuality.High,
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize()
                             .background(Color.White)

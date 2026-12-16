@@ -669,4 +669,13 @@
     <string name="widget_rank">Rank: %1$s</string>
     <string name="widget_action_library">Library</string>
     <string name="widget_action_stats">Stats</string>
+    <string name="reader_section_page">Section %1$d · Page %2$d of %3$d</string>
+    <string name="reader_section_of">Section %1$d of %2$d</string>
+    <string name="reader_page_turn">Page turning</string>
+    <string name="reader_color_mode">Color mode</string>
+    <string name="reader_font_type">Font</string>
+    <string name="reader_font_default">Default</string>
+    <string name="reader_font_size">Font size</string>
+    <string name="reader_page_margin">Page margins</string>
+    <string name="reader_fullscreen">Fullscreen</string>
 </resources>
