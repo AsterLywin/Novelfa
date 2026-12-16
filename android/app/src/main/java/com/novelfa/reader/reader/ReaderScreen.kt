@@ -47,6 +47,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
@@ -57,11 +59,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -71,13 +69,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -155,6 +151,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import com.novelfa.reader.theme.AppIcon
 import com.novelfa.reader.theme.AppIconKind
+import com.novelfa.reader.theme.ContrastIcon
 import com.novelfa.reader.theme.Themes
 import com.novelfa.reader.theme.hexToColor
 import com.novelfa.reader.theme.ThemePreviewCard
@@ -394,7 +391,7 @@ fun ReaderScreen(
     // viewport is the bars-visible size, so toggling fullscreen
     // must not change the fingerprint (2026-12-13).
     var fullscreenUi by rememberSaveable { mutableStateOf(false) }
-    var settingsOpen by remember { mutableStateOf(false) }
+    var spacingOpen by remember { mutableStateOf(false) }
     // Smart reading prefs (upstream SmartSettings): collected here so
     // the engine, the eye-care overlay and the ETA all read the same
     // values; the settings screen writes them.
@@ -461,6 +458,8 @@ fun ReaderScreen(
         footnoteNote = null
     }
     var supportOpen by remember { mutableStateOf(false) }
+    var themeOpen by remember { mutableStateOf(false) }
+    var fontOpen by remember { mutableStateOf(false) }
     // In-book text search + highlights (SEARCH_JS / SELECT_JS).
     val highlights by extrasStore.highlights(bookId).collectAsState(initial = emptyList())
     // Book-wide page count (phase 2, see BookPageCount.kt): the
@@ -1124,6 +1123,7 @@ fun ReaderScreen(
     val modeNow = remember(vm, rev, savedModeKey) {
         vm?.readingMode ?: ReadingMode.fromKey(savedModeKey)
     }
+    var modeOpen by remember { mutableStateOf(false) }
     // Image the user tapped (IMAGE_JS / paged native hit test): while
     // non-null the save dialog is open for it.
     var imageToSave by remember { mutableStateOf<ImageSaveTarget?>(null) }
@@ -2496,6 +2496,7 @@ fun ReaderScreen(
             } else {
                 gotoChapter(v, v.index)
             }
+            modeOpen = false
         }
     }
 
@@ -2879,29 +2880,11 @@ fun ReaderScreen(
                     else R.string.reader_bookmark_add
                 )
                 TopAppBar(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                        .shadow(8.dp, RoundedCornerShape(20.dp))
-                        .clip(RoundedCornerShape(20.dp))
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)),
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
-                    ),
-                    title = {
-                        Column {
-                            Text(
-                                v?.bookTitle ?: "",
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis
-                            )
-                            val chap = v?.chapters?.getOrNull(v.index)?.title ?: ""
-                            if (chap.isNotBlank()) Text(
-                                chap,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    },
+                    // No title text: with seven action icons in the bar
+                    // the "section X of Y" label was squeezed into an
+                    // unreadable vertical wrap next to the drawer button
+                    // (removed at Aster's request, both languages).
+                    title = {},
                     navigationIcon = {
                         IconButton(onClick = { scope.launch { drawerState.open() } }) {
                             AppIcon(AppIconKind.List, tint = LocalContentColor.current, size = 19.dp)
@@ -2910,10 +2893,19 @@ fun ReaderScreen(
                     actions = {
                         // Reading layout mode (replaces the old continuous
                         // toggle): ⇄ horizontal paging, ↕ vertical-continuous.
-                        // Unified reading-settings sheet (font, theme,
-                        // mode, spacing, auto-scroll).
-                        IconButton(onClick = { settingsOpen = true }, enabled = vm != null) {
-                            AppIcon(AppIconKind.Sliders, tint = LocalContentColor.current, size = 19.dp)
+                        IconButton(onClick = { modeOpen = true }, enabled = vm != null) {
+                            AppIcon(
+                                if (modeNow == ReadingMode.PAGED_HORIZONTAL) AppIconKind.Pages
+                                else AppIconKind.Scroll,
+                                tint = LocalContentColor.current,
+                                size = 19.dp
+                            )
+                        }
+                        IconButton(onClick = { themeOpen = true }, enabled = vm != null) {
+                            ContrastIcon(tint = LocalContentColor.current, size = 19.dp)
+                        }
+                        IconButton(onClick = { fontOpen = true }, enabled = vm != null) {
+                            AppIcon(AppIconKind.Font, tint = LocalContentColor.current, size = 17.dp)
                         }
                         IconButton(onClick = { searchOpen = true }, enabled = vm != null) {
                             AppIcon(AppIconKind.Search, tint = LocalContentColor.current, size = 18.dp)
@@ -2956,66 +2948,7 @@ fun ReaderScreen(
             bottomBar = {
                 if (!fullscreenUi) {
                 val v = vm
-                BottomAppBar(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                        .shadow(8.dp, RoundedCornerShape(20.dp))
-                        .clip(RoundedCornerShape(20.dp))
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)),
-                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
-                ) {
-                    Column(Modifier.fillMaxWidth()) {
-                    val frac = if (v != null && v.chapters.isNotEmpty())
-                        (v.index + 1).toFloat() / v.chapters.size else 0f
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        LinearProgressIndicator(
-                            progress = { frac },
-                            modifier = Modifier.weight(1f).height(4.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "\u2066" + "${(frac * 100).toInt()}%".localizedDigits(faUi) + "\u2069",
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        // Auto-scroll play/pause + speed, grouped
-                        // with a stroke (comic viewer parity).
-                        Row(
-                            Modifier.clip(RoundedCornerShape(14.dp))
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-                                .padding(horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                "\u2066" + "$smartAutoScrollSpeed".localizedDigits(faUi) + "\u2069",
-                                style = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier.clickable {
-                                    val speeds = listOf(25, 45, 70, 100, 140)
-                                    val next = speeds.firstOrNull { it > smartAutoScrollSpeed } ?: speeds.first()
-                                    scope.launch { prefs.setSmartAutoScrollSpeed(next) }
-                                }.padding(horizontal = 6.dp, vertical = 8.dp)
-                            )
-                            IconButton(
-                                onClick = {
-                                    if (smartAutoScrollMode == "off") {
-                                        scope.launch { prefs.setSmartAutoScrollMode("smooth") }
-                                    }
-                                    autoScrollRunning = !autoScrollRunning
-                                },
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                AppIcon(
-                                    if (autoScrollRunning) AppIconKind.Pause else AppIconKind.Play,
-                                    tint = if (autoScrollRunning) MaterialTheme.colorScheme.primary
-                                    else LocalContentColor.current,
-                                    size = 18.dp
-                                )
-                            }
-                        }
-                    }
+                BottomAppBar {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -3125,10 +3058,9 @@ fun ReaderScreen(
                             enabled = v != null
                         ) { Text("+A") }
                         TextButton(
-                            onClick = { settingsOpen = true },
+                            onClick = { spacingOpen = true },
                             enabled = v != null
                         ) { AppIcon(AppIconKind.Spacing, tint = LocalContentColor.current, size = 19.dp) }
-                    }
                     }
                 }
                 }
@@ -3926,7 +3858,6 @@ fun ReaderScreen(
         val hlId = tappedHighlightId!!
         val existing = parseHighlightId(hlId)
         AlertDialog(
-            shape = RoundedCornerShape(24.dp),
             onDismissRequest = { tappedHighlightId = null },
             title = { Text(stringResource(R.string.highlight_title)) },
             text = {
@@ -3990,7 +3921,6 @@ fun ReaderScreen(
     // blank dialog.
     if (bookmarksOpen) {
         AlertDialog(
-            shape = RoundedCornerShape(24.dp),
             onDismissRequest = { bookmarksOpen = false },
             title = { Text(stringResource(R.string.reader_bookmarks)) },
             text = {
@@ -4066,7 +3996,6 @@ fun ReaderScreen(
     // Bookmarks, opened from the same drawer row.
     if (quotesOpen) {
         AlertDialog(
-            shape = RoundedCornerShape(24.dp),
             onDismissRequest = { quotesOpen = false },
             title = { Text(stringResource(R.string.quotes_title)) },
             text = {
@@ -4183,756 +4112,56 @@ fun ReaderScreen(
         )
     }
 
-    // Unified reading-settings sheet (2026-12-15, comic-sheet
-    // parity): font, size, spacing, theme, mode, footnote and
-    // auto-scroll in one sectioned ModalBottomSheet instead of
-    // four separate dialogs. It stays open while adjusting;
-    // every control applies live through the same setters the
-    // dialogs used, so nothing about persistence or position
-    // restore changed.
-    if (settingsOpen) {
+    if (spacingOpen) {
         val v = vm
         if (v != null) {
             @Suppress("UNUSED_EXPRESSION")
             rev
-            val sheetState = rememberModalBottomSheetState(
-                skipPartiallyExpanded = true
-            )
-            // Local slider values, seeded from the book when the
-            // sheet opens; applied on release so a drag does not
-            // rebuild the document on every tick.
-            var fontSizeLocal by remember {
-                mutableFloatStateOf(v.fontSize.toFloat())
-            }
-            var lhLocal by remember {
-                mutableFloatStateOf(v.lineHeight.toFloat())
-            }
-            var marginLocal by remember {
-                mutableFloatStateOf(v.sideMargin.toFloat())
-            }
-            var paraLocal by remember {
-                mutableFloatStateOf(v.paragraphSpacing.toFloat())
-            }
-            fun applySpacingLocal() {
-                scope.launch {
-                    v.applySpacing(
-                        lhLocal.toDouble(),
-                        marginLocal.roundToInt(),
-                        paraLocal.toDouble()
-                    )
-                    webView?.updateSpacingJs(v.spacingCss())
-                    webView?.updatePagedStyleJs(v.pagedCss())
-                    pageHtml = v.html
-                    rev++
-                }
-            }
-            // Font families on disk (IO, once per sheet open).
-            var families by remember { mutableStateOf(emptyList<String>()) }
-            LaunchedEffect(Unit) {
-                families = withContext(Dispatchers.IO) {
-                    FontStore(context).list()
-                        .map { it.nameWithoutExtension }
-                        .filter { it.isNotBlank() }
-                        .distinct()
-                }
-            }
-            val allThemes = remember { Themes.ALL + characterPages() }
-            ModalBottomSheet(
-                onDismissRequest = { settingsOpen = false },
-                sheetState = sheetState
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth()
-                        .heightIn(max = 720.dp)
-                ) {
-                    // Sticky header: title + close.
-                    Row(
-                        modifier = Modifier.fillMaxWidth()
-                            .padding(horizontal = 20.dp)
-                            .padding(bottom = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(
-                                R.string.reader_settings_title
-                            ),
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        IconButton(onClick = { settingsOpen = false }) {
-                            AppIcon(
-                                AppIconKind.Close,
-                                tint = LocalContentColor.current,
-                                size = 18.dp
-                            )
-                        }
-                    }
-                    Column(
-                        modifier = Modifier.fillMaxWidth()
-                            .weight(1f, fill = false)
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 20.dp)
-                            .padding(bottom = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        @Composable
-                        fun sectionHeader(icon: AppIconKind, labelRes: Int) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth()
-                                    .padding(top = 12.dp),
-                                horizontalArrangement =
-                                    Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                AppIcon(
-                                    icon,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    size = 18.dp
-                                )
-                                Text(
-                                    text = stringResource(labelRes),
-                                    style =
-                                        MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                        @Composable
-                        fun segmented(
-                            options: List<Triple<String, Boolean, () -> Unit>>,
-                            enabled: Boolean = true
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(
-                                        MaterialTheme.colorScheme
-                                            .surfaceVariant
-                                            .copy(alpha = 0.55f)
-                                    )
-                                    .padding(3.dp),
-                                horizontalArrangement =
-                                    Arrangement.spacedBy(3.dp)
-                            ) {
-                                options.forEach { (label, selected, onClick) ->
-                                    Box(
-                                        modifier = Modifier.weight(1f)
-                                            .clip(RoundedCornerShape(9.dp))
-                                            .background(
-                                                if (selected) {
-                                                    MaterialTheme
-                                                        .colorScheme.primary
-                                                } else {
-                                                    Color.Transparent
-                                                }
-                                            )
-                                            .clickable(enabled = enabled) {
-                                                onClick()
-                                            }
-                                            .padding(
-                                                vertical = 8.dp,
-                                                horizontal = 4.dp
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme
-                                                .typography.labelMedium,
-                                            color = when {
-                                                !enabled ->
-                                                    LocalContentColor.current
-                                                        .copy(alpha = 0.38f)
-                                                selected -> MaterialTheme
-                                                    .colorScheme.onPrimary
-                                                else ->
-                                                    LocalContentColor.current
-                                            },
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        @Composable
-                        fun valueChip(text: String) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(
-                                        MaterialTheme.colorScheme
-                                            .surfaceVariant
-                                            .copy(alpha = 0.55f)
-                                    )
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                            ) {
-                                Text(
-                                    text = text,
-                                    style =
-                                        MaterialTheme.typography.labelMedium
-                                )
-                            }
-                        }
-                        @Composable
-                        fun settingTitle(
-                            labelRes: Int,
-                            descRes: Int,
-                            enabled: Boolean = true
-                        ) {
-                            Column(
-                                verticalArrangement =
-                                    Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(labelRes),
-                                    style =
-                                        MaterialTheme.typography.bodyMedium,
-                                    color = if (enabled) {
-                                        LocalContentColor.current
-                                    } else {
-                                        LocalContentColor.current
-                                            .copy(alpha = 0.38f)
-                                    }
-                                )
-                                Text(
-                                    text = stringResource(descRes),
-                                    style =
-                                        MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme
-                                        .onSurfaceVariant
-                                )
-                            }
-                        }
-                        @Composable
-                        fun sliderRow(
-                            labelRes: Int,
-                            descRes: Int,
-                            valueText: String,
-                            value: Float,
-                            range: ClosedFloatingPointRange<Float>,
-                            steps: Int,
-                            enabled: Boolean = true,
-                            onChange: (Float) -> Unit,
-                            onFinished: () -> Unit = {}
-                        ) {
-                            Column(
-                                verticalArrangement =
-                                    Arrangement.spacedBy(4.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement =
-                                        Arrangement.SpaceBetween,
-                                    verticalAlignment =
-                                        Alignment.CenterVertically
-                                ) {
-                                    Column(Modifier.weight(1f)) {
-                                        settingTitle(
-                                            labelRes, descRes, enabled
-                                        )
-                                    }
-                                    valueChip(valueText)
-                                }
-                                Slider(
-                                    value = value,
-                                    onValueChange = onChange,
-                                    onValueChangeFinished = onFinished,
-                                    valueRange = range,
-                                    steps = steps,
-                                    enabled = enabled,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
-                        @Composable
-                        fun switchRow(
-                            labelRes: Int,
-                            checked: Boolean,
-                            enabled: Boolean = true,
-                            onChange: (Boolean) -> Unit
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement =
-                                    Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = stringResource(labelRes),
-                                    style =
-                                        MaterialTheme.typography.bodyMedium,
-                                    color = if (enabled) {
-                                        LocalContentColor.current
-                                    } else {
-                                        LocalContentColor.current
-                                            .copy(alpha = 0.38f)
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Switch(
-                                    checked = checked,
-                                    enabled = enabled,
-                                    onCheckedChange = onChange
-                                )
-                            }
-                        }
-
-                        // ---------- Text ----------
-                        sectionHeader(
-                            AppIconKind.Font, R.string.reader_section_text
-                        )
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            settingTitle(
-                                R.string.choose_font,
-                                R.string.reader_font_desc
-                            )
-                            if (families.isEmpty()) {
-                                Text(
-                                    text = stringResource(
-                                        R.string.reader_no_fonts
-                                    ),
-                                    style =
-                                        MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme
-                                        .onSurfaceVariant
-                                )
+            SpacingDialog(
+                lineHeight = v.lineHeight.toFloat(),
+                sideMargin = v.sideMargin,
+                paragraphSpacing = v.paragraphSpacing.toFloat(),
+                footnotePopup = v.footnotePopup,
+                onDismiss = { spacingOpen = false },
+                onApply = { lh, margin, para, footnote ->
+                    scope.launch {
+                        try {
+                            v.applySpacing(lh.toDouble(), margin, para.toDouble())
+                            if (footnote != v.footnotePopup) {
+                                // The document carries the footnote
+                                // flag, so a change needs a rebuild;
+                                // reloadForSettings restores position.
+                                applyFootnoteDisplay(v, footnote)
                             } else {
-                                families.forEach { family ->
-                                    val selected = family == v.fontFamily
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(
-                                                if (selected) {
-                                                    MaterialTheme.colorScheme
-                                                        .primaryContainer
-                                                } else {
-                                                    Color.Transparent
-                                                }
-                                            )
-                                            .clickable {
-                                                scope.launch {
-                                                    val store =
-                                                        FontStore(context)
-                                                    val files =
-                                                        withContext(
-                                                            Dispatchers.IO
-                                                        ) {
-                                                            store.list()
-                                                                .filter {
-                                                                    it.nameWithoutExtension
-                                                                        .contains(
-                                                                            family,
-                                                                            ignoreCase = true
-                                                                        )
-                                                                }
-                                                        }
-                                                    if (v.changeFontFamily(
-                                                            family, files
-                                                        )
-                                                    ) {
-                                                        pageHtml = v.html
-                                                        pageBase = v.baseUrl
-                                                        rev++
-                                                    }
-                                                }
-                                            }
-                                            .padding(
-                                                horizontal = 12.dp,
-                                                vertical = 10.dp
-                                            ),
-                                        horizontalArrangement =
-                                            Arrangement.SpaceBetween,
-                                        verticalAlignment =
-                                            Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = family,
-                                            style = MaterialTheme
-                                                .typography.bodyMedium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        if (selected) {
-                                            AppIcon(
-                                                AppIconKind.Check,
-                                                tint = MaterialTheme
-                                                    .colorScheme.primary,
-                                                size = 18.dp
-                                            )
-                                        }
-                                    }
-                                }
+                                webView?.updateSpacingJs(v.spacingCss())
+                                webView?.updatePagedStyleJs(v.pagedCss())
+                                pageHtml = v.html
+                                rev++
                             }
+                        } finally {
+                            // A DB failure must not leave the dialog stuck open.
+                            spacingOpen = false
                         }
-                        sliderRow(
-                            labelRes = R.string.font_size,
-                            descRes = R.string.reader_font_size_desc,
-                            valueText = "\u2066" +
-                                "${fontSizeLocal.roundToInt()}"
-                                    .localizedDigits(faUi) + "\u2069",
-                            value = fontSizeLocal,
-                            range = 10f..72f,
-                            steps = 30,
-                            onChange = { fontSizeLocal = it },
-                            onFinished = {
-                                scope.launch {
-                                    v.setFontSize(
-                                        fontSizeLocal.roundToInt()
-                                    )
-                                    pageHtml = v.html
-                                    rev++
-                                }
-                            }
-                        )
-                        sliderRow(
-                            labelRes = R.string.line_spacing,
-                            descRes = R.string.reader_line_spacing_desc,
-                            valueText = "\u2066" +
-                                String.format(
-                                    Locale.US, "%.1f", lhLocal
-                                ).localizedDigits(faUi) + "\u2069",
-                            value = lhLocal,
-                            range = 1.2f..3.0f,
-                            steps = 17,
-                            onChange = { lhLocal = it },
-                            onFinished = { applySpacingLocal() }
-                        )
-                        sliderRow(
-                            labelRes = R.string.paragraph_spacing,
-                            descRes =
-                                R.string.reader_paragraph_spacing_desc,
-                            valueText = "\u2066" +
-                                String.format(
-                                    Locale.US, "%.1f", paraLocal
-                                ).localizedDigits(faUi) + "\u2069",
-                            value = paraLocal,
-                            range = 0f..2.5f,
-                            steps = 24,
-                            onChange = { paraLocal = it },
-                            onFinished = { applySpacingLocal() }
-                        )
-                        sliderRow(
-                            labelRes = R.string.side_margins,
-                            descRes = R.string.reader_side_margins_desc,
-                            valueText = "\u2066" +
-                                "${marginLocal.roundToInt()}"
-                                    .localizedDigits(faUi) + "\u2069",
-                            value = marginLocal,
-                            range = 0f..160f,
-                            steps = 31,
-                            onChange = { marginLocal = it },
-                            onFinished = { applySpacingLocal() }
-                        )
-                        TextButton(
-                            onClick = {
-                                lhLocal = 1.8f
-                                marginLocal = 24f
-                                paraLocal = 0f
-                                applySpacingLocal()
-                            },
-                            modifier = Modifier.align(Alignment.End)
-                        ) {
-                            Text(stringResource(R.string.reset_to_default))
-                        }
-
-                        // ---------- Display ----------
-                        sectionHeader(
-                            AppIconKind.Sparkle,
-                            R.string.comic_section_display
-                        )
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            settingTitle(
-                                R.string.choose_theme,
-                                R.string.reader_theme_desc
-                            )
-                            allThemes.chunked(2).forEach { rowThemes ->
-                                Row(
-                                    horizontalArrangement =
-                                        Arrangement.spacedBy(10.dp)
-                                ) {
-                                    rowThemes.forEach { t ->
-                                        Box(Modifier.weight(1f)) {
-                                            ThemePreviewCard(
-                                                theme = t,
-                                                selected =
-                                                    t.key == v.theme.key,
-                                                onClick = {
-                                                    scope.launch {
-                                                        if (v.applyTheme(t)) {
-                                                            pageHtml = v.html
-                                                            pageBase =
-                                                                v.baseUrl
-                                                            rev++
-                                                            withContext(
-                                                                Dispatchers.IO
-                                                            ) {
-                                                                prefs
-                                                                    .setReaderTheme(
-                                                                        bookId,
-                                                                        t.key
-                                                                    )
-                                                            }
-                                                        } else {
-                                                            snackbar
-                                                                .showSnackbar(
-                                                                    themeErr
-                                                                )
-                                                        }
-                                                    }
-                                                }
-                                            )
-                                        }
-                                    }
-                                    if (rowThemes.size == 1) {
-                                        Spacer(Modifier.weight(1f))
-                                    }
-                                }
-                            }
-                        }
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            settingTitle(
-                                R.string.reading_mode,
-                                R.string.reader_mode_desc
-                            )
-                            segmented(
-                                listOf(
-                                    Triple(
-                                        stringResource(
-                                            R.string.mode_horizontal
-                                        ),
-                                        modeNow ==
-                                            ReadingMode.PAGED_HORIZONTAL
-                                    ) {
-                                        setMode(
-                                            ReadingMode.PAGED_HORIZONTAL
-                                        )
-                                    },
-                                    Triple(
-                                        stringResource(
-                                            R.string.mode_vertical_continuous
-                                        ),
-                                        modeNow ==
-                                            ReadingMode.CONTINUOUS_VERTICAL
-                                    ) {
-                                        setMode(
-                                            ReadingMode.CONTINUOUS_VERTICAL
-                                        )
-                                    }
-                                )
-                            )
-                            Text(
-                                text = stringResource(
-                                    R.string.mode_direction_hint
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme
-                                    .onSurfaceVariant
-                            )
-                        }
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            settingTitle(
-                                R.string.footnote_display,
-                                R.string.reader_footnote_desc
-                            )
-                            segmented(
-                                listOf(
-                                    Triple(
-                                        stringResource(
-                                            R.string
-                                                .footnote_display_navigate
-                                        ),
-                                        !v.footnotePopup
-                                    ) {
-                                        scope.launch {
-                                            applyFootnoteDisplay(v, false)
-                                        }
-                                    },
-                                    Triple(
-                                        stringResource(
-                                            R.string.footnote_display_popup
-                                        ),
-                                        v.footnotePopup
-                                    ) {
-                                        scope.launch {
-                                            applyFootnoteDisplay(v, true)
-                                        }
-                                    }
-                                )
-                            )
-                        }
-
-                        // ---------- Behavior ----------
-                        sectionHeader(
-                            AppIconKind.Sliders,
-                            R.string.reader_section_behavior
-                        )
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            settingTitle(
-                                R.string.smart_autoscroll,
-                                R.string.reader_autoscroll_desc
-                            )
-                            segmented(
-                                listOf(
-                                    Triple(
-                                        stringResource(
-                                            R.string.smart_autoscroll_off
-                                        ),
-                                        smartAutoScrollMode == "off"
-                                    ) {
-                                        scope.launch {
-                                            prefs.setSmartAutoScrollMode(
-                                                "off"
-                                            )
-                                        }
-                                        autoScrollRunning = false
-                                    },
-                                    Triple(
-                                        stringResource(
-                                            R.string.smart_autoscroll_step
-                                        ),
-                                        smartAutoScrollMode == "step"
-                                    ) {
-                                        scope.launch {
-                                            prefs.setSmartAutoScrollMode(
-                                                "step"
-                                            )
-                                        }
-                                        autoScrollRunning = true
-                                    },
-                                    Triple(
-                                        stringResource(
-                                            R.string.smart_autoscroll_smooth
-                                        ),
-                                        smartAutoScrollMode == "smooth"
-                                    ) {
-                                        scope.launch {
-                                            prefs.setSmartAutoScrollMode(
-                                                "smooth"
-                                            )
-                                        }
-                                        autoScrollRunning = true
-                                    }
-                                )
-                            )
-                            if (autoScrollRunning) {
-                                Text(
-                                    text = stringResource(
-                                        R.string.smart_autoscroll_running
-                                    ),
-                                    style =
-                                        MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            etaMinutes?.let { mins ->
-                                if (mins > 0) {
-                                    Text(
-                                        text = stringResource(
-                                            R.string.smart_eta_section,
-                                            mins
-                                        ),
-                                        style = MaterialTheme
-                                            .typography.labelMedium,
-                                        color = MaterialTheme.colorScheme
-                                            .onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                        sliderRow(
-                            labelRes = R.string.smart_autoscroll_speed,
-                            descRes =
-                                R.string.reader_autoscroll_speed_desc,
-                            valueText = "\u2066" +
-                                "$smartAutoScrollSpeed"
-                                    .localizedDigits(faUi) + "\u2069",
-                            value = smartAutoScrollSpeed.toFloat(),
-                            range = 10f..240f,
-                            steps = 45,
-                            enabled = smartAutoScrollMode == "smooth",
-                            onChange = {
-                                scope.launch {
-                                    prefs.setSmartAutoScrollSpeed(
-                                        it.roundToInt()
-                                    )
-                                }
-                            }
-                        )
-                        sliderRow(
-                            labelRes = R.string.smart_autoscroll_interval,
-                            descRes =
-                                R.string.reader_autoscroll_interval_desc,
-                            valueText = "\u2066" +
-                                String.format(
-                                    Locale.US, "%.1f",
-                                    smartAutoScrollInterval
-                                ).localizedDigits(faUi) + "\u2069",
-                            value = smartAutoScrollInterval.toFloat(),
-                            range = 0.5f..30f,
-                            steps = 58,
-                            enabled = smartAutoScrollMode == "step",
-                            onChange = {
-                                scope.launch {
-                                    prefs.setSmartAutoScrollInterval(
-                                        it.toDouble()
-                                    )
-                                }
-                            }
-                        )
-                        sliderRow(
-                            labelRes =
-                                R.string.smart_autoscroll_step_pct,
-                            descRes =
-                                R.string.reader_autoscroll_step_desc,
-                            valueText = "\u2066" +
-                                "$smartAutoScrollStep%"
-                                    .localizedDigits(faUi) + "\u2069",
-                            value = smartAutoScrollStep.toFloat(),
-                            range = 10f..100f,
-                            steps = 17,
-                            enabled = smartAutoScrollMode == "step",
-                            onChange = {
-                                scope.launch {
-                                    prefs.setSmartAutoScrollStep(
-                                        it.roundToInt()
-                                    )
-                                }
-                            }
-                        )
-                        switchRow(
-                            labelRes = R.string.smart_autoscroll_autonext,
-                            checked = smartAutoScrollAutoNext,
-                            enabled = smartAutoScrollMode != "off"
-                        ) { checked ->
-                            scope.launch {
-                                prefs.setSmartAutoScrollAutoNext(checked)
-                            }
-                        }
-                        switchRow(
-                            labelRes = R.string.smart_autoscroll_pause,
-                            checked = smartAutoScrollPause,
-                            enabled = smartAutoScrollMode != "off"
-                        ) { checked ->
-                            scope.launch {
-                                prefs.setSmartAutoScrollPause(checked)
-                            }
+                    }
+                },
+                onReset = {
+                    scope.launch {
+                        try {
+                            v.applySpacing(1.8, 24, 0.0)
+                            // A spacing reset must not touch the footnote
+                            // mode: it used to silently turn the popup
+                            // off (and persist "navigate"), which looked
+                            // exactly like "the popup stopped working".
+                            webView?.updateSpacingJs(v.spacingCss())
+                            webView?.updatePagedStyleJs(v.pagedCss())
+                            pageHtml = v.html
+                            rev++
+                        } finally {
+                            spacingOpen = false
                         }
                     }
                 }
-            }
+            )
         }
     }
 
@@ -4948,7 +4177,6 @@ fun ReaderScreen(
     // book to show until one is chosen.
     if (zipCandidates != null && zipCandidate == null) {
         AlertDialog(
-            shape = RoundedCornerShape(24.dp),
             onDismissRequest = { closeReader() },
             title = { Text(stringResource(R.string.archive_choose_book)) },
             text = {
@@ -4967,6 +4195,113 @@ fun ReaderScreen(
                 }
             }
         )
+    }
+
+    // Reading-mode picker (manga-reader style popup): horizontal paging
+    // (bidirectional arrow; direction follows the book language) vs
+    // vertical-continuous (up-down arrow).
+    if (modeOpen) {
+        Dialog(onDismissRequest = { modeOpen = false }) {
+            Card {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = stringResource(R.string.reading_mode),
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        ReadingModeChoice(
+                            icon = AppIconKind.Pages,
+                            label = stringResource(R.string.mode_horizontal),
+                            selected = modeNow == ReadingMode.PAGED_HORIZONTAL,
+                            onClick = { setMode(ReadingMode.PAGED_HORIZONTAL) }
+                        )
+                        ReadingModeChoice(
+                            icon = AppIconKind.Scroll,
+                            label = stringResource(R.string.mode_vertical_continuous),
+                            selected = modeNow == ReadingMode.CONTINUOUS_VERTICAL,
+                            onClick = { setMode(ReadingMode.CONTINUOUS_VERTICAL) }
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = stringResource(R.string.mode_direction_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    // Smart auto-scroll (upstream SmartWebBridge): pick
+                    // the mode here without leaving the reader; the full
+                    // config (interval, step, speed) lives in Settings
+                    // > Smart reading. Picking a mode starts the engine;
+                    // picking Off stops it.
+                    Text(
+                        text = stringResource(R.string.smart_autoscroll),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        TextButton(onClick = {
+                            scope.launch { prefs.setSmartAutoScrollMode("off") }
+                            autoScrollRunning = false
+                        }) {
+                            Text(
+                                stringResource(R.string.smart_autoscroll_off),
+                                color = if (smartAutoScrollMode == "off") MaterialTheme.colorScheme.primary
+                                else LocalContentColor.current
+                            )
+                        }
+                        TextButton(onClick = {
+                            scope.launch { prefs.setSmartAutoScrollMode("step") }
+                            autoScrollRunning = true
+                        }) {
+                            Text(
+                                stringResource(R.string.smart_autoscroll_step),
+                                color = if (smartAutoScrollMode == "step") MaterialTheme.colorScheme.primary
+                                else LocalContentColor.current
+                            )
+                        }
+                        TextButton(onClick = {
+                            scope.launch { prefs.setSmartAutoScrollMode("smooth") }
+                            autoScrollRunning = true
+                        }) {
+                            Text(
+                                stringResource(R.string.smart_autoscroll_smooth),
+                                color = if (smartAutoScrollMode == "smooth") MaterialTheme.colorScheme.primary
+                                else LocalContentColor.current
+                            )
+                        }
+                    }
+                    if (autoScrollRunning) {
+                        Text(
+                            text = stringResource(R.string.smart_autoscroll_running),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    etaMinutes?.let { mins ->
+                        if (mins > 0) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = stringResource(R.string.smart_eta_section, mins),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // Image-save dialog: the tapped image (preview when it is a
@@ -5035,6 +4370,111 @@ fun ReaderScreen(
         }
     }
 
+    if (themeOpen) {
+        val v = vm
+        // Combined list: static themes + character night/day pages (WPF parity).
+        val allThemes = remember { Themes.ALL + characterPages() }
+        val currentKey = v?.theme?.key
+        Dialog(onDismissRequest = { themeOpen = false }) {
+            Card(modifier = Modifier.padding(8.dp)) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        stringResource(R.string.choose_theme),
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    )
+                    // Two-column grid: each card shows a palette preview so
+                    // the user sees what the theme looks like before picking.
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.height(420.dp)
+                    ) {
+                        items(allThemes, key = { it.key }) { t ->
+                            ThemePreviewCard(
+                                theme = t,
+                                selected = t.key == currentKey,
+                                onClick = {
+                                    scope.launch {
+                                        if (v?.applyTheme(t) == true) {
+                                            pageHtml = v.html
+                                            pageBase = v.baseUrl
+                                            rev++
+                                            // Persisted per book (WPF parity).
+                                            withContext(Dispatchers.IO) {
+                                                prefs.setReaderTheme(bookId, t.key)
+                                            }
+                                        } else {
+                                            snackbar.showSnackbar(themeErr)
+                                        }
+                                        themeOpen = false
+                                    }
+                                }
+                            )
+                        }
+                    }
+                    TextButton(
+                        onClick = { themeOpen = false },
+                        modifier = Modifier.align(Alignment.End)
+                    ) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                }
+            }
+        }
+    }
+
+    if (fontOpen) {
+        val v = vm
+        // Disk I/O off the composition: load the family list once on IO.
+        // No Tahoma entry: it does not exist on Android and only ever
+        // fell through to the phone's system font.
+        var families by remember { mutableStateOf(emptyList<String>()) }
+        LaunchedEffect(fontOpen) {
+            families = withContext(Dispatchers.IO) {
+                val store = FontStore(context)
+                store.list()
+                    .map { it.nameWithoutExtension }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { fontOpen = false },
+            title = { Text(stringResource(R.string.choose_font)) },
+            text = {
+                LazyColumn {
+                    items(families.size) { i ->
+                        val family = families[i]
+                        TextButton(onClick = {
+                            scope.launch {
+                                val store = FontStore(context)
+                                val files = withContext(Dispatchers.IO) {
+                                    store.list().filter {
+                                        it.nameWithoutExtension.contains(family, ignoreCase = true)
+                                    }
+                                }
+                                if (v?.changeFontFamily(family, files) == true) {
+                                    pageHtml = v.html
+                                    pageBase = v.baseUrl
+                                    rev++
+                                }
+                                fontOpen = false
+                            }
+                        }) {
+                            Text(family)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { fontOpen = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    } // Close fontOpen
         } // Close particle Box
 } // Close ReaderScr
 
