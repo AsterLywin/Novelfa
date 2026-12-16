@@ -64,6 +64,7 @@ enum class AppIconKind(val data: String, val duo: Boolean = false) {
     Moon("M13.5,10 A6,6 0 1 1 6,2.5 A4.8,4.8 0 0 0 13.5,10 Z", duo = true),
     Play("M5,3 L13,8 L5,13 Z", duo = true),
     Pause("M5,3 V13 M11,3 V13"),
+    Speaker("M2,6 H5 L10,2.5 V13.5 L5,10 H2 Z M12,5.5 A3.5,3.5 0 0 1 12,10.5 M13.5,3.8 A6,6 0 0 1 13.5,12.2"),
     Plus("M8,2.5 V13.5 M2.5,8 H13.5"),
     // Quotation marks (Material format_quote, 24-unit glyph scaled
     // to this set's 16-unit box): two comma-shaped marks, used for

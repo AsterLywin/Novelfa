@@ -15,6 +15,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.getValue
@@ -28,7 +33,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -46,6 +50,7 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.novelfa.reader.R
+import com.novelfa.reader.domain.localizedDigits
 
 /**
  * Unlock conditions for one character theme, in both independent gates:
@@ -70,6 +75,7 @@ data class ThemeUnlockInfo(
  * Selection is persisted by the caller via PrefsStore CHAR_THEME
  * ("charTheme"); pass null id to go back to plain app colors.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CharacterSheet(
     activeId: String?,
@@ -149,13 +155,47 @@ fun CharacterSheet(
                     // hides it until the PEIDE code opens it.
                     CharacterThemes.visibleByCategory(isUnlocked)
                         .forEachIndexed { index, (category, themes) ->
-                        item(key = "theme-category-$category") {
-                            Column {
-                                if (index > 0) {
-                                    HorizontalDivider(
-                                        modifier = Modifier.fillMaxWidth()
-                                            .padding(top = 12.dp, bottom = 4.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant
+                        stickyHeader(key = "theme-category-$category") {
+                            // Rich category header: gradient pill with an
+                            // emblem chip and a count badge, sticky while
+                            // its themes scroll under it.
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = if (index == 0) 4.dp else 16.dp, bottom = 8.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(
+                                                MaterialTheme.colorScheme.primaryContainer,
+                                                MaterialTheme.colorScheme.surfaceVariant
+                                            )
+                                        )
+                                    )
+                                    .border(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outlineVariant,
+                                        RoundedCornerShape(16.dp)
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    AppIcon(
+                                        if (category == "rezero") {
+                                            AppIconKind.Sparkle
+                                        } else {
+                                            AppIconKind.Grid
+                                        },
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        size = 17.dp
                                     )
                                 }
                                 Text(
@@ -166,33 +206,66 @@ fun CharacterSheet(
                                             R.string.theme_category_other
                                         }
                                     ),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.weight(1f)
                                 )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.65f))
+                                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = themes.size.localizedDigits(!isEnglishUi),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
                         }
-                        items(themes, key = { it.id }) { theme ->
+                        itemsIndexed(themes, key = { _, it -> it.id }) { rowIndex, theme ->
                             val locked = !isUnlocked(theme)
-                            CharacterRow(
-                                letter = theme.displayName(isEnglishUi).firstOrNull()?.toString() ?: "?",
-                                theme = theme,
-                                name = theme.displayName(isEnglishUi),
-                                tagline = theme.displayTagline(isEnglishUi),
-                                nightBg = theme.dark.card,
-                                dayBg = theme.light.hero1,
-                                accent = theme.dark.accent,
-                                locked = locked,
-                                active = activeId == theme.id,
-                                secretMark = showSecretMark(theme),
-                                onClick = {
-                                    if (locked) {
-                                        pendingTheme = theme
-                                    } else {
-                                        onPick(theme.id)
+                            // Grouped container: rows share one surface,
+                            // only the outer corners are rounded.
+                            val top = if (rowIndex == 0) 16.dp else 0.dp
+                            val bottom = if (rowIndex == themes.lastIndex) 16.dp else 0.dp
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(
+                                        RoundedCornerShape(
+                                            topStart = top, topEnd = top,
+                                            bottomStart = bottom, bottomEnd = bottom
+                                        )
+                                    )
+                                    .background(
+                                        MaterialTheme.colorScheme.surfaceContainerLow
+                                    )
+                                    .padding(horizontal = 10.dp)
+                            ) {
+                                CharacterRow(
+                                    letter = theme.displayName(isEnglishUi).firstOrNull()?.toString() ?: "?",
+                                    theme = theme,
+                                    name = theme.displayName(isEnglishUi),
+                                    tagline = theme.displayTagline(isEnglishUi),
+                                    nightBg = theme.dark.card,
+                                    dayBg = theme.light.hero1,
+                                    accent = theme.dark.accent,
+                                    locked = locked,
+                                    active = activeId == theme.id,
+                                    secretMark = showSecretMark(theme),
+                                    onClick = {
+                                        if (locked) {
+                                            pendingTheme = theme
+                                        } else {
+                                            onPick(theme.id)
+                                        }
                                     }
-                                }
-                            )
+                                )
+                            }
                         }
                     }
                 }
