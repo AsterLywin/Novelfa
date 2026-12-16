@@ -100,7 +100,6 @@ import kotlinx.coroutines.withContext
 internal fun CropEditorDialog(
     source: NativePageSource,
     page: Int,
-    viewRotation: Int,
     screenWidthPx: Int,
     initialRect: CropRect?,
     onApply: (CropRect) -> Unit,
@@ -108,7 +107,7 @@ internal fun CropEditorDialog(
     onDismiss: () -> Unit
 ) {
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(source, page, viewRotation) {
+    LaunchedEffect(source, page) {
         val prev = bitmap
         bitmap = null
         prev?.recycle()
@@ -124,14 +123,7 @@ internal fun CropEditorDialog(
         try {
             decoded = withContext(Dispatchers.IO) {
                 runCatching {
-                    val raw = source.renderPage(page, screenWidthPx)
-                    if (viewRotation != 0) {
-                        val rotated = rotateBitmap(raw, viewRotation)
-                        if (rotated !== raw) raw.recycle()
-                        rotated
-                    } else {
-                        raw
-                    }
+                    source.renderPage(page, screenWidthPx)
                 }.getOrNull().also { decoded = it }
             }
             bitmap = decoded

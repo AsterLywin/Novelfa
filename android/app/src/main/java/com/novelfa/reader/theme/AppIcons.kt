@@ -47,7 +47,8 @@ enum class AppIconKind(val data: String, val duo: Boolean = false) {
     ExitFullscreen("M6,2 V6 H2 M14,6 H10 V2 M10,14 V10 H14 M2,10 H6 V14"),
     File("M4,1.5 H9.5 L13,5 V14.5 H4 Z M9.5,1.5 V5 H13 M6.5,10 H10.5 M8.5,8 V12", duo = true),
     Folder("M1.5,4.5 H6 L7.5,6.5 H14.5 V13.5 H1.5 Z M1.5,4.5 V13.5", duo = true),
-    Font("M1.5,13 L5.5,3 L9.5,13 M3,9.5 H8 M11.2,13 V7.8 M12.9,8.7 A2.15,2.15 0 1 1 12.89,8.7 Z", duo = true),
+    // Tabler file-typography (MIT), redrawn on the 16-unit grid.
+    Font("M9.3,2 V4.7 A0.7,0.7 0 0 0 10,5.3 H12.7 M11.3,14 H4.7 A1.3,1.3 0 0 1 3.3,12.7 V3.3 A1.3,1.3 0 0 1 4.7,2 H9.3 L12.7,5.3 V12.7 A1.3,1.3 0 0 1 11.3,14 Z M7.3,12 H8.7 M8,12 V7.3 M6,8 V7.3 H10 V8"),
     Fullscreen("M2,6 V2 H6 M10,2 H14 V6 M14,10 V14 H10 M6,14 H2 V10"),
     Grid("M2.5,2.5 H7 V7 H2.5 Z M9,2.5 H13.5 V7 H9 Z M2.5,9 H7 V13.5 H2.5 Z M9,9 H13.5 V13.5 H9 Z", duo = true),
     // Lucide images (ISC), redrawn on the 16-unit grid.
@@ -124,6 +125,12 @@ enum class AppIconKind(val data: String, val duo: Boolean = false) {
     BookmarkCheck("M3.3,3.3 L4.7,2 H11.3 L12.7,3.3 V13.3 L11.7,13.9 L8.7,12.2 L7.3,12.2 L4.3,13.9 L3.3,13.3 Z M6,6.7 L7.3,8 L10,5.3"),
     // Material bookmarks (Apache-2.0): stacked bookmarks.
     Bookmarks("M5.3,2 H12.7 V13.3 L9,10.7 L5.3,13.3 Z M3.3,4 V14.7 L6,12.7"),
+    // Lucide book-open (ISC), redrawn on the 16-unit grid:
+    // dual-page toggle (Koma's single-page icon, Aster's pick).
+    DualPage("M8,3.3 V14 M13.3,12.7 A1.3,1.3 0 0 0 14.7,11.3 V3.3 A1.3,1.3 0 0 0 13.3,2 L10.7,2 A3.3,3.3 0 0 0 8,3.3 A3.3,3.3 0 0 0 5.3,2 H2.7 A1.3,1.3 0 0 0 1.3,3.3 V11.3 A1.3,1.3 0 0 0 2.7,12.7 H5.3 A3.3,3.3 0 0 1 8,14 A3.3,3.3 0 0 1 10.7,12.7 Z"),
+    // Lucide scroll-text (ISC), redrawn on the 16-unit grid:
+    // fit-mode row (Koma's webtoon icon, Aster's pick).
+    FitPage("M10,8 H6.7 M10,5.3 H6.7 M12.7,11.3 V3.3 A1.3,1.3 0 0 0 11.3,2 H2.7 M5.3,14 H13.3 A1.3,1.3 0 0 0 14.7,12.7 V12 A0.7,0.7 0 0 0 14,11.3 H7.3 A0.7,0.7 0 0 0 6.7,12 V12.7 A1.3,1.3 0 0 1 4,12.7 V3.3 A1.3,1.3 0 0 0 1.3,3.3 V4.7 A0.7,0.7 0 0 0 2,5.3 H4"),
     // Plus centred on the bookmark (x = 7.5, the bookmark's own
     // centre): the old plus sat at x = 9.5, hard against the
     // right edge, so it read as a corner mark, not a centred +.

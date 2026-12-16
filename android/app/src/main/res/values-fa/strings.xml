@@ -521,7 +521,6 @@
     <string name="comic_upscale_linear_desc">سریع‌ترین؛ تصویر کمی نرم‌تر می‌شود و برای گوشی‌های ضعیف بهتر است.</string>
     <string name="comic_upscale_cubic_desc">تعادل سرعت و وضوح؛ خط‌ها واضح‌تر دیده می‌شوند. گزینه‌ی پیش‌فرض است.</string>
     <string name="comic_upscale_lanczos_desc">واضح‌ترین تصویر؛ خط‌ها تیزتر دیده می‌شوند، ولی بزرگ‌کردن کندتر است.</string>
-    <string name="comic_rotate">چرخش نما</string>
     <string name="comic_bookmark">نشانک</string>
     <string name="comic_bookmarks">نشانک‌ها</string>
     <string name="drawer_tab_sections">بخش‌ها</string>

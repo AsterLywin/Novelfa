@@ -72,6 +72,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
@@ -441,7 +442,7 @@ private data class PdfHitGeom(
  * (ZoomablePageContainer / its scroll Column), which this
  * viewer-level overlay cannot see. It is therefore only drawn
  * on the plain fit-width path — no manual/auto crop, no view
- * rotation, no split half — where the displayed ratio is the
+ * no split half — where the displayed ratio is the
  * page ratio; on any other path the jump still lands, only the
  * yellow rect is skipped, which is honest where a drawn rect
  * would point at the wrong text.
@@ -730,7 +731,6 @@ internal fun NativeImageBookViewer(
     val filterGray by prefs.comicFilterGray.collectAsState(initial = false)
     val filterContrast by prefs.comicFilterContrast.collectAsState(initial = false)
     val filterInvert by prefs.comicFilterInvert.collectAsState(initial = false)
-    val viewRotation by prefs.comicRotation.collectAsState(initial = 0)
     val volumeKeysOn by prefs.comicVolumeKeys.collectAsState(initial = false)
     // Koma reader settings: keep screen on, page indicator,
     // immersive start, status overlay, orientation lock.
@@ -778,10 +778,9 @@ internal fun NativeImageBookViewer(
     }
     val bookmarks by extras.bookmarks(book.id).collectAsState(initial = emptySet())
     val manualCropRects by extras.cropRects(book.id).collectAsState(initial = emptyMap())
-    // Effective book direction at the current view rotation:
-    // 180 mirrors the layout (ComicScreen's rotation rule), so
-    // the pager direction and the dual-pair order both flip.
-    val effectiveRtl = directionRtl != (viewRotation == 180)
+    // Effective book direction: drives the pager direction
+    // and the dual-pair order.
+    val effectiveRtl = directionRtl
     val pairDirection = if (effectiveRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
 
     var source by remember { mutableStateOf<NativePageSource?>(null) }
@@ -1786,13 +1785,6 @@ internal fun NativeImageBookViewer(
         }
     }
 
-    // Rotate action: cycles the view rotation 0 -> 90 -> 180
-    // -> 270 -> 0 (persisted, so it survives reopening). The
-    // pipeline rotates bitmap pages, the ImageView rotates
-    // animated ones; 180 also mirrors navigation (see
-    // effectiveRtl above).
-
-
     /** Direct jump (slider release, chapter, bookmark, overview,
      * page-number dialog): animated when [animate] is set, so the
      * jump glides instead of snapping. Restore and zoom/layout
@@ -2257,16 +2249,6 @@ internal fun NativeImageBookViewer(
     // re-requested when the sheet closes (the sheet steals it
     // while open); in touch mode a tap does not move focus, so
     // the top-bar buttons never steal it.
-    fun cycleRotation() {
-        val next = when (viewRotation) {
-            0 -> 90
-            90 -> 180
-            180 -> 270
-            else -> 0
-        }
-        scope.launch { prefs.setComicRotation(next) }
-    }
-
     // Capture action: saves the CURRENT page to the gallery
     // (Pictures/Novelfa, via the existing ImageSaver — no
     // permission, no picker). What is saved is the page as
@@ -2715,15 +2697,8 @@ internal fun NativeImageBookViewer(
                     // set_img_page_direction_pager): the pager
                     // already reads right-to-left in this RTL
                     // layout, so left-to-right is the reversed
-                    // layout, not a different component. At 180
-                    // view rotation the layout mirrors
-                    // (ComicScreen's rotation rule), so the
-                    // direction flips with it.
-                    reverseLayout = if (viewRotation == 180) {
-                        directionRtl
-                    } else {
-                        !directionRtl
-                    },
+                    // layout, not a different component.
+                    reverseLayout = !directionRtl,
                     // Prefetch two pages each way, not one:
                     // a paged turn used to compose its target
                     // only as the swipe started, so the target's
@@ -2781,7 +2756,6 @@ internal fun NativeImageBookViewer(
                                 filterGray = filterGray,
                                 filterContrast = filterContrast,
                                 filterInvert = filterInvert,
-                                viewRotation = viewRotation,
                                 manualCropRect = manualCropRects[page],
                                 halfSide = halfSide,
                                 onTap = { fx, fy -> handlePageTap(fx, fy) },
@@ -2827,7 +2801,7 @@ internal fun NativeImageBookViewer(
                                 halfSide == 0 &&
                                 fitMode != "height" && fitMode != "original" &&
                                 fitMode != "stretch" &&
-                                viewRotation == 0 && !cutMargin &&
+                                !cutMargin &&
                                 manualCropRects[page] == null
                             ) {
                                 val ratio = geom.pageWidth / geom.pageHeight
@@ -3017,7 +2991,6 @@ internal fun NativeImageBookViewer(
                                 filterGray = filterGray,
                                 filterContrast = filterContrast,
                                 filterInvert = filterInvert,
-                                viewRotation = viewRotation,
                                 manualCropRect = manualCropRects[page],
                                 onTap = { fx, fy -> handlePageTap(fx, fy) },
                                 onDoubleTap = { tapSuppress = true },
@@ -3052,7 +3025,7 @@ internal fun NativeImageBookViewer(
                             // the paged pinch.
                             val geom = pdfHitGeom
                             if (geom != null && pdfUi.result.current?.page == page &&
-                                viewRotation == 0 && !cutMargin &&
+                                !cutMargin &&
                                 manualCropRects[page] == null
                             ) {
                                 val ratio = geom.pageWidth / geom.pageHeight
@@ -3429,21 +3402,6 @@ internal fun NativeImageBookViewer(
                                 )
                             }
                             Spacer(Modifier.weight(1f))
-                            // Rotate page 0/90/180/270.
-                            val rotateDescription = stringResource(R.string.comic_rotate)
-                            IconButton(
-                                modifier = Modifier.size(38.dp).semantics {
-                                    contentDescription = rotateDescription
-                                },
-                                onClick = { cycleRotation() }
-                            ) {
-                                AppIcon(
-                                    AppIconKind.Rotate,
-                                    tint = if (viewRotation != 0) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurface,
-                                    size = 19.dp
-                                )
-                            }
                             IconButton(
                                 modifier = Modifier.size(38.dp),
                                 onClick = { showThumbs = !showThumbs }
@@ -4980,7 +4938,6 @@ internal fun NativeImageBookViewer(
             CropEditorDialog(
                 source = cropSource,
                 page = currentPage,
-                viewRotation = viewRotation,
                 screenWidthPx = screenWidthPx,
                 initialRect = manualCropRects[currentPage],
                 onApply = { rect ->
@@ -5045,10 +5002,21 @@ internal fun NativeImageBookViewer(
                 // Sheet helpers: consistent section headers,
                 // segmented choices and slider value chips.
                 @Composable
-                fun sectionHeader(icon: AppIconKind, labelRes: Int) {
+                fun sectionHeader(
+                    icon: AppIconKind,
+                    labelRes: Int,
+                    divider: Boolean = true
+                ) {
+                    if (divider) {
+                        HorizontalDivider(
+                            modifier = Modifier.fillMaxWidth()
+                                .padding(top = 20.dp, bottom = 4.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth()
-                            .padding(top = 12.dp),
+                            .padding(top = 12.dp, bottom = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -5293,7 +5261,8 @@ internal fun NativeImageBookViewer(
                 }
                 sectionHeader(
                     AppIconKind.Reading,
-                    R.string.comic_section_touch_nav
+                    R.string.comic_section_touch_nav,
+                    divider = false
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     settingTitle(
@@ -5539,11 +5508,21 @@ internal fun NativeImageBookViewer(
                     )
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = stringResource(R.string.comic_fit_mode),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AppIcon(
+                            AppIconKind.FitPage,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            size = 16.dp
+                        )
+                        Text(
+                            text = stringResource(R.string.comic_fit_mode),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     segmented(
                         listOf(
                             Triple(
@@ -5619,6 +5598,16 @@ internal fun NativeImageBookViewer(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    AppIcon(
+                        AppIconKind.DualPage,
+                        tint = if (isPaged) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                                .copy(alpha = 0.38f)
+                        },
+                        size = 20.dp
+                    )
                     Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.comic_dual_page),
@@ -6527,8 +6516,7 @@ internal fun NativeImageBookViewer(
                 }
                 sectionHeader(AppIconKind.Grid, R.string.comic_section_actions)
                 // Actions: one-tap jobs, not settings. Capture
-                // and the dialogs close the sheet; Rotate stays
-                // open, so its label shows the new degrees.
+                // and the dialogs close the sheet.
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     SheetChoiceRow(
                         icon = AppIconKind.Capture,
@@ -6538,13 +6526,6 @@ internal fun NativeImageBookViewer(
                             showViewSettings = false
                             capturePage()
                         }
-                    )
-                    SheetChoiceRow(
-                        icon = AppIconKind.Rotate,
-                        label = stringResource(R.string.comic_rotate) +
-                            " · $viewRotation°",
-                        selected = false,
-                        onClick = { cycleRotation() }
                     )
                     SheetChoiceRow(
                         icon = AppIconKind.Crop,

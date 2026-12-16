@@ -162,11 +162,6 @@ class PrefsStore(private val context: Context) {
         // (default — the behaviour before this setting existed),
         // "lanczos". Upscale only; downscale stays area-average.
         val COMIC_UPSCALE_MODE = stringPreferencesKey("comicUpscaleMode")
-        // Native comic viewer view rotation, degrees clockwise
-        // (0/90/180/270, default 0): rotates every page's display
-        // (the Rotate action cycles it). 180 also mirrors the
-        // navigation direction, ComicScreen's rotation rule.
-        val COMIC_ROTATION = intPreferencesKey("comicRotation")
         // Native comic viewer volume-key turning (default off:
         // volume keys normally adjust volume, and hijacking them
         // is a choice, not a default): volume down = next page,
@@ -452,9 +447,6 @@ class PrefsStore(private val context: Context) {
     /** Native comic viewer upscale interpolation (default "cubic"). */
     val comicUpscaleMode: Flow<String> =
         context.dataStore.data.map { it[COMIC_UPSCALE_MODE] ?: "cubic" }
-    /** Native comic viewer view rotation, degrees (default 0). */
-    val comicRotation: Flow<Int> =
-        context.dataStore.data.map { it[COMIC_ROTATION] ?: 0 }
     /** Native comic viewer volume-key turning (default off). */
     val comicVolumeKeys: Flow<Boolean> =
         context.dataStore.data.map { it[COMIC_VOLUME_KEYS] ?: false }
@@ -833,10 +825,6 @@ class PrefsStore(private val context: Context) {
 
     suspend fun setComicUpscaleMode(value: String) {
         context.dataStore.edit { it[COMIC_UPSCALE_MODE] = value }
-    }
-
-    suspend fun setComicRotation(value: Int) {
-        context.dataStore.edit { it[COMIC_ROTATION] = value }
     }
 
     suspend fun setComicVolumeKeys(value: Boolean) {

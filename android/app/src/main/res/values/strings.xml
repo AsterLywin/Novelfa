@@ -521,7 +521,6 @@
     <string name="comic_upscale_linear_desc">Fastest; the picture looks a little softer — best for weaker phones.</string>
     <string name="comic_upscale_cubic_desc">A good balance of speed and sharpness; lines look clearer. The default.</string>
     <string name="comic_upscale_lanczos_desc">The sharpest picture; lines look crispest, but enlarging is slower.</string>
-    <string name="comic_rotate">Rotate view</string>
     <string name="comic_bookmark">Bookmark</string>
     <string name="comic_bookmarks">Bookmarks</string>
     <string name="drawer_tab_sections">Sections</string>

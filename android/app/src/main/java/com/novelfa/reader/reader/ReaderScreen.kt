@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -2958,24 +2959,33 @@ fun ReaderScreen(
                                 if (autoScrollRunning) AppIconKind.Pause else AppIconKind.Play,
                                 tint = if (autoScrollRunning) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.onSurface,
-                                size = 19.dp
+                                size = 20.dp
                             )
                         }
                         IconButton(onClick = { searchOpen = true }, enabled = v != null) {
-                            AppIcon(AppIconKind.Search, tint = MaterialTheme.colorScheme.onSurface, size = 19.dp)
+                            AppIcon(AppIconKind.Search, tint = MaterialTheme.colorScheme.onSurface, size = 20.dp)
                         }
                         IconButton(
                             onClick = { scope.launch { drawerState.open() } },
                             enabled = v != null
                         ) {
-                            AppIcon(AppIconKind.List, tint = MaterialTheme.colorScheme.onSurface, size = 19.dp)
+                            AppIcon(AppIconKind.List, tint = MaterialTheme.colorScheme.onSurface, size = 20.dp)
                         }
                         IconButton(onClick = { settingsPanelOpen = true }, enabled = v != null) {
                             AppIcon(AppIconKind.Gear, tint = MaterialTheme.colorScheme.onSurface, size = 20.dp)
                         }
+                        IconButton(onClick = { fontOpen = true }, enabled = v != null) {
+                            AppIcon(AppIconKind.Font, tint = MaterialTheme.colorScheme.onSurface, size = 20.dp)
+                        }
+                        IconButton(onClick = { spacingOpen = true }, enabled = v != null) {
+                            AppIcon(AppIconKind.Spacing, tint = MaterialTheme.colorScheme.onSurface, size = 20.dp)
+                        }
+                        IconButton(onClick = { fullscreenUi = true }, enabled = v != null) {
+                            AppIcon(AppIconKind.Fullscreen, tint = MaterialTheme.colorScheme.onSurface, size = 20.dp)
+                        }
                         Box {
                             IconButton(onClick = { overflowOpen = true }) {
-                                AppIcon(AppIconKind.DotsVertical, tint = MaterialTheme.colorScheme.onSurface, size = 19.dp)
+                                AppIcon(AppIconKind.DotsVertical, tint = MaterialTheme.colorScheme.onSurface, size = 20.dp)
                             }
                             DropdownMenu(
                                 expanded = overflowOpen,
@@ -3026,6 +3036,12 @@ fun ReaderScreen(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
                         )
                     }
+                    Box(
+                        Modifier.fillMaxWidth().height(1.dp)
+                            .background(
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                            )
+                    )
                     if (brightnessRowOpen) {
                         Row(
                             modifier = Modifier.fillMaxWidth()
@@ -3033,13 +3049,13 @@ fun ReaderScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
-                                modifier = Modifier.size(28.dp).clip(CircleShape)
+                                modifier = Modifier.size(24.dp).clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.primaryContainer),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     "A",
-                                    style = MaterialTheme.typography.labelLarge,
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             }
@@ -3050,7 +3066,47 @@ fun ReaderScreen(
                                 },
                                 valueRange = 45f..100f,
                                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
-                                    .semantics { contentDescription = "reader brightness" }
+                                    .semantics { contentDescription = "reader brightness" },
+                                thumb = {
+                                    Box(
+                                        Modifier.size(16.dp)
+                                            .background(
+                                                MaterialTheme.colorScheme.primary,
+                                                CircleShape
+                                            )
+                                            .border(
+                                                2.dp,
+                                                MaterialTheme.colorScheme.surface,
+                                                CircleShape
+                                            )
+                                    )
+                                },
+                                track = { state ->
+                                    val range = state.valueRange
+                                    val fraction =
+                                        if (range.endInclusive > range.start) {
+                                            ((state.value - range.start) /
+                                                (range.endInclusive - range.start))
+                                                .coerceIn(0f, 1f)
+                                        } else 0f
+                                    Box(
+                                        Modifier.fillMaxWidth().height(4.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(
+                                                MaterialTheme.colorScheme.surfaceVariant
+                                                    .copy(alpha = 0.45f)
+                                            )
+                                    ) {
+                                        Box(
+                                            Modifier.fillMaxHeight()
+                                                .fillMaxWidth(fraction)
+                                                .align(Alignment.CenterStart)
+                                                .background(
+                                                    MaterialTheme.colorScheme.primary
+                                                )
+                                        )
+                                    }
+                                }
                             )
                             IconButton(onClick = { brightnessRowOpen = false }) {
                                 AppIcon(
@@ -3102,8 +3158,14 @@ fun ReaderScreen(
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.surface)
                         .navigationBarsPadding()
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
                 ) {
+                    Box(
+                        Modifier.fillMaxWidth().height(1.dp)
+                            .background(
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                            )
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
@@ -3120,7 +3182,7 @@ fun ReaderScreen(
                                 else AppIconKind.Bookmark,
                                 tint = if (bookmarked) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.onSurface,
-                                size = 19.dp
+                                size = 20.dp
                             )
                         }
                         IconButton(
@@ -3132,7 +3194,7 @@ fun ReaderScreen(
                         ) {
                             AppIcon(
                                 if (faUi) AppIconKind.ChevronForward else AppIconKind.ChevronBack,
-                                tint = MaterialTheme.colorScheme.onSurface, size = 19.dp
+                                tint = MaterialTheme.colorScheme.onSurface, size = 20.dp
                             )
                         }
                         Text(
@@ -3154,13 +3216,13 @@ fun ReaderScreen(
                         ) {
                             AppIcon(
                                 if (faUi) AppIconKind.ChevronBack else AppIconKind.ChevronForward,
-                                tint = MaterialTheme.colorScheme.onSurface, size = 19.dp
+                                tint = MaterialTheme.colorScheme.onSurface, size = 20.dp
                             )
                         }
                         IconButton(onClick = { modeOpen = true }, enabled = v != null) {
                             AppIcon(
-                                AppIconKind.Rotate,
-                                tint = MaterialTheme.colorScheme.onSurface, size = 19.dp
+                                AppIconKind.Pages,
+                                tint = MaterialTheme.colorScheme.onSurface, size = 20.dp
                             )
                         }
                     }
@@ -3174,17 +3236,17 @@ fun ReaderScreen(
                         ((v.index + within.coerceIn(0f, 1f)) / (chapterCount - 1))
                             .coerceIn(0f, 1f)
                     } else 0f
-                    Box(modifier = Modifier.fillMaxWidth().height(28.dp)) {
-                        val tickColor = MaterialTheme.colorScheme.outlineVariant
-                        Canvas(modifier = Modifier.fillMaxWidth().height(28.dp)) {
+                    Box(modifier = Modifier.fillMaxWidth().height(24.dp)) {
+                        val tickColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                        Canvas(modifier = Modifier.fillMaxWidth().height(24.dp)) {
                             if (chapterCount > 1) {
                                 for (i in 0 until chapterCount) {
                                     val x = size.width * i / (chapterCount - 1)
                                     drawLine(
                                         color = tickColor,
-                                        start = Offset(x, size.height / 2 - 5f),
-                                        end = Offset(x, size.height / 2 + 5f),
-                                        strokeWidth = 2f
+                                        start = Offset(x, size.height / 2 - 4f),
+                                        end = Offset(x, size.height / 2 + 4f),
+                                        strokeWidth = 1.5f
                                     )
                                 }
                             }
@@ -3204,7 +3266,47 @@ fun ReaderScreen(
                                 }
                             },
                             enabled = v != null && chapterCount > 1,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
+                                thumb = {
+                                    Box(
+                                        Modifier.size(16.dp)
+                                            .background(
+                                                MaterialTheme.colorScheme.primary,
+                                                CircleShape
+                                            )
+                                            .border(
+                                                2.dp,
+                                                MaterialTheme.colorScheme.surface,
+                                                CircleShape
+                                            )
+                                    )
+                                },
+                                track = { state ->
+                                    val range = state.valueRange
+                                    val fraction =
+                                        if (range.endInclusive > range.start) {
+                                            ((state.value - range.start) /
+                                                (range.endInclusive - range.start))
+                                                .coerceIn(0f, 1f)
+                                        } else 0f
+                                    Box(
+                                        Modifier.fillMaxWidth().height(4.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(
+                                                MaterialTheme.colorScheme.surfaceVariant
+                                                    .copy(alpha = 0.45f)
+                                            )
+                                    ) {
+                                        Box(
+                                            Modifier.fillMaxHeight()
+                                                .fillMaxWidth(fraction)
+                                                .align(Alignment.CenterStart)
+                                                .background(
+                                                    MaterialTheme.colorScheme.primary
+                                                )
+                                        )
+                                    }
+                                }
                         )
                     }
                 }
@@ -4286,7 +4388,7 @@ fun ReaderScreen(
                 Card(
                     shape = MaterialTheme.shapes.extraLarge,
                     colors = androidx.compose.material3.CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                     ),
                     modifier = Modifier.fillMaxWidth().widthIn(max = 360.dp)
                 ) {
@@ -4294,14 +4396,14 @@ fun ReaderScreen(
                         modifier = Modifier
                             .heightIn(max = 640.dp)
                             .verticalScroll(rememberScrollState())
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
                             stringResource(R.string.reader_settings_title),
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(bottom = 4.dp)
+                            modifier = Modifier.padding(bottom = 2.dp)
                         )
 
                         @Composable
@@ -4309,13 +4411,14 @@ fun ReaderScreen(
                             key: String,
                             label: String,
                             value: String,
+                            icon: AppIconKind? = when (key) { "mode" -> AppIconKind.Pages; "font" -> AppIconKind.Font; "spacing" -> AppIconKind.Spacing; "autoscroll" -> AppIconKind.Scroll; "theme" -> AppIconKind.Sparkle; else -> null },
                             content: @Composable () -> Unit
                         ) {
                             Column(
                                 modifier = Modifier.fillMaxWidth()
                                     .clip(MaterialTheme.shapes.large)
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth()
@@ -4324,6 +4427,14 @@ fun ReaderScreen(
                                         },
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    if (icon != null) {
+                                        AppIcon(
+                                            icon,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            size = 20.dp
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                    }
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             label,
@@ -4338,11 +4449,17 @@ fun ReaderScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    AppIcon(
-                                        AppIconKind.ChevronDown,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        size = 18.dp
-                                    )
+                                    Box(
+                                        Modifier.graphicsLayer {
+                                            rotationZ = if (expandedRow == key) 180f else 0f
+                                        }
+                                    ) {
+                                        AppIcon(
+                                            AppIconKind.ChevronDown,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            size = 18.dp
+                                        )
+                                    }
                                 }
                                 if (expandedRow == key) content()
                             }
@@ -4352,8 +4469,15 @@ fun ReaderScreen(
                         fun optionRow(label: String, selected: Boolean, onClick: () -> Unit) {
                             Row(
                                 modifier = Modifier.fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .background(
+                                        if (selected) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                                .copy(alpha = 0.4f)
+                                        } else Color.Transparent
+                                    )
                                     .clickable { onClick() }
-                                    .padding(vertical = 8.dp),
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
@@ -4382,33 +4506,58 @@ fun ReaderScreen(
                             Row(
                                 modifier = Modifier.fillMaxWidth()
                                     .clip(MaterialTheme.shapes.large)
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                                    .background(
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                            .copy(alpha = 0.45f)
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                Text(
+                                    label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .border(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.outlineVariant
+                                                .copy(alpha = 0.6f),
+                                            RoundedCornerShape(50)
+                                        )
+                                        .padding(horizontal = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    IconButton(
+                                        onClick = onMinus,
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        AppIcon(
+                                            AppIconKind.Minus,
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                            size = 16.dp
+                                        )
+                                    }
                                     Text(
                                         value,
                                         style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.widthIn(min = 44.dp)
                                     )
-                                }
-                                IconButton(onClick = onMinus) {
-                                    AppIcon(
-                                        AppIconKind.Minus,
-                                        tint = MaterialTheme.colorScheme.onSurface, size = 18.dp
-                                    )
-                                }
-                                IconButton(onClick = onPlus) {
-                                    AppIcon(
-                                        AppIconKind.Plus,
-                                        tint = MaterialTheme.colorScheme.onSurface, size = 18.dp
-                                    )
+                                    IconButton(
+                                        onClick = onPlus,
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        AppIcon(
+                                            AppIconKind.Plus,
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                            size = 16.dp
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -4436,29 +4585,36 @@ fun ReaderScreen(
                             stringResource(R.string.reader_color_mode),
                             ReaderViewModel.themeDisplayName(v.theme.key, !faUi)
                         ) {
-                            Column(
-                                modifier = Modifier.heightIn(max = 220.dp)
-                                    .verticalScroll(rememberScrollState())
+                            // Palette swatches (bg + text + accent
+                            // preview, selected ring) — same cards
+                            // as the theme dialog, not a text list.
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(2),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.height(330.dp)
+                                    .padding(top = 10.dp)
                             ) {
-                                allThemes.forEach { t ->
-                                    optionRow(
-                                        ReaderViewModel.themeDisplayName(t.key, !faUi),
-                                        t.key == v.theme.key
-                                    ) {
-                                        scope.launch {
-                                            if (v.applyTheme(t)) {
-                                                pageHtml = v.html
-                                                pageBase = v.baseUrl
-                                                rev++
-                                                withContext(Dispatchers.IO) {
-                                                    prefs.setReaderTheme(bookId, t.key)
+                                items(allThemes, key = { it.key }) { t ->
+                                    ThemePreviewCard(
+                                        theme = t,
+                                        selected = t.key == v.theme.key,
+                                        onClick = {
+                                            scope.launch {
+                                                if (v.applyTheme(t)) {
+                                                    pageHtml = v.html
+                                                    pageBase = v.baseUrl
+                                                    rev++
+                                                    withContext(Dispatchers.IO) {
+                                                        prefs.setReaderTheme(bookId, t.key)
+                                                    }
+                                                } else {
+                                                    snackbar.showSnackbar(themeErr)
                                                 }
-                                            } else {
-                                                snackbar.showSnackbar(themeErr)
                                             }
+                                            expandedRow = null
                                         }
-                                        expandedRow = null
-                                    }
+                                    )
                                 }
                             }
                         }
@@ -4620,8 +4776,8 @@ fun ReaderScreen(
                         Row(
                             modifier = Modifier.fillMaxWidth()
                                 .clip(MaterialTheme.shapes.large)
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
