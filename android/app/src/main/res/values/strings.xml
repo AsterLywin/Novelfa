@@ -579,6 +579,8 @@
     <string name="quote_card_marker_none">None</string>
     <string name="translate_no_app">No translator found</string>
     <string name="comic_capture">Save page</string>
+    <string name="comic_crop_save_hint">Drag the frame to move it, drag its handles to resize — drag outside to scroll</string>
+    <string name="comic_crop_save_full">Full page</string>
     <string name="comic_page_saved">Page saved: %1$s</string>
     <string name="comic_save_failed">Could not save the page</string>
     <string name="comic_overview">Page overview</string>
@@ -603,6 +605,10 @@
     <string name="search_prev">Previous</string>
     <string name="search_next">Next</string>
     <string name="pdf_search_unavailable">Search is not available for this book</string>
+    <string name="pdf_page_text">Page text</string>
+    <string name="pdf_page_text_title">Page %1$d text</string>
+    <string name="pdf_page_text_empty">This page has no text layer (scanned page), so there is nothing to copy.</string>
+    <string name="pdf_text_unavailable">Text is not available for this book</string>
     <string name="highlight_label">Highlight:</string>
     <string name="highlight_title">Highlight</string>
     <string name="highlight_change_color">Change color</string>

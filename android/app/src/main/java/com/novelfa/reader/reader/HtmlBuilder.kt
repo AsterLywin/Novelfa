@@ -225,7 +225,7 @@ object HtmlBuilder {
         sb.append("<script>window.__rdrFootnotePopup=")
             .append(if (footnotePopup) "true" else "false").append(";</script>")
         sb.append("<script>(function(){")
-        sb.append("var lt=-1,lh=-1,lc=-1,lr=-1,lci=-1,lpt=0,lfr=-1,lst=0;")
+        sb.append("var lt=-1,lh=-1,lc=-1,lr=-1,lci=-1,lpt=0,lfr=-1,lst=0,lht=0,spans=null,spansH=-1;")
         // Height is the BODY's scrollHeight, NOT max(documentElement,
         // body): documentElement.scrollHeight floors at the viewport
         // height, so while the document is shorter than the viewport
@@ -254,12 +254,17 @@ object HtmlBuilder {
         // viewport top is the chapter being READ. Reported on change via
         // Android.onChapter — appends/prepends stitch the continuous
         // window around the reading position and must not move it.
-        sb.append("var ci=-1,co=0,chh=1;try{var chs=d.querySelectorAll('.rdr-chap');")
-        sb.append("for(var k=0;k<chs.length;k++){var o=chs[k].offsetTop,hh=chs[k].offsetHeight;")
-        sb.append("if(t>=o&&t<o+hh){ci=parseInt(chs[k].getAttribute('data-idx'),10);co=o;chh=hh;break;}}")
-        sb.append("if(ci<0&&chs.length){var fq=chs[0],lq=chs[chs.length-1];")
-        sb.append("if(t<(fq.offsetTop||0)){ci=parseInt(fq.getAttribute('data-idx'),10);co=fq.offsetTop;chh=fq.offsetHeight;}")
-        sb.append("else if(t>=(lq.offsetTop||0)){ci=parseInt(lq.getAttribute('data-idx'),10);co=lq.offsetTop;chh=lq.offsetHeight;}}}catch(x){}")
+        // Chapter spans are cached and rebuilt only when the document
+        // height changes (stitch/trim/image settle): querySelectorAll +
+        // offsetTop/offsetHeight on EVERY scroll event forced a layout
+        // read per frame on weak phones (EPUB lag report 2026-12-17).
+        sb.append("var ci=-1,co=0,chh=1;try{if(spans==null||spansH!=h){spans=[];spansH=h;var chs=d.querySelectorAll('.rdr-chap');")
+        sb.append("for(var k=0;k<chs.length;k++){spans.push([parseInt(chs[k].getAttribute('data-idx'),10),chs[k].offsetTop||0,chs[k].offsetHeight||0]);}}")
+        sb.append("for(var k=0;k<spans.length;k++){var o=spans[k][1],hh=spans[k][2];")
+        sb.append("if(t>=o&&t<o+hh){ci=spans[k][0];co=o;chh=hh;break;}}")
+        sb.append("if(ci<0&&spans.length){var fq=spans[0],lq=spans[spans.length-1];")
+        sb.append("if(t<fq[1]){ci=fq[0];co=fq[1];chh=fq[2];}")
+        sb.append("else if(t>=lq[1]){ci=lq[0];co=lq[1];chh=lq[2];}}}catch(x){}")
         sb.append("if(ci!=lci){lci=ci;if(ci>=0){try{Android.onChapter(ci,window.__rdrGen);}catch(x){}}}")
         // In-section position: the fraction of the top chapter's height
         // above the viewport top (see SectionPosition.kt). Reported
@@ -290,7 +295,10 @@ object HtmlBuilder {
         // resized the viewport (2026-12-13). Height depends only
         // on width/layout; the native side sums heights and
         // divides by the current viewport once.
-        sb.append("if(c>0&&!d.classList.contains('rdr-paged')){try{")
+        // Height re-measure at most twice a second: offsetHeight per
+        // chapter on every scroll event is a forced-layout read; the
+        // 200ms interval still catches settles within half a second.
+        sb.append("if(c>0&&Date.now()-lht>500){lht=Date.now();try{")
         sb.append("if(window.__rdrHeights==null)window.__rdrHeights={};")
         sb.append("var chs2=d.querySelectorAll('.rdr-chap');")
         sb.append("for(var k2=0;k2<chs2.length;k2++){var el2=chs2[k2];")
@@ -316,8 +324,12 @@ object HtmlBuilder {
         // A resize changes every chapter's screens: forget the
         // reported values so r() re-reports them all for the new
         // viewport (the native map is keyed by viewport too).
-        sb.append("window.__rdrHeights={};r();}")
-        sb.append("window.addEventListener('scroll',r);window.addEventListener('resize',z);setInterval(r,200);")
+        sb.append("window.__rdrHeights={};spans=null;lht=0;r();}")
+        // Scroll reports coalesce to one per animation frame (passive,
+        // so the browser never waits on us to scroll); the 200ms
+        // interval remains the safety net for non-scroll changes.
+        sb.append("var raf=0;function rs(){if(!raf)raf=requestAnimationFrame(function(){raf=0;r();});}")
+        sb.append("window.addEventListener('scroll',rs,{passive:true});window.addEventListener('resize',z);setInterval(r,200);")
         sb.append("})();</script>")
         // In-book link interception for every build (see LINK_JS):
         // without it a tapped link navigates the WebView itself out of

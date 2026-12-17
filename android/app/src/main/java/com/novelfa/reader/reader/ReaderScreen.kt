@@ -1955,7 +1955,7 @@ fun ReaderScreen(
                 // the user is reading.
                 if (lastFootnoteScrollTop == -2) {
                     // First report after opening: baseline only.
-                } else if (t != lastFootnoteScrollTop &&
+                } else if (t != lastFootnoteScrollTop && footnoteNote != null &&
                     System.currentTimeMillis() - footnoteOpenedAt > 700
                 ) {
                     footnoteNote = null
@@ -1993,7 +1993,13 @@ fun ReaderScreen(
                 // onPagerReport below, which a flow document can
                 // never fire.
                 applyIncrementalJs(v, last, first)
-                rev++
+                // rev drives recomposition of the whole reader chrome;
+                // bumping it on EVERY scroll report (per frame while
+                // scrolling) recomposed the 5.5k-line ReaderScreen
+                // continuously — the EPUB scroll/UI lag. Only a real
+                // window change (stitch/trim) needs the refresh; plain
+                // scrolling changes nothing the chrome reads here.
+                if (v.contFirst != first || v.contLast != last) rev++
                 // Vertical in-section tracking (see SectionPosition.kt):
                 // a scrollTop > 0 before any restore means the user was
                 // already scrolling this document — the page-finished

@@ -849,7 +849,17 @@ internal fun NativePageItem(
     // The viewer's page-return park (see
     // NativePageBitmapCache). Null = today's behaviour exactly:
     // render on compose, recycle on dispose, no parking.
-    bitmapCache: NativePageBitmapCache? = null
+    bitmapCache: NativePageBitmapCache? = null,
+    // PDF text selection (2026-12-17): overlay drawn over the
+    // page image INSIDE the zoom transform (paged fit-width
+    // and strip branches — the only paths PDF takes), so the
+    // highlight/handles ride pinch and pan with the text.
+    // Null for comics: nothing changes there.
+    pageOverlay: (@Composable (Int) -> Unit)? = null,
+    // True while a PDF text selection is active on this page:
+    // the zoom container swallows every gesture (see
+    // ZoomablePageContainer.gesturesLocked).
+    gesturesLocked: Boolean = false
 ) {
     // One-canvas strip zoom (2026-11-05): the shared strip
     // scale, read here so the strip branches below lay this
@@ -1844,15 +1854,19 @@ internal fun NativePageItem(
                     tapActionFor = tapActionFor,
                     onNavigatePan = onNavigatePan,
                     onZoomScale = onZoomScale,
+                    gesturesLocked = gesturesLocked,
                                     ) {
-                                        Image(
-                                            bitmap = bmp.asImageBitmap(),
-                                filterQuality = FilterQuality.High,
-                                            contentDescription = null,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(Color.White)
-                                        )
+                                        Box(Modifier.fillMaxSize()) {
+                                            Image(
+                                                bitmap = bmp.asImageBitmap(),
+                                                filterQuality = FilterQuality.High,
+                                                contentDescription = null,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(Color.White)
+                                            )
+                                            pageOverlay?.invoke(page)
+                                        }
                                     }
                                 }
                             }
@@ -1896,14 +1910,18 @@ internal fun NativePageItem(
                     tapActionFor = tapActionFor,
                     onNavigatePan = onNavigatePan,
                     onZoomScale = onZoomScale,
+                    gesturesLocked = gesturesLocked,
                 ) {
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                                filterQuality = FilterQuality.High,
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize()
-                            .background(Color.White)
-                    )
+                    Box(Modifier.fillMaxSize()) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            filterQuality = FilterQuality.High,
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize()
+                                .background(Color.White)
+                        )
+                        pageOverlay?.invoke(page)
+                    }
                 }
             }
         }

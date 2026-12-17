@@ -1612,8 +1612,11 @@ internal fun ReadingStatsCard(history: Map<String, Int>, dailyGoalMinutes: Int) 
             Spacer(Modifier.height(10.dp))
             // 7-day bars, oldest first; today highlighted.
             val maxMin = maxOf(week.maxOfOrNull { it.second } ?: 0, dailyGoalMinutes, 1)
+            // Row must fit value text + max bar (52dp) + day label:
+            // at 84dp the tallest column overflowed and its bar/label
+            // sat below the other days' baseline.
             Row(
-                modifier = Modifier.fillMaxWidth().height(84.dp)
+                modifier = Modifier.fillMaxWidth().height(100.dp)
                     .padding(horizontal = 2.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
@@ -1622,7 +1625,7 @@ internal fun ReadingStatsCard(history: Map<String, Int>, dailyGoalMinutes: Int) 
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Bottom,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).fillMaxHeight()
                     ) {
                         Text(
                             min.localizedDigits(fa),

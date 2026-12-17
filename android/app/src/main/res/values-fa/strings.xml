@@ -579,6 +579,8 @@
     <string name="quote_card_marker_none">بدون نشانه</string>
     <string name="translate_no_app">مترجمی پیدا نشد</string>
     <string name="comic_capture">ذخیره‌ی صفحه</string>
+    <string name="comic_crop_save_hint">کادر را بکشید تا جابه‌جا شود، دستگیره‌ها را بکشید تا اندازه عوض شود — بیرون کادر اسکرول می‌شود</string>
+    <string name="comic_crop_save_full">کل صفحه</string>
     <string name="comic_page_saved">صفحه ذخیره شد: %1$s</string>
     <string name="comic_save_failed">ذخیره‌ی صفحه ممکن نشد</string>
     <string name="comic_overview">مرور صفحه‌ها</string>
@@ -603,6 +605,10 @@
     <string name="search_prev">قبلی</string>
     <string name="search_next">بعدی</string>
     <string name="pdf_search_unavailable">جستجو در این کتاب در دسترس نیست</string>
+    <string name="pdf_page_text">متن این صفحه</string>
+    <string name="pdf_page_text_title">متن صفحه‌ی %1$d</string>
+    <string name="pdf_page_text_empty">این صفحه لایه‌ی متن ندارد (صفحه‌ی اسکن‌شده)، چیزی برای کپی نیست.</string>
+    <string name="pdf_text_unavailable">متن در این کتاب در دسترس نیست</string>
     <string name="highlight_label">هایلایت:</string>
     <string name="highlight_title">هایلایت</string>
     <string name="highlight_change_color">تغییر رنگ</string>

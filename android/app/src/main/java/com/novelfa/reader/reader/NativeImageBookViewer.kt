@@ -163,6 +163,9 @@ import com.novelfa.reader.domain.localizedDigits
 import com.novelfa.reader.domain.rememberPersianUi
 import com.novelfa.reader.data.PrefsStore
 import com.novelfa.reader.data.ReaderExtrasStore
+import com.novelfa.reader.data.TextQuote
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import com.novelfa.reader.data.sha256OfFile
 import com.novelfa.reader.theme.AppIcon
 import com.novelfa.reader.theme.AppIconKind
@@ -184,6 +187,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -485,6 +489,31 @@ private class PdfSearchUiState {
     var result by mutableStateOf(PdfSearchState(emptyList()))
     var busy by mutableStateOf(false)
     var ran by mutableStateOf(false)
+}
+
+/**
+ * PDF text UI state (page-text sheet + direct selection), in
+ * a plain holder for the same R8 reason as [PdfSearchUiState]:
+ * delegates initialized here cannot be read null by the
+ * viewer's giant composition. [anchorStart]/[anchorEnd] are
+ * the long-pressed word the selection grows from;
+ * [pageTextCache] is the last extracted page, so drag
+ * extension never re-extracts text it already has.
+ */
+private class PdfTextUiState {
+    var sheetPage by mutableStateOf<Int?>(null)
+    var sheetText by mutableStateOf<String?>(null)
+    var sheetLoading by mutableStateOf(false)
+    var selection by mutableStateOf<PdfSelection?>(null)
+    var selectionRects by mutableStateOf<List<PdfiumText.MappedRect>>(emptyList())
+    var selectionText by mutableStateOf("")
+    var quoteCard by mutableStateOf<QuoteCardData?>(null)
+    var anchorStart = 0
+    var anchorEnd = 0
+    var pageTextCache: PdfPageText? = null
+    var selectionStartedAtMs = 0L
+    val dragMutex = kotlinx.coroutines.sync.Mutex()
+    var hapticForStartMs = 0L
 }
 
 /**
@@ -1056,6 +1085,8 @@ internal fun NativeImageBookViewer(
     // geometry (see the overlay note above); the effect below
     // recomputes it whenever the current hit changes.
     val pdfUi = remember { PdfSearchUiState() }
+    val pdfTextUi = remember { PdfTextUiState() }
+    val clipboard = LocalClipboardManager.current
     var pdfHitGeom by remember { mutableStateOf<PdfHitGeom?>(null) }
     LaunchedEffect(pdfUi.result.current, pdfSearcher, source) {
         val hit = pdfUi.result.current
@@ -1936,6 +1967,188 @@ internal fun NativeImageBookViewer(
         pdfUi.ran = false
     }
 
+    // PDF text interaction (2026-12-17, both phases — see
+    // PdfTextSelection.kt). Phase 1: the page-text sheet.
+    // Phase 2: direct on-page selection. Both ride the search
+    // bridge ([pdfSearcher]); comics never reach here (isPdf
+    // gates every entry point), and PDF already forces
+    // single-page fit-width with no crop/dual/split, so the
+    // selection's plain-path requirement holds by construction.
+    fun clearPdfSelection() {
+        pdfTextUi.selection = null
+        pdfTextUi.selectionRects = emptyList()
+        pdfTextUi.selectionText = ""
+    }
+
+    fun copyPdfText(text: String) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        clipboard.setText(AnnotatedString(t))
+        scope.launch { snackbar.showSnackbar(context.getString(R.string.copied)) }
+    }
+
+    fun savePdfQuote(page: Int, start: Int, end: Int, text: String) {
+        val t = text.trim()
+        if (t.isEmpty() || end <= start) return
+        scope.launch {
+            extras.addQuote(
+                book.id,
+                TextQuote(page, start, end, t, System.currentTimeMillis())
+            )
+            snackbar.showSnackbar(context.getString(R.string.quote_saved))
+        }
+    }
+
+    fun openPdfQuoteCard(text: String) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        pdfTextUi.quoteCard = QuoteCardData(
+            text = t,
+            bookTitle = book.title,
+            badgeLabel = context.getString(R.string.quote_card_badge),
+            wordmark = context.getString(R.string.quote_card_wordmark),
+            coverPath = book.coverPath
+        )
+    }
+
+    fun openPdfPageText() {
+        val searcher = pdfSearcher
+        if (searcher == null || !searcher.available) {
+            scope.launch {
+                snackbar.showSnackbar(
+                    context.getString(R.string.pdf_text_unavailable)
+                )
+            }
+            return
+        }
+        val page = currentPage
+        pdfTextUi.sheetPage = page
+        pdfTextUi.sheetText = null
+        pdfTextUi.sheetLoading = true
+        scope.launch {
+            val data = withContext(Dispatchers.IO) {
+                runCatching { searcher.pageTextData(page) }.getOrNull()
+            }
+            if (data != null) pdfTextUi.pageTextCache = data
+            // The sheet may have been dismissed meanwhile; only
+            // fill the one still showing this page.
+            if (pdfTextUi.sheetPage == page) {
+                pdfTextUi.sheetText = data?.text ?: ""
+                pdfTextUi.sheetLoading = false
+            }
+        }
+    }
+
+    // Refresh the highlight rects for the current selection.
+    // Called ONLY when the range changed (the gesture layer
+    // throttles the char lookups), never per drag frame.
+    suspend fun refreshPdfSelectionRects() {
+        val sel = pdfTextUi.selection ?: return
+        val searcher = pdfSearcher ?: return
+        val rects = withContext(Dispatchers.IO) {
+            runCatching {
+                searcher.selectionRects(sel.page, sel.start, sel.end)
+            }.getOrDefault(emptyList())
+        }
+        if (pdfTextUi.selection == sel) pdfTextUi.selectionRects = rects
+    }
+
+    /**
+     * Long-press anchor: true when text sits under the finger
+     * and the word there is now selected; false on empty area
+     * or a scanned page, so the gesture falls through to the
+     * long-tap action / tap zones exactly as before.
+     */
+    suspend fun startPdfSelection(page: Int, fracX: Float, fracY: Float): Boolean {
+        val searcher = pdfSearcher ?: return false
+        if (!searcher.available) return false
+        val data = withContext(Dispatchers.IO) {
+            val cached = pdfTextUi.pageTextCache
+            if (cached != null && cached.page == page) cached
+            else runCatching { searcher.pageTextData(page) }.getOrNull()
+        } ?: return false
+        if (data.text.isBlank()) return false
+        val index = withContext(Dispatchers.IO) {
+            runCatching { searcher.charIndexAtFraction(page, fracX, fracY) }
+                .getOrDefault(-1)
+        }
+        if (index < 0 || index >= data.text.length) return false
+        pdfTextUi.pageTextCache = data
+        val (wordStart, wordEnd) = pdfWordRange(data.text, index)
+        pdfTextUi.anchorStart = wordStart
+        pdfTextUi.anchorEnd = wordEnd
+        val sel = PdfSelection(page, wordStart, wordEnd)
+        pdfTextUi.selection = sel
+        pdfTextUi.selectionText = pdfSelectionText(data.text, sel)
+        pdfTextUi.selectionStartedAtMs = System.currentTimeMillis()
+        refreshPdfSelectionRects()
+        return true
+    }
+
+    /** Drag extension from the anchored word (phase 2). */
+    suspend fun extendPdfSelectionLocked(page: Int, fracX: Float, fracY: Float) {
+        val searcher = pdfSearcher ?: return
+        val data = pdfTextUi.pageTextCache?.takeIf { it.page == page } ?: return
+        val index = withContext(Dispatchers.IO) {
+            runCatching { searcher.charIndexAtFraction(page, fracX, fracY) }
+                .getOrDefault(-1)
+        }
+        if (index < 0) return
+        val sel = pdfSelectionFromAnchor(
+            page, pdfTextUi.anchorStart, pdfTextUi.anchorEnd,
+            index, data.text.length
+        )
+        if (sel == pdfTextUi.selection || sel.isEmpty) return
+        pdfTextUi.selection = sel
+        pdfTextUi.selectionText = pdfSelectionText(data.text, sel)
+        refreshPdfSelectionRects()
+    }
+
+    /** Handle drag after the selection settled (phase 2). */
+    suspend fun dragPdfSelectionEdgeLocked(
+        page: Int,
+        edge: PdfSelectionEdge,
+        fracX: Float,
+        fracY: Float
+    ) {
+        val searcher = pdfSearcher ?: return
+        val current = pdfTextUi.selection?.takeIf { it.page == page } ?: return
+        val data = pdfTextUi.pageTextCache?.takeIf { it.page == page } ?: return
+        val index = withContext(Dispatchers.IO) {
+            runCatching { searcher.charIndexAtFraction(page, fracX, fracY) }
+                .getOrDefault(-1)
+        }
+        if (index < 0) return
+        val sel = pdfSelectionWithEdge(current, edge, index, data.text.length)
+        if (sel == current || sel.isEmpty) return
+        pdfTextUi.selection = sel
+        pdfTextUi.selectionText = pdfSelectionText(data.text, sel)
+        refreshPdfSelectionRects()
+    }
+
+    // Serialized entry points: drag callbacks launch freely
+    // from the gesture layer, the mutex keeps range updates
+    // in finger order.
+    suspend fun extendPdfSelection(page: Int, fracX: Float, fracY: Float) =
+        pdfTextUi.dragMutex.withLock {
+            extendPdfSelectionLocked(page, fracX, fracY)
+        }
+
+    suspend fun dragPdfSelectionEdge(
+        page: Int,
+        edge: PdfSelectionEdge,
+        fracX: Float,
+        fracY: Float
+    ) = pdfTextUi.dragMutex.withLock {
+        dragPdfSelectionEdgeLocked(page, edge, fracX, fracY)
+    }
+
+    // A page turn ends the selection: it belongs to its page.
+    LaunchedEffect(currentPage) {
+        val sel = pdfTextUi.selection
+        if (sel != null && sel.page != currentPage) clearPdfSelection()
+    }
+
     val density = LocalDensity.current
     val screenWidthPx = with(density) {
         LocalConfiguration.current.screenWidthDp.dp.toPx().toInt()
@@ -2040,6 +2253,7 @@ internal fun NativeImageBookViewer(
     var historyFavOnly by remember { mutableStateOf(false) }
     var confirmClearHistory by remember { mutableStateOf(false) }
     var showCropEditor by remember { mutableStateOf(false) }
+    var showCropSave by remember { mutableStateOf(false) }
     // Double-tap support: the chrome toggle waits 300ms to
     // tell a single tap from the first tap of a double-tap
     // (the same window the page containers use for their
@@ -2228,7 +2442,18 @@ internal fun NativeImageBookViewer(
     }
     val chromeOverlayOpen = showViewSettings || showOverview ||
         showBookmarks || showDrawer || showThumbs || showCropEditor ||
-        confirmClearHistory
+        confirmClearHistory || pdfTextUi.selection != null ||
+        pdfTextUi.sheetPage != null
+    LaunchedEffect(pdfTextUi.selection) {
+        if (pdfTextUi.selection != null) {
+            pendingTapMs = null
+            tapSuppressUntilMs = System.currentTimeMillis() + 600
+            if (pdfTextUi.hapticForStartMs != pdfTextUi.selectionStartedAtMs) {
+                pdfTextUi.hapticForStartMs = pdfTextUi.selectionStartedAtMs
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            }
+        }
+    }
     LaunchedEffect(chromeVisible, chromeTick, chromeOverlayOpen) {
         if (chromeVisible && !chromeOverlayOpen) {
             delay(CHROME_AUTO_HIDE_MS)
@@ -2257,6 +2482,12 @@ internal fun NativeImageBookViewer(
     // ignored, so a tap that reaches both surfaces is
     // still a single toggle.
     fun handlePageTap(fracX: Float = 0.5f, fracY: Float = 0.5f) {
+        // Tap outside an active PDF selection clears it and
+        // does nothing else (no chrome toggle, no page turn).
+        if (pdfTextUi.selection != null) {
+            clearPdfSelection()
+            return
+        }
         if (System.currentTimeMillis() < tapSuppressUntilMs) return
         val action = comicTapAction(
             tapZoneLayout, fracX, fracY, isPaged, effectiveRtl,
@@ -2278,6 +2509,12 @@ internal fun NativeImageBookViewer(
     // settings, or nothing (the default). The release that
     // ends the long press must not run a tap-zone action.
     fun handleLongTap() {
+        // A PDF selection starting on text wins over the
+        // long-tap action; on empty area the selection layer
+        // answers false first and this still fires.
+        if (pdfTextUi.selection != null ||
+            System.currentTimeMillis() - pdfTextUi.selectionStartedAtMs < 800
+        ) return
         if (longTapAction == "none") return
         tapSuppressUntilMs = System.currentTimeMillis() + 600
         pendingTapMs = null
@@ -2637,6 +2874,48 @@ internal fun NativeImageBookViewer(
         }
     }
 
+
+    // PDF direct-selection layer for one page item, drawn
+    // inside the item's zoom transform (see NativePageItem
+    // pageOverlay): highlight + handles + gesture layer, all
+    // in page fractions. Only the current page arms the
+    // long-press; prefetched neighbours stay inert. PDF is
+    // single-page fit-width with no crop/dual by construction
+    // (see the isPdf gates above), which is exactly the plain
+    // path this layer requires.
+    @Composable
+    fun PdfSelectionLayer(page: Int) {
+        if (!isPdf) return
+        val sel = pdfTextUi.selection
+        val active = sel != null && sel.page == page
+        Box(Modifier.fillMaxSize()) {
+            if (active) {
+                PdfSelectionHighlight(
+                    rects = pdfTextUi.selectionRects,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            val rects = pdfTextUi.selectionRects
+            PdfSelectionGestureLayer(
+                enabled = page == currentPage && pdfSearchAvailable,
+                selectionActive = active,
+                startHandle = if (active && rects.isNotEmpty()) {
+                    Offset(rects.first().left, rects.first().top)
+                } else null,
+                endHandle = if (active && rects.isNotEmpty()) {
+                    Offset(rects.last().right, rects.last().bottom)
+                } else null,
+                onLongPress = { fx, fy -> startPdfSelection(page, fx, fy) },
+                onDragExtend = { fx, fy -> extendPdfSelection(page, fx, fy) },
+                onEdgeDrag = { edge, fx, fy ->
+                    dragPdfSelectionEdge(page, edge, fx, fy)
+                },
+                onTapClear = { clearPdfSelection() },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+
     // Chrome is an overlay, not an inset (see the comment
     // on the page Box below): a tap source shared by the
     // two bar containers, so a tap on a bar's empty area
@@ -2839,7 +3118,12 @@ internal fun NativeImageBookViewer(
                                 slotKey = pagerIdx,
                                 activeSlotKey = pagerState.currentPage,
                                 zoomPageId = "pager-$pagerIdx-page-$page-half-$halfSide",
-                                bitmapCache = pageBitmapCache
+                                bitmapCache = pageBitmapCache,
+                                pageOverlay = if (isPdf && halfSide == 0) {
+                                    { p -> PdfSelectionLayer(p) }
+                                } else null,
+                                gesturesLocked =
+                                    pdfTextUi.selection?.page == page
                             )
                             // PDF search highlight (task 4b): the
                             // overlay reproduces this item's own
@@ -3066,7 +3350,12 @@ internal fun NativeImageBookViewer(
                                 zoomPageId = "strip-$page",
                                 externalZoomState = stripZoomState,
                                 stripHost = stripHost,
-                                bitmapCache = pageBitmapCache
+                                bitmapCache = pageBitmapCache,
+                                pageOverlay = if (isPdf) {
+                                    { p -> PdfSelectionLayer(p) }
+                                } else null,
+                                gesturesLocked =
+                                    pdfTextUi.selection?.page == page
                             )
                             // PDF search highlight (task 4b): the
                             // strip item IS the page (required
@@ -3281,6 +3570,14 @@ DropdownMenuItem(
                                 }
 
                                 if (isPdf) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.pdf_page_text)) },
+                                        leadingIcon = { AppIcon(AppIconKind.Font, tint = MaterialTheme.colorScheme.onSurface, size = 18.dp) },
+                                        onClick = {
+                                            overflowOpen = false
+                                            openPdfPageText()
+                                        }
+                                    )
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.search_hint)) },
                                         leadingIcon = { AppIcon(AppIconKind.Search, tint = MaterialTheme.colorScheme.onSurface, size = 18.dp) },
@@ -3823,6 +4120,69 @@ DropdownMenuItem(
     // bottom HUD, horizontal thumbnails, current highlighted
     // and scrolled into view, tap jumps and closes. The full
     // overview grid stays reachable from the top bar/settings.
+    // PDF text interaction surfaces: floating selection menu,
+    // page-text sheet, quote card. Back clears the selection
+    // before it can leave the viewer.
+    BackHandler(enabled = pdfTextUi.selection != null) {
+        clearPdfSelection()
+    }
+    if (pdfTextUi.selection != null) {
+        Box(
+            modifier = Modifier.fillMaxSize()
+                .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                .padding(bottom = if (chromeVisible) 150.dp else 24.dp),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            PdfSelectionMenu(
+                onCopy = {
+                    copyPdfText(pdfTextUi.selectionText)
+                    clearPdfSelection()
+                },
+                onQuote = {
+                    pdfTextUi.selection?.let { sel ->
+                        savePdfQuote(
+                            sel.page, sel.start, sel.end,
+                            pdfTextUi.selectionText
+                        )
+                    }
+                    clearPdfSelection()
+                },
+                onQuoteCard = {
+                    openPdfQuoteCard(pdfTextUi.selectionText)
+                    clearPdfSelection()
+                },
+                onClose = { clearPdfSelection() }
+            )
+        }
+    }
+    pdfTextUi.sheetPage?.let { sheetPage ->
+        PdfPageTextSheet(
+            page = sheetPage,
+            text = pdfTextUi.sheetText,
+            loading = pdfTextUi.sheetLoading,
+            onDismiss = { pdfTextUi.sheetPage = null },
+            onCopy = { copyPdfText(it) },
+            onQuote = { start, end, text ->
+                savePdfQuote(sheetPage, start, end, text)
+            },
+            onQuoteCard = { openPdfQuoteCard(it) }
+        )
+    }
+    pdfTextUi.quoteCard?.let { cardData ->
+        QuoteCardDialog(
+            data = cardData,
+            onDismiss = { pdfTextUi.quoteCard = null },
+            onSaved = {},
+            onFailed = {
+                scope.launch {
+                    snackbar.showSnackbar(
+                        context.getString(R.string.quote_card_failed)
+                    )
+                }
+            }
+        )
+    }
+
     BackHandler(enabled = showThumbs) { showThumbs = false }
     Box(
         modifier = Modifier.fillMaxSize()
@@ -5023,6 +5383,58 @@ DropdownMenuItem(
     // to resize, inside drags to move. Apply saves the rect
     // (persisted per page, unlike ComicScreen's session-only
     // view tag); Reset clears the saved rect.
+    // Crop-save: professional frame over the page(s); the old
+    // one-tap full-page save lives inside it as a button.
+    if (showCropSave) {
+        val cropSource = source
+        if (cropSource != null) {
+            val spread = if (isPaged && dualPage && dualPairs != null) {
+                val pair = dualPairs!!.getOrNull(
+                    pairIndexForPage(dualPairs!!, currentPage)
+                )
+                when (pair) {
+                    is DualPair.Pair -> if (effectiveRtl) {
+                        listOf(pair.secondPage, pair.firstPage)
+                    } else {
+                        listOf(pair.firstPage, pair.secondPage)
+                    }
+                    else -> listOf(currentPage)
+                }
+            } else {
+                listOf(currentPage)
+            }
+            CropSaveDialog(
+                source = cropSource,
+                pageCount = pageCount,
+                startPage = currentPage,
+                isPaged = isPaged,
+                spreadPages = spread,
+                gapDp = pageGapDp,
+                background = pageBg,
+                bookTitle = book.title,
+                onCancel = { showCropSave = false },
+                onSaveFullPage = {
+                    showCropSave = false
+                    capturePage()
+                },
+                onSaved = { name ->
+                    showCropSave = false
+                    scope.launch {
+                        snackbar.showSnackbar(
+                            context.getString(R.string.comic_page_saved, name)
+                        )
+                    }
+                },
+                onFailed = {
+                    scope.launch {
+                        snackbar.showSnackbar(
+                            context.getString(R.string.comic_save_failed)
+                        )
+                    }
+                }
+            )
+        }
+    }
     if (showCropEditor) {
         val cropSource = source
         if (cropSource != null) {
@@ -6663,7 +7075,7 @@ Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         selected = false,
                         onClick = {
                             showViewSettings = false
-                            capturePage()
+                            showCropSave = true
                         }
                     )
                     SheetChoiceRow(

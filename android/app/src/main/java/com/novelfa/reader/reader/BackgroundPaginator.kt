@@ -174,6 +174,12 @@ class BackgroundPaginator(
                             if (pos >= missing.size) break
                             val i = missing[pos]
                             val count = measureOne(wv, i, paged)
+                            // Breathe between chapters: two hidden
+                            // renderers loading back-to-back starved
+                            // the live reader's scroll/turn frames on
+                            // weak phones (EPUB lag report 2026-12-17).
+                            // Counts are unchanged, just paced.
+                            delay(60)
                             if (count != null && count > 0) {
                                 batchMutex.withLock {
                                     done[i] = count

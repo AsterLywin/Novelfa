@@ -301,6 +301,10 @@ fun ZoomablePageContainer(
     // (strip items: the viewer observes the shared strip
     // state itself).
     onZoomScale: ((Float) -> Unit)? = null,
+    // PDF text selection active on this page: every gesture
+    // is consumed and ignored here (no pinch/pan/tap/double-
+    // tap), so the selection layer owns the touch outright.
+    gesturesLocked: Boolean = false,
     content: @Composable () -> Unit
 ) {
     // Plain state, not Animatable, for the gesture loop: the
@@ -361,6 +365,7 @@ fun ZoomablePageContainer(
     // recompositions, and pointerInput(Unit) would keep
     // the first composition's copies forever.
     val onTapState = rememberUpdatedState(onTap)
+    val gesturesLockedState = rememberUpdatedState(gesturesLocked)
     val onDoubleTapState = rememberUpdatedState(onDoubleTap)
     val screenWidthState = rememberUpdatedState(screenWidthPx)
     val screenHeightState = rememberUpdatedState(screenHeightPx)
@@ -705,6 +710,20 @@ fun ZoomablePageContainer(
                     // reports taps unconditionally, and does
                     // NOT check consumption at all.
                     val down = awaitFirstDown()
+                    if (gesturesLockedState.value) {
+                        // Selection owns this gesture: swallow
+                        // it whole, report nothing.
+                        zoomAnimTarget = null
+                        stripZoomAnimTarget = null
+                        panAnimTarget = null
+                        down.consume()
+                        while (true) {
+                            val e = awaitPointerEvent()
+                            e.changes.forEach { it.consume() }
+                            if (e.changes.none { it.pressed }) break
+                        }
+                        continue
+                    }
                     val downPos = down.position
                     val downUptimeMs = down.uptimeMillis
                     // A new gesture cancels any double-tap
@@ -734,6 +753,14 @@ fun ZoomablePageContainer(
                         val event = awaitPointerEvent()
                         val pressed = event.changes.filter { it.pressed }
                         if (pressed.isEmpty()) break
+                        if (gesturesLockedState.value) {
+                            // Selection started mid-gesture
+                            // (long-press): from here the
+                            // selection layer owns the touch.
+                            pastSlop = true
+                            pressed.forEach { it.consume() }
+                            continue
+                        }
                         if (pressed.size >= 2) {
                             // Strips: this box never pinches on
                             // its own — the strip-level detector

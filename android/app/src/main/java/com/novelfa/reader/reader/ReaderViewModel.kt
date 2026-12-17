@@ -452,7 +452,6 @@ class ReaderViewModel(
             // generation placeholder, for the next visit to this
             // chapter with the same settings.
             val chapterFile = chapters[i].file
-            val fontCss = cachedFontFaceCss()
             val htmlKey = listOf(
                 bookId, i.toString(), chapterFile.absolutePath,
                 chapterFile.length().toString(), chapterFile.lastModified().toString(),
@@ -464,27 +463,36 @@ class ReaderViewModel(
             ).joinToString("|")
             val cachedHtml = SharedReaderCache.getHtml(htmlKey)
             docGen++
-            html = if (cachedHtml != null) {
-                cachedHtml.replace(
-                    "<script>window.__rdrGen=-1;</script>",
-                    "<script>window.__rdrGen=$docGen;</script>"
-                )
-            } else {
-                val built = HtmlBuilder.build(
-                    baseUrl, wrapped, theme, fontFamily, fontSize,
-                    lineHeight, sideMargin, paragraphSpacing, isEnglish,
-                    fontCss, docGen,
-                    paged = isPaged(),
-                    footnotePopup = footnotePopup
-                )
-                SharedReaderCache.putHtml(
-                    htmlKey,
-                    built.replace(
-                        "<script>window.__rdrGen=$docGen;</script>",
-                        "<script>window.__rdrGen=-1;</script>"
+            val gen = docGen
+            // Build + placeholder swap copy the whole multi-MB document
+            // (base64 font CSS included); doing it on the caller's
+            // (main) dispatcher hitched every chapter turn. The font
+            // CSS itself is also built here: first chapter / font
+            // change reads + base64-encodes multi-MB font files.
+            html = withContext(Dispatchers.Default) {
+                val fontCss = cachedFontFaceCss()
+                if (cachedHtml != null) {
+                    cachedHtml.replace(
+                        "<script>window.__rdrGen=-1;</script>",
+                        "<script>window.__rdrGen=$gen;</script>"
                     )
-                )
-                built
+                } else {
+                    val built = HtmlBuilder.build(
+                        baseUrl, wrapped, theme, fontFamily, fontSize,
+                        lineHeight, sideMargin, paragraphSpacing, isEnglish,
+                        fontCss, gen,
+                        paged = isPaged(),
+                        footnotePopup = footnotePopup
+                    )
+                    SharedReaderCache.putHtml(
+                        htmlKey,
+                        built.replace(
+                            "<script>window.__rdrGen=$gen;</script>",
+                            "<script>window.__rdrGen=-1;</script>"
+                        )
+                    )
+                    built
+                }
             }
             lastChunk = null
             lastChunkKind = "full"

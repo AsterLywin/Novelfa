@@ -1183,13 +1183,11 @@ data class PdfSearchState(
  * in [CbzBook]/[CbzEngine] — there is nothing to search, so no
  * search UI is offered for them.
  *
- * Text selection/copy is NOT built on this class: the bridge
- * primitives exist ([PdfiumText.charIndexAtPos] + [rangeRects]),
- * but selection needs a new gesture layer — long-press to
- * anchor, drag to extend, a selection overlay distinct from
- * pinch-zoom/pan, and a copy action — on a viewer whose touch
- * handling is already layered (tap-to-hide, pinch, pan, pager).
- * That is a separate gesture feature, not a bridge call.
+ * Text selection/copy (2026-12-17) IS built on this class:
+ * [pageTextData] feeds the page-text sheet, [charIndexAtFraction]
+ * anchors/extends the direct on-page selection and
+ * [selectionRects] its highlight — see PdfTextSelection.kt for
+ * the gesture layer that keeps it apart from pinch/pan/pager.
  */
 class PdfTextSearcher(pdfFile: File, password: CharArray? = null) : Closeable {
 
@@ -1290,6 +1288,71 @@ class PdfTextSearcher(pdfFile: File, password: CharArray? = null) : Closeable {
                     sz.first, sz.second, bitmapWidth, bitmapHeight
                 )
             }
+            .filter { it.right > it.left && it.bottom > it.top }
+    }
+
+    /**
+     * One page's full text + size for the page-text sheet and
+     * the selection anchor. Null when unavailable or the page
+     * has no size; a scanned page returns blank text (the
+     * sheet's empty state), never an exception. Call on IO.
+     */
+    fun pageTextData(page: Int): PdfPageText? {
+        if (closed) return null
+        return synchronized(PdfiumLock) {
+            if (closed || doc == 0L) return@synchronized null
+            val size = runCatching { PdfiumText.pageSize(doc, page) }
+                .getOrNull() ?: return@synchronized null
+            val text = runCatching { PdfiumText.pageText(doc, page) }
+                .getOrNull() ?: ""
+            PdfPageText(page, text, size.first, size.second)
+        }
+    }
+
+    /**
+     * Char index under a page fraction (0..1, y-down — the
+     * selection layer's space), or -1 on empty area / a page
+     * with no text layer. Call on IO, throttled by the caller:
+     * never per drag frame.
+     */
+    fun charIndexAtFraction(page: Int, fracX: Float, fracY: Float): Int {
+        if (closed) return -1
+        return synchronized(PdfiumLock) {
+            if (closed || doc == 0L) return@synchronized -1
+            val size = runCatching { PdfiumText.pageSize(doc, page) }
+                .getOrNull() ?: return@synchronized -1
+            val x = fracX.coerceIn(0f, 1f) * size.first
+            val y = (1f - fracY.coerceIn(0f, 1f)) * size.second
+            runCatching {
+                PdfiumText.charIndexAtPos(doc, page, x.toDouble(), y.toDouble())
+            }.getOrDefault(-1)
+        }
+    }
+
+    /**
+     * Highlight rects for [start]..[end] as page fractions
+     * (0..1, y-down), ready for the selection overlay inside
+     * the page item. Empty when unavailable or the range
+     * covers no area. Call on IO, only when the range changed.
+     */
+    fun selectionRects(
+        page: Int,
+        start: Int,
+        end: Int
+    ): List<PdfiumText.MappedRect> {
+        if (closed || end <= start) return emptyList()
+        val (size, rects) = synchronized(PdfiumLock) {
+            if (closed || doc == 0L) return@synchronized null to emptyList()
+            val sz = runCatching { PdfiumText.pageSize(doc, page) }.getOrNull()
+                ?: return@synchronized null to emptyList()
+            val r = runCatching {
+                PdfiumText.rangeRects(doc, page, start, end - start)
+            }.getOrDefault(emptyList())
+            sz to r
+        }
+        val sz = size ?: return emptyList()
+        return rects
+            .map { pdfRectToFractions(it, sz.first, sz.second) }
             .filter { it.right > it.left && it.bottom > it.top }
     }
 
