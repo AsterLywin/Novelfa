@@ -20,6 +20,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -42,8 +43,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -114,6 +117,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
@@ -224,7 +228,7 @@ private class SectionRestoreTracker {
     var appliedHeight: Int? = null
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun ReaderScreen(
     bookId: String,
@@ -489,16 +493,15 @@ fun ReaderScreen(
     // fingerprint. The fingerprint changes with any layout input
     // (font, spacing, viewport), so the collected map is always
     // this layout's map — a stale layout's counts never show.
-    // Canonical counting viewport (CSS px): the WebView size with
-    // the reader chrome VISIBLE — the only size the page pill is
-    // ever shown at. The Scaffold bars resize the WebView when
-    // fullscreen toggles, and the old fingerprint used the live
-    // size, so every toggle switched to a different (empty) count
-    // map, restarted the background pass after its start delay,
-    // and the pill fell back to estimates from the few chapters
-    // counted since — the total jumped and grew while scrolling
-    // (2026-12-13). Recording the size only while the chrome is
-    // visible keeps one fingerprint per layout all session.
+    // Canonical counting viewport (CSS px): the WebView size.
+    // The chrome bars overlay the full-size content (below), so
+    // this size no longer changes when fullscreen toggles — one
+    // fingerprint per layout all session, and no JS repagination
+    // on a chrome toggle. (It used to be recorded only with the
+    // chrome visible, when the Scaffold bars resized the WebView
+    // and each toggle switched count maps, 2026-12-13; the taller
+    // full-screen size is a new fingerprint, so cached counts
+    // recount once.)
     var canonicalViewport by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     fun pageCountFingerprint(): String {
         val v = vm ?: return ""
@@ -506,11 +509,10 @@ fun ReaderScreen(
         if (w <= 0 || h <= 0) return ""
         return v.layoutSettingsKey() + "|${w}x$h"
     }
-    // Track the bars-visible size. A keyboard-open shrink is not a
-    // layout change: ignore heights far below the recorded one
-    // (chrome is ~112dp; a keyboard eats ~40% of the screen).
-    LaunchedEffect(webView, fullscreenUi, rev) {
-        if (fullscreenUi) return@LaunchedEffect
+    // Track the (constant) size. A keyboard-open shrink is not a
+    // layout change: the set-once-per-width rule below keeps the
+    // first full height.
+    LaunchedEffect(webView, rev) {
         val wv = webView ?: return@LaunchedEffect
         val density = context.resources.displayMetrics.density.takeIf { it > 0f } ?: 1f
         // The WebView may not be laid out yet on the first frame.
@@ -2059,15 +2061,13 @@ fun ReaderScreen(
                         // record per chapter. The store keys the map
                         // by the layout fingerprint, so a count never
                         // lands in another layout's map.
-                        // Record only at the canonical (chrome-
-                        // visible) viewport: in fullscreen the
-                        // pager lays out taller and its total is
-                        // for a different page size — recording it
-                        // under the canonical fingerprint would
-                        // corrupt the map (2026-12-13).
+                        // The viewport is the same size with the
+                        // chrome shown or hidden (overlay bars),
+                        // so a total reported in fullscreen is for
+                        // the canonical page size too.
                         val chapter = vm?.index
                         val fp = pageCountFingerprint()
-                        if (!fullscreenUi && chapter != null && fp.isNotEmpty() &&
+                        if (chapter != null && fp.isNotEmpty() &&
                             chapterCounts[chapter] != total
                         ) {
                             runCatching {
@@ -2556,7 +2556,23 @@ fun ReaderScreen(
             controller?.show(WindowInsetsCompat.Type.systemBars())
         }
         onDispose {
+            // Toggle path only: do NOT show() here. This dispose
+            // also runs on every fullscreen toggle, and showing
+            // the bars there raced the next effect's hide (flicker
+            // + an inset animation on every toggle). The restore
+            // lives in the DisposableEffect(Unit) below, which
+            // runs only when the reader actually leaves.
             decorView?.viewTreeObserver?.removeOnWindowFocusChangeListener(focusListener)
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            val window = activity?.window
+            val controller = window?.let {
+                WindowCompat.getInsetsController(it, it.decorView)
+            }
+            controller?.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
             controller?.show(WindowInsetsCompat.Type.systemBars())
         }
     }
@@ -2946,15 +2962,18 @@ fun ReaderScreen(
             }
         }
         val chromeAlpha by animateFloatAsState(
-            targetValue = if (chromeFading) 0f else 1f,
+            targetValue = if (chromeFading || fullscreenUi) 0f else 1f,
             animationSpec = tween(CHROME_FADE_MS),
             label = "chromeAlpha"
         )
+        // Press only: ticking on every pointer event (every move
+        // of a slider drag) recomposed the reader and relaunched
+        // the auto-hide timer per move event.
         val chromeTouchReset = Modifier.pointerInput(Unit) {
             awaitPointerEventScope {
                 while (true) {
-                    awaitPointerEvent(PointerEventPass.Initial)
-                    chromeTick++
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.type == PointerEventType.Press) chromeTick++
                 }
             }
         }
@@ -2962,8 +2981,14 @@ fun ReaderScreen(
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
             containerColor = Color.Transparent,
+            // Bars are ALWAYS composed and overlay the content
+            // (the content below ignores the Scaffold padding):
+            // removing them used to resize the WebView, so every
+            // chrome toggle repaginated in JS — the fade +
+            // horizontal lag. Hidden = alpha 0 + offset fully
+            // off-screen (measured size unchanged, hit area gone,
+            // so touches reach the WebView) + semantics cleared.
             topBar = {
-                if (!fullscreenUi) {
                 val v = vm
                 @Suppress("UNUSED_EXPRESSION")
                 rev
@@ -2977,10 +3002,20 @@ fun ReaderScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .offset(y = if (fullscreenUi) (-400).dp else 0.dp)
                         .graphicsLayer { alpha = chromeAlpha }
+                        .then(
+                            if (fullscreenUi) Modifier.clearAndSetSemantics {}
+                            else Modifier
+                        )
                         .then(chromeTouchReset)
                         .background(MaterialTheme.colorScheme.surface)
-                        .statusBarsPadding()
+                        // IgnoringVisibility: padding stays constant
+                        // while the system bars hide/show, so the
+                        // bar itself never jumps mid-toggle.
+                        .windowInsetsPadding(
+                            WindowInsets.statusBarsIgnoringVisibility
+                        )
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
@@ -3191,10 +3226,8 @@ fun ReaderScreen(
                         }
                     }
                 }
-                }
             },
             bottomBar = {
-                if (!fullscreenUi) {
                 val v = vm
                 @Suppress("UNUSED_EXPRESSION")
                 rev
@@ -3212,10 +3245,17 @@ fun ReaderScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .offset(y = if (fullscreenUi) 400.dp else 0.dp)
                         .graphicsLayer { alpha = chromeAlpha }
+                        .then(
+                            if (fullscreenUi) Modifier.clearAndSetSemantics {}
+                            else Modifier
+                        )
                         .then(chromeTouchReset)
                         .background(MaterialTheme.colorScheme.surface)
-                        .navigationBarsPadding()
+                        .windowInsetsPadding(
+                            WindowInsets.navigationBarsIgnoringVisibility
+                        )
                         .padding(horizontal = 8.dp, vertical = 2.dp)
                 ) {
                     Box(
@@ -3369,12 +3409,16 @@ fun ReaderScreen(
                         )
                     }
                 }
-                }
             }
-        ) { padding ->
+        ) { _ ->
+            // Scaffold padding deliberately ignored: content is
+            // full-size under the overlay bars, so the WebView
+            // size (and JS pagination) is constant across chrome
+            // toggles. Elements that must clear the bottom bar
+            // (page pills, progress line) carry their own bottom
+            // padding below.
             Box(
                 modifier = Modifier
-                    .padding(padding)
                     .fillMaxSize()
                     .onSizeChanged { footnoteAreaSize = it },
                 contentAlignment = Alignment.Center
@@ -3713,7 +3757,7 @@ fun ReaderScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = 8.dp)
+                            .padding(bottom = 132.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(
                                 MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
@@ -3733,7 +3777,7 @@ fun ReaderScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = 8.dp)
+                            .padding(bottom = 132.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(
                                 MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
@@ -3764,7 +3808,7 @@ fun ReaderScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = 8.dp)
+                            .padding(bottom = 132.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(
                                 MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
@@ -3780,6 +3824,7 @@ fun ReaderScreen(
                     LinearProgressIndicator(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
+                            .padding(bottom = 132.dp)
                             .fillMaxWidth()
                     )
                 }
@@ -3862,12 +3907,11 @@ fun ReaderScreen(
                             // lines (phone video 2026-12-13).
                             .shadow(8.dp)
                             .background(MaterialTheme.colorScheme.surface)
-                            // In fullscreen the Scaffold top bar is
-                            // gone and this bar would slide under
-                            // the status bar.
-                            .then(
-                                if (fullscreenUi) Modifier.statusBarsPadding()
-                                else Modifier
+                            // Constant status inset (overlay layout:
+                            // this bar sits at the very top, over
+                            // the chrome bar, in both states).
+                            .windowInsetsPadding(
+                                WindowInsets.statusBarsIgnoringVisibility
                             )
                             .padding(8.dp)
                     ) {
@@ -4067,6 +4111,9 @@ fun ReaderScreen(
                             // let dark-theme text ghost through.
                             .shadow(8.dp)
                             .background(MaterialTheme.colorScheme.surface)
+                            .windowInsetsPadding(
+                                WindowInsets.navigationBarsIgnoringVisibility
+                            )
                             .padding(horizontal = 12.dp, vertical = 4.dp)
                     ) {
                     // Quote-card action above the highlight colors

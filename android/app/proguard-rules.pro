@@ -27,3 +27,18 @@
 # vc12 crash: R8 optimization of the giant viewer composition
 # read a null State delegate on comic open; keep it unoptimized.
 -keep class com.novelfa.reader.reader.NativeImageBookViewerKt { *; }
+
+# vc26 crash (Mahdi, 2026-12-17): opening CBZ/CBR/ZIP/PDF exits
+# the app in the minified beta — same shape as the vc12 R8
+# giant-viewer-method crash. Keep the whole viewer family
+# (incl. lambda classes) and disable R8 optimization, which is
+# what miscompiles the ~6k-line composition; shrinking and
+# obfuscation stay on.
+-dontoptimize
+-keep class com.novelfa.reader.reader.NativeImageBookViewerKt$** { *; }
+-keep class com.novelfa.reader.reader.NativePageItemKt { *; }
+-keep class com.novelfa.reader.reader.NativePageItemKt$** { *; }
+-keep class com.novelfa.reader.reader.ZoomableImageKt { *; }
+-keep class com.novelfa.reader.reader.ZoomableImageKt$** { *; }
+-keep class com.novelfa.reader.reader.PdfReaderRouteKt { *; }
+-keep class com.novelfa.reader.reader.PdfReaderRouteKt$** { *; }

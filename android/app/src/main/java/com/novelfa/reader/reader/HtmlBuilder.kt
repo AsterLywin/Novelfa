@@ -363,8 +363,14 @@ object HtmlBuilder {
         // Windows parity: chapter fades in on load (rdrFade .3s).
         sb.append("animation:rdrFade .3s ease-out;}")
         sb.append("@keyframes rdrFade{from{opacity:.3;}to{opacity:1;}}")
-        sb.append("html.rdr-paged .rdr-chap{position:absolute;top:0;right:0;bottom:0;left:0;overflow:hidden;}")
-        sb.append(".rdr-strip{position:absolute;top:0;bottom:0;left:0;")
+        // touch-action:pan-y — the browser owns vertical panning
+        // (tall-page scroll); horizontal moves are delivered to
+        // the drag handler instead of being taken over/cancelled.
+        sb.append("html.rdr-paged .rdr-chap{position:absolute;top:0;right:0;bottom:0;left:0;overflow:hidden;touch-action:pan-y;}")
+        // will-change is permanent: toggling it in JS around
+        // every turn/drag promoted+demoted the chapter-wide
+        // layer each time (re-raster on weak GPUs).
+        sb.append(".rdr-strip{position:absolute;top:0;bottom:0;left:0;will-change:transform;")
         sb.append("transition:transform .28s ease;}")
         sb.append(".rdr-strip.rdr-notrans{transition:none !important;}")
         sb.append(".rdr-page{position:absolute;top:0;height:100%;overflow:hidden;")
@@ -1393,12 +1399,16 @@ object HtmlBuilder {
     // curTx tracks the strip's live position so a turn started
     // mid-animation retargets smoothly instead of snapping back.
     var turnAnim = 0;
+    var dragRaf = 0;            // pending coalesced drag write
     var curTx = 0;
     function show(i, anim) {
         if (!pages.length) return;
         cur = Math.max(0, Math.min(i, pages.length - 1));
         var tx = -physLeft(cur, pages.length, stageW());
         if (turnAnim) { cancelAnimationFrame(turnAnim); turnAnim = 0; }
+        // A coalesced drag write must not land after show() has
+        // taken over the transform (one-frame snap back).
+        if (dragRaf) { cancelAnimationFrame(dragRaf); dragRaf = 0; }
         // Window the strip: only the current page and its two
         // neighbours on each side stay visible. The strip is one
         // chapter-wide layer (50+ pages); with every page painted,
@@ -1429,7 +1439,6 @@ object HtmlBuilder {
             // Transitions off during the frames, or the CSS
             // transition would fight every frame set.
             strip.classList.add('rdr-notrans');
-            strip.style.willChange = 'transform';
             var step = function (now) {
                 var t = Math.min(1, (now - t0) / dur);
                 var e;
@@ -1447,7 +1456,6 @@ object HtmlBuilder {
                     turnAnim = 0;
                     curTx = tx;
                     strip.style.transform = 'translate3d(' + tx + 'px,0,0)';
-                    strip.style.willChange = '';
                     strip.classList.remove('rdr-notrans');
                 }
             };
@@ -1993,7 +2001,6 @@ object HtmlBuilder {
             if (turnAnim) { cancelAnimationFrame(turnAnim); turnAnim = 0; }
             drag.baseTx = curTx;
             strip.classList.add('rdr-notrans');
-            strip.style.willChange = 'transform';
             // Neighbours must be painted while dragging.
             for (var wi = 0; wi < pages.length; wi++) {
                 var wv = Math.abs(wi - cur) <= 1 ? '' : 'hidden';
@@ -2008,12 +2015,25 @@ object HtmlBuilder {
         var lo = -physLeft(pages.length - 1, pages.length, w);
         var hi = -physLeft(0, pages.length, w);
         if (lo > hi) { var tmp = lo; lo = hi; hi = tmp; }
-        var tx = drag.baseTx + dx;
+        // Subtract the 10px lock threshold (clamped at 0 in the
+        // dead zone): applying the raw dx on the lock frame
+        // jumped the strip ~10px in one frame.
+        var adx = (dx > 0 ? 1 : -1) * Math.max(0, Math.abs(dx) - 10);
+        var tx = drag.baseTx + adx;
         // Rubber-band past the chapter edges.
         if (tx < lo) tx = lo + (tx - lo) * 0.35;
         if (tx > hi) tx = hi + (tx - hi) * 0.35;
+        // curTx updates synchronously (dragEnd/show() start from
+        // it); only the DOM write is coalesced to one per frame —
+        // touchmove can fire faster than the refresh rate.
         curTx = tx;
-        strip.style.transform = 'translate3d(' + tx + 'px,0,0)';
+        if (!dragRaf) {
+            dragRaf = requestAnimationFrame(function () {
+                dragRaf = 0;
+                strip.style.transform =
+                    'translate3d(' + curTx + 'px,0,0)';
+            });
+        }
     }, { passive: false });
     function dragEnd(e) {
         if (!drag) return;
@@ -2022,8 +2042,8 @@ object HtmlBuilder {
         var vx = drag.vx;
         drag = null;
         if (!wasLocked) return;
+        if (dragRaf) { cancelAnimationFrame(dragRaf); dragRaf = 0; }
         suppressClickUntil = Date.now() + 350;
-        strip.style.willChange = '';
         var w = stageW();
         var d = rtl ? (dx > 0 ? 1 : -1) : (dx < 0 ? 1 : -1);
         var commit = Math.abs(dx) > w * 0.18 ||

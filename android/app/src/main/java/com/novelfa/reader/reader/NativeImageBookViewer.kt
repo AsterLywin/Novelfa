@@ -45,8 +45,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -130,6 +130,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
@@ -507,6 +508,7 @@ private class PdfSearchUiState {
  * "N of M" while there are hits and "No match" once a search ran
  * with none.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun PdfSearchOverlay(
     searchOpen: Boolean,
@@ -520,7 +522,7 @@ internal fun PdfSearchOverlay(
     onRunSearch: () -> Unit,
     onClearAndClose: () -> Unit,
     onStep: (Int) -> Unit,
-    statusBarInsets: WindowInsets = WindowInsets.statusBars,
+    statusBarInsets: WindowInsets = WindowInsets.statusBarsIgnoringVisibility,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -540,8 +542,9 @@ internal fun PdfSearchOverlay(
                     // is a raw Column, not a TopAppBar, and the
                     // activity is edge-to-edge — without the
                     // inset its top ~16dp hid under the status
-                    // bar. The inset is 0 while the bars are
-                    // hidden, so fullscreen layout is unchanged.
+                    // bar. IgnoringVisibility keeps the padding
+                    // constant while the system bars hide/show,
+                    // so the bar never jumps mid-toggle.
                     .windowInsetsPadding(statusBarInsets)
                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.97f))
                     .padding(8.dp)
@@ -670,7 +673,7 @@ internal fun comicTapAction(
     return if (invert) -action else action
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun NativeImageBookViewer(
     book: Book,
@@ -2140,8 +2143,9 @@ internal fun NativeImageBookViewer(
     // hide would only last until the next tap. The focus listener
     // re-applies the hide when the window regains focus
     // (notification shade, recents). MainActivity already calls
-    // enableEdgeToEdge, so hiding resizes nothing. onDispose
-    // restores the bars when the viewer closes.
+    // enableEdgeToEdge, so hiding resizes nothing. A separate
+    // DisposableEffect(Unit) restores the bars when the viewer
+    // closes (never on a chrome toggle).
     val activity = context.findActivity()
     DisposableEffect(chromeVisible) {
         val window = activity?.window
@@ -2162,7 +2166,23 @@ internal fun NativeImageBookViewer(
             controller?.show(WindowInsetsCompat.Type.systemBars())
         }
         onDispose {
+            // Toggle path only: do NOT show() here. This dispose
+            // also runs on every chrome toggle, and showing the
+            // bars there raced the next effect's hide (flicker +
+            // an inset animation on every toggle). The restore
+            // lives in the DisposableEffect(Unit) below, which
+            // runs only when the viewer actually leaves.
             decorView?.viewTreeObserver?.removeOnWindowFocusChangeListener(focusListener)
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            val window = activity?.window
+            val controller = window?.let {
+                WindowCompat.getInsetsController(it, it.decorView)
+            }
+            controller?.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
             controller?.show(WindowInsetsCompat.Type.systemBars())
         }
     }
@@ -3119,7 +3139,7 @@ internal fun NativeImageBookViewer(
         // on a bar never falls through to the page.
         Box(
             modifier = Modifier.fillMaxSize()
-                .windowInsetsPadding(WindowInsets.statusBars)
+                .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             contentAlignment = Alignment.TopCenter
         ) {
@@ -3127,10 +3147,17 @@ internal fun NativeImageBookViewer(
                     visible = chromeVisible,
                     modifier = Modifier.fillMaxWidth()
                         .pointerInput(Unit) {
+                            // Press only: ticking on every pointer
+                            // event recomposed the viewer and
+                            // relaunched the auto-hide timer per
+                            // move event of a slider drag.
                             awaitPointerEventScope {
                                 while (true) {
-                                    awaitPointerEvent(PointerEventPass.Initial)
-                                    chromeTick++
+                                    val event =
+                                        awaitPointerEvent(PointerEventPass.Initial)
+                                    if (event.type == PointerEventType.Press) {
+                                        chromeTick++
+                                    }
                                 }
                             }
                         }
@@ -3148,12 +3175,12 @@ internal fun NativeImageBookViewer(
                     val panelShape = RoundedCornerShape(20.dp)
                     var overflowOpen by remember { mutableStateOf(false) }
                     Row(
+                        // Opaque, no shadow: a translucent panel
+                        // with a 12dp shadow over the scrolling
+                        // page re-blends/re-rasters every frame.
                         modifier = Modifier.fillMaxWidth()
-                            .shadow(12.dp, panelShape)
                             .clip(panelShape)
-                            .background(
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0.82f)
-                            )
+                            .background(MaterialTheme.colorScheme.surface)
                             .border(
                                 1.dp,
                                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
@@ -3274,7 +3301,7 @@ DropdownMenuItem(
         }
         Box(
             modifier = Modifier.fillMaxSize()
-                .windowInsetsPadding(WindowInsets.navigationBars)
+                .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             contentAlignment = Alignment.BottomCenter
         ) {
@@ -3282,10 +3309,17 @@ DropdownMenuItem(
                     visible = chromeVisible && pageCount > 0,
                     modifier = Modifier.fillMaxWidth()
                         .pointerInput(Unit) {
+                            // Press only: ticking on every pointer
+                            // event recomposed the viewer and
+                            // relaunched the auto-hide timer per
+                            // move event of a slider drag.
                             awaitPointerEventScope {
                                 while (true) {
-                                    awaitPointerEvent(PointerEventPass.Initial)
-                                    chromeTick++
+                                    val event =
+                                        awaitPointerEvent(PointerEventPass.Initial)
+                                    if (event.type == PointerEventType.Press) {
+                                        chromeTick++
+                                    }
                                 }
                             }
                         }
@@ -3300,12 +3334,12 @@ DropdownMenuItem(
                     // chapters / speed / play in the middle.
                     val panelShape = RoundedCornerShape(20.dp)
                     Column(
+                        // Opaque, no shadow: a translucent panel
+                        // with a 12dp shadow over the scrolling
+                        // page re-blends/re-rasters every frame.
                         modifier = Modifier.fillMaxWidth()
-                            .shadow(12.dp, panelShape)
                             .clip(panelShape)
-                            .background(
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0.82f)
-                            )
+                            .background(MaterialTheme.colorScheme.surface)
                             .border(
                                 1.dp,
                                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
@@ -3720,7 +3754,7 @@ DropdownMenuItem(
             displayMultiplier = if (isPaged) zoomFactors[zoomIndex] else 1f,
             faUi = faUi,
             modifier = Modifier.align(Alignment.TopCenter)
-                .windowInsetsPadding(WindowInsets.statusBars)
+                .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
                 .padding(top = 76.dp)
         )
         // Koma showStatusOverlay: while immersive (chrome
@@ -3790,7 +3824,7 @@ DropdownMenuItem(
     BackHandler(enabled = showThumbs) { showThumbs = false }
     Box(
         modifier = Modifier.fillMaxSize()
-            .windowInsetsPadding(WindowInsets.navigationBars)
+            .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
             .padding(
                 start = 12.dp, end = 12.dp,
                 bottom = if (chromeVisible) 150.dp else 16.dp
@@ -3804,10 +3838,10 @@ DropdownMenuItem(
         ) {
             val thumbShape = RoundedCornerShape(20.dp)
             Column(
+                // Opaque, no shadow (see the chrome panels).
                 modifier = Modifier.fillMaxWidth()
-                    .shadow(12.dp, thumbShape)
                     .clip(thumbShape)
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
+                    .background(MaterialTheme.colorScheme.surface)
                     .border(
                         1.dp,
                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
@@ -3960,8 +3994,8 @@ DropdownMenuItem(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
                         ) {}
-                        .windowInsetsPadding(WindowInsets.statusBars)
-                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
+                        .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
                     // Header: cover thumb + title + progress.
