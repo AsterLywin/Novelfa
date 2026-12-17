@@ -774,6 +774,7 @@ private fun SmartSection(viewModel: SettingsViewModel) {
             }
         )
         RowDivider()
+        Text(stringResource(R.string.smart_autoscroll))
         SegmentedChoice(
             options = listOf(
                 SegmentOption(stringResource(R.string.smart_autoscroll_off)),

@@ -631,6 +631,8 @@
     <string name="reading_stats_best">Best day: %1$s</string>
     <string name="reading_stats_month">Last 30 days</string>
     <string name="reading_stats_month_total">Month total: %1$s</string>
+    <string name="reading_stats_month_start">30 days ago</string>
+    <string name="reading_stats_month_today">Today</string>
     <string name="reading_stats_more">Show more</string>
     <string name="reading_stats_less">Show less</string>
     <string name="comic_section_touch_nav">Touch &amp; navigation</string>

@@ -49,6 +49,21 @@ object ReadingStats {
             k to ((history[k] ?: 0) / 60)
         }
 
+    /** Persian calendar week containing [todayKey]: Saturday first
+     *  through Friday, minutes per day (future days read history,
+     *  normally 0). English UI keeps the rolling last-7-days. */
+    fun persianWeekMinutes(history: Map<String, Int>, todayKey: String): List<Pair<String, Int>> {
+        val cal = Calendar.getInstance()
+        cal.time = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(todayKey)!!
+        // Calendar.SATURDAY=7; days since Saturday:
+        val sinceSat = (cal.get(Calendar.DAY_OF_WEEK) - Calendar.SATURDAY + 7) % 7
+        val saturday = shiftKey(todayKey, -sinceSat)
+        return (0..6).map { i ->
+            val k = shiftKey(saturday, i)
+            k to ((history[k] ?: 0) / 60)
+        }
+    }
+
     fun weekTotalMinutes(history: Map<String, Int>, todayKey: String): Int =
         lastDaysMinutes(history, todayKey, 7).sumOf { it.second }
 

@@ -631,6 +631,8 @@
     <string name="reading_stats_best">بهترین روز: %1$s</string>
     <string name="reading_stats_month">۳۰ روز گذشته</string>
     <string name="reading_stats_month_total">مجموع ماه: %1$s</string>
+    <string name="reading_stats_month_start">۳۰ روز پیش</string>
+    <string name="reading_stats_month_today">امروز</string>
     <string name="reading_stats_more">نمایش بیشتر</string>
     <string name="reading_stats_less">نمایش کمتر</string>
     <string name="comic_section_touch_nav">لمس و ناوبری</string>

@@ -3473,7 +3473,7 @@ DropdownMenuItem(
                                     }
                                 ) {
                                     AppIcon(
-                                        if (directionRtl) AppIconKind.ChevronsForward else AppIconKind.ChevronsBack,
+                                        if (faUi) AppIconKind.ChevronsForward else AppIconKind.ChevronsBack,
                                         tint = if (prevChapter != null) MaterialTheme.colorScheme.onSurface
                                         else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
                                         size = 18.dp
@@ -3486,7 +3486,7 @@ DropdownMenuItem(
                                 onClick = { stepTo(currentPage - 1) }
                             ) {
                                 AppIcon(
-                                    if (directionRtl) AppIconKind.ChevronForward else AppIconKind.ChevronBack,
+                                    if (faUi) AppIconKind.ChevronForward else AppIconKind.ChevronBack,
                                     tint = if (canPrev) MaterialTheme.colorScheme.onSurface
                                     else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
                                     size = 18.dp
@@ -3607,7 +3607,7 @@ DropdownMenuItem(
                                 onClick = { stepTo(currentPage + 1) }
                             ) {
                                 AppIcon(
-                                    if (directionRtl) AppIconKind.ChevronBack else AppIconKind.ChevronForward,
+                                    if (faUi) AppIconKind.ChevronBack else AppIconKind.ChevronForward,
                                     tint = if (canNext) MaterialTheme.colorScheme.onSurface
                                     else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
                                     size = 18.dp
@@ -3628,7 +3628,7 @@ DropdownMenuItem(
                                     }
                                 ) {
                                     AppIcon(
-                                        if (directionRtl) AppIconKind.ChevronsBack else AppIconKind.ChevronsForward,
+                                        if (faUi) AppIconKind.ChevronsBack else AppIconKind.ChevronsForward,
                                         tint = if (nextChapter != null) MaterialTheme.colorScheme.onSurface
                                         else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
                                         size = 18.dp

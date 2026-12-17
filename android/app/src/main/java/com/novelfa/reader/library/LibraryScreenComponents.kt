@@ -1559,9 +1559,12 @@ internal fun ReadingStatsCard(history: Map<String, Int>, dailyGoalMinutes: Int) 
         java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
     }
     val stats = com.novelfa.reader.domain.ReadingStats
-    val week = remember(history, today) { stats.lastDaysMinutes(history, today, 7) }
+    val week = remember(history, today, fa) {
+        if (fa) stats.persianWeekMinutes(history, today)
+        else stats.lastDaysMinutes(history, today, 7)
+    }
     val month = remember(history, today) { stats.lastDaysMinutes(history, today, 30) }
-    val todayMin = week.lastOrNull()?.second ?: 0
+    val todayMin = week.firstOrNull { it.first == today }?.second ?: 0
     val weekTotal = week.sumOf { it.second }
     val streak = remember(history, today) { stats.streakDays(history, today) }
     val best = remember(history) { stats.bestDay(history) }
@@ -1610,12 +1613,12 @@ internal fun ReadingStatsCard(history: Map<String, Int>, dailyGoalMinutes: Int) 
             // 7-day bars, oldest first; today highlighted.
             val maxMin = maxOf(week.maxOfOrNull { it.second } ?: 0, dailyGoalMinutes, 1)
             Row(
-                modifier = Modifier.fillMaxWidth().height(84.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                modifier = Modifier.fillMaxWidth().height(84.dp)
+                    .padding(horizontal = 2.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
                 week.forEachIndexed { i, (date, min) ->
-                    val isToday = i == week.lastIndex
+                    val isToday = date == today
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Bottom,
@@ -1623,6 +1626,10 @@ internal fun ReadingStatsCard(history: Map<String, Int>, dailyGoalMinutes: Int) 
                     ) {
                         Text(
                             min.localizedDigits(fa),
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            softWrap = false,
                             style = MaterialTheme.typography.labelSmall,
                             color = if (isToday) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant
@@ -1641,6 +1648,11 @@ internal fun ReadingStatsCard(history: Map<String, Int>, dailyGoalMinutes: Int) 
                         Spacer(Modifier.height(2.dp))
                         Text(
                             weekdayShort(date, fa),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 1.dp),
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            softWrap = false,
+                            fontSize = if (fa) 10.sp else 11.sp,
                             style = MaterialTheme.typography.labelSmall,
                             color = if (isToday) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant
@@ -1678,24 +1690,72 @@ internal fun ReadingStatsCard(history: Map<String, Int>, dailyGoalMinutes: Int) 
                 )
                 Spacer(Modifier.height(6.dp))
                 val mMax = maxOf(month.maxOfOrNull { it.second } ?: 0, 1)
+                // Sqrt scale: one tall day no longer flattens the
+                // rest into a dashed line; small days stay visible
+                // (min 7dp when >0, 3dp baseline tick when 0).
                 Row(
-                    modifier = Modifier.fillMaxWidth().height(56.dp),
+                    modifier = Modifier.fillMaxWidth().height(72.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.Bottom
                 ) {
                     month.forEachIndexed { i, (_, min) ->
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height((48f * min / mMax).coerceAtLeast(2f).dp)
-                                .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
-                                .background(
-                                    if (i == month.lastIndex)
-                                        MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                        val isToday = i == month.lastIndex
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Bottom
+                        ) {
+                            if (isToday) {
+                                Box(
+                                    modifier = Modifier.size(5.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary)
                                 )
-                        )
+                                Spacer(Modifier.height(2.dp))
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(
+                                        if (min <= 0) 3.dp else
+                                            (7f + 53f * kotlin.math.sqrt(
+                                                min.toFloat() / mMax
+                                            )).dp
+                                    )
+                                    .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
+                                    .background(
+                                        if (isToday)
+                                            MaterialTheme.colorScheme.primary
+                                        else if (min <= 0)
+                                            MaterialTheme.colorScheme.primary
+                                                .copy(alpha = 0.18f)
+                                        else MaterialTheme.colorScheme.primary
+                                            .copy(alpha = 0.45f)
+                                    )
+                            )
+                        }
                     }
+                }
+                // Baseline + range labels (start .. today).
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(1.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant)
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        stringResource(R.string.reading_stats_month_start),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        stringResource(R.string.reading_stats_month_today),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -1703,7 +1763,8 @@ internal fun ReadingStatsCard(history: Map<String, Int>, dailyGoalMinutes: Int) 
                         R.string.reading_stats_month_total,
                         fmt(month.sumOf { it.second })
                     ),
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(bottom = 4.dp)
                 )
             }
         }

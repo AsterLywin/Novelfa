@@ -16,11 +16,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -150,9 +153,9 @@ private fun paramsFor(type: String) = when (type) {
     "shards" -> KindParams(12, 18f, 36f, 10f, 18f, 0.8f, false, 20f, true, "crystal")
     "souls" -> KindParams(10, 26f, 48f, 11f, 20f, 0.85f, true, 24f, false, "soulflame")
     "whiteflames" -> KindParams(10, 26f, 48f, 11f, 20f, 0.85f, true, 24f, false, "whiteflame")
-    "memoryshards" -> KindParams(11, 20f, 38f, 12f, 22f, 0.85f, false, 26f, true, "memoryshard")
+    "memoryshards" -> KindParams(11, 20f, 38f, 12f, 22f, 0.85f, false, 26f, false, "memoryshard")
     "warsparks" -> KindParams(14, 16f, 32f, 8f, 15f, 0.85f, true, 20f, true, "warspark")
-    "feathers" -> KindParams(10, 24f, 44f, 14f, 26f, 0.8f, false, 44f, true, "feather")
+    "feathers" -> KindParams(10, 24f, 44f, 14f, 26f, 0.8f, false, 44f, false, "feather")
     else -> KindParams(14, 6f, 12f, 12f, 20f, 0.75f, false, 24f, false, null)
 }
 
@@ -344,100 +347,288 @@ private fun DrawScope.drawSeed(
 }
 
 /**
- * Shadow Slave particles, layered like Aster's approved previews
- * (2026-12-16): soft halo glow, faint trail ghosts behind the
- * motion, main glyph, brighter inner glyph (~0.6x), white core,
- * depth alpha variation and a gentle flicker on flames/sparks.
- * A single flat glyph fill (vc23/vc24) looked nothing like the
- * previews. Older kinds keep their flat WPF-faithful look.
+ * Shadow Slave particles, drawn procedurally from Aster's approved
+ * preview generators (glyphs.py / cohort_particles.py /
+ * cohort_particles_shards.py / nephis_particles3.py), NOT as a
+ * filled glyph with a white inner copy: that generic layering
+ * (vc23-vc29) made every kind look like a two-tone leaf and none
+ * of them matched its preview (feather verdict 2026-12-17).
+ * Each kind below reproduces its preview formula: silhouette,
+ * facet/inner layers, halo only where the design has one, sway
+ * vs spin, and the design colour ratios. Trail ghosts (alpha
+ * 0.10, scale 1-0.13k, offset opposite the motion) and depth
+ * alpha come from the same previews. Older kinds untouched.
  */
 private fun DrawScope.drawShadowSlaveParticle(
     s: ParticleSeed, p: KindParams, t: Float, glyph: Path,
     x: Float, y: Float, sizePx: Float, rot: Float, alpha: Float,
     b1: Color, b2: Color, b3: Color, type: String
 ) {
-    // Depth: bigger seeds are nearer — brighter; smaller fade back.
     val depth = ((s.size - p.sizeMin) / (p.sizeMax - p.sizeMin).coerceAtLeast(1f))
         .coerceIn(0f, 1f)
-    val a = alpha * (0.55f + 0.45f * depth)
+    val a = alpha * (0.45f + 0.55f * depth)
     if (a <= 0.01f) return
-    val flicker = when (type) {
-        "souls", "whiteflames", "warsparks", "threads" ->
-            1f + 0.13f * sin(2f * PI.toFloat() * t / (2f * s.flickerDur) + s.swayPhase)
-        else -> 1f
-    }
-    val main = fillFor(type, s.colorIdx, b1, b2, b3)
-    // Halo glow.
-    val haloR = sizePx * 0.9f * flicker
-    drawCircle(
-        brush = Brush.radialGradient(
-            0.0f to main.copy(alpha = a * 0.30f),
-            0.55f to main.copy(alpha = a * 0.12f),
-            1.0f to main.copy(alpha = 0f),
-            center = Offset(x, y), radius = haloR
-        ),
-        radius = haloR, center = Offset(x, y)
-    )
-    val dirY = if (p.rising) 1f else -1f // trail sits opposite motion
-    fun layer(cx: Float, cy: Float, scale: Float, color: Color) {
-        withTransform({
-            translate(cx, cy)
-            rotate(rot, Offset.Zero)
-            scale(scale, scale, Offset.Zero)
-            translate(-10f, -10f)
-        }) { drawPath(glyph, color) }
-    }
-    val k = sizePx / 20f * flicker
-    // Trail ghosts.
-    for (i in 3 downTo 1) {
-        layer(
-            x, y + dirY * i * sizePx * 0.30f, k * (1f - i * 0.13f),
-            main.copy(alpha = a * 0.10f)
-        )
-    }
-    // Main glyph.
-    layer(x, y, k, main.copy(alpha = a))
-    // Inner brighter glyph, anchored low for flames (preview look).
-    val innerPivotY = if (type == "souls" || type == "whiteflames") 14f else 10f
-    withTransform({
-        translate(x, y)
-        rotate(rot, Offset.Zero)
-        scale(k, k, Offset.Zero)
-        translate(-10f, -10f)
-        scale(0.6f, 0.6f, Offset(10f, innerPivotY))
-    }) {
-        drawPath(glyph, Color.White.copy(alpha = a * 0.80f))
-        // Detail strokes the flat glyph cannot carry: feather
-        // barbs, crystal/memory-shard facet lines.
-        val detail = main.copy(alpha = a * 0.55f)
-        when (type) {
-            "feathers" -> {
-                drawLine(Color.White.copy(alpha = a * 0.75f),
-                    Offset(10f, 1f), Offset(10f, 19.5f), strokeWidth = 0.7f)
-                for (yy in listOf(6f, 9f, 12f, 15f)) {
-                    drawLine(detail, Offset(10f, yy), Offset(13f, yy - 3f), strokeWidth = 0.55f)
-                    drawLine(detail, Offset(10f, yy), Offset(7f, yy - 3f), strokeWidth = 0.55f)
-                }
-            }
-            "memoryshards", "shards" -> {
-                drawLine(Color.White.copy(alpha = a * 0.65f),
-                    Offset(10f, 0.5f), Offset(10f, 19.5f), strokeWidth = 0.6f)
-                drawLine(detail, Offset(5.5f, 5.5f), Offset(14.5f, 5.5f), strokeWidth = 0.5f)
-            }
+    val i = s.colorIdx
+    // Design colour ratios (preview CFG cols), from palette colours.
+    val main = when (type) {
+        // gold 62% / pale gold
+        "threads" -> if (i % 5 < 3) b1 else lerp(b1, Color.White, 0.55f)
+        // silver 62% / white
+        "shards" -> if (i % 5 < 3) b1 else b3
+        // violet 62% / pale violet
+        "souls" -> if (i % 5 < 3) b1 else lerp(b1, Color.White, 0.5f)
+        // silver-white flame (226,234,243 in the preview)
+        "whiteflames" -> lerp(b1, Color.White, 0.72f)
+        // blue 55% / pale gold 30% / pale blue 15%
+        "memoryshards" -> when {
+            i % 20 < 11 -> b1
+            i % 20 < 17 -> Color(0xFFD8C58A)
+            else -> lerp(b1, Color.White, 0.55f)
+        }
+        // bronze 55% / light bronze 30% / pale 15%
+        "warsparks" -> when {
+            i % 20 < 11 -> b1
+            i % 20 < 17 -> lerp(b1, Color.White, 0.38f)
+            else -> lerp(b1, Color.White, 0.65f)
+        }
+        // emerald 55% / light emerald 30% / pale 15%
+        else -> when {
+            i % 20 < 11 -> b1
+            i % 20 < 17 -> lerp(b1, Color.White, 0.42f)
+            else -> lerp(b1, Color.White, 0.68f)
         }
     }
-    // Bright core where the preview had one.
-    val coreAt = when (type) {
-        "souls", "whiteflames" -> Offset(0f, sizePx * 0.26f)
-        "threads" -> Offset(0f, -sizePx * 0.37f)
-        "warsparks", "memoryshards", "shards" -> Offset.Zero
-        else -> null
+    // Motion: shards/warsparks spin (preview spin 20-70 deg/s);
+    // the rest sway, they never tumble.
+    val ang = when (type) {
+        "shards", "warsparks" -> rot * PI.toFloat() / 180f
+        "threads", "souls" -> sin(t * 1.15f + s.swayPhase) * 0.32f
+        "whiteflames" -> 0f // lean is inside the flame formula
+        "memoryshards" -> sin(t * 1.2f + s.swayPhase) * 0.275f
+        else -> sin(t * 1.2f + s.swayPhase) * 0.55f // feathers
     }
-    if (coreAt != null) {
-        val cr = sizePx * 0.09f * flicker
-        drawCircle(Color.White.copy(alpha = a), radius = cr,
-            center = Offset(x + coreAt.x, y + coreAt.y))
-        drawCircle(Color.White.copy(alpha = a * 0.35f), radius = cr * 2.1f,
-            center = Offset(x + coreAt.x, y + coreAt.y))
+    val pulse = when (type) {
+        "souls" -> 1f + 0.16f * sin(t * 4.2f + s.swayPhase)
+        "whiteflames" -> 1f + 0.14f * sin(t * 4.2f + s.swayPhase)
+        else -> 1f
+    }
+    // Design-unit scale: each preview glyph's own height maps to
+    // roughly sizePx (thread/memory 48, shard 41, soul ~31,
+    // white flame 42, spark 27, feather 48 incl. quill tail).
+    val unit = sizePx / when (type) {
+        "threads", "memoryshards" -> 48f
+        "shards" -> 44f
+        "souls" -> 36f
+        "whiteflames" -> 46f
+        "warsparks" -> 30f
+        else -> 50f // feathers
+    } * pulse
+    val dirY = if (p.rising) 1f else -1f
+    for (k in 3 downTo 0) {
+        val scale = unit * (1f - k * 0.13f)
+        val aa = if (k == 0) a else a * 0.10f
+        drawShadowSlaveShape(
+            type, s, t, x, y + dirY * k * sizePx * 0.22f,
+            scale, ang, main, aa
+        )
+    }
+}
+
+/** One Shadow Slave particle shape in preview design units. */
+private fun DrawScope.drawShadowSlaveShape(
+    type: String, s: ParticleSeed, t: Float,
+    cx: Float, cy: Float, u: Float, ang: Float,
+    col: Color, a: Float
+) {
+    if (a <= 0.004f) return
+    val c = cos(ang); val sn = sin(ang)
+    fun pt(px: Float, py: Float) =
+        Offset(cx + (px * c - py * sn) * u, cy + (px * sn + py * c) * u)
+    fun poly(pts: List<Pair<Float, Float>>, color: Color) {
+        val path = Path()
+        pts.forEachIndexed { idx, (px, py) ->
+            val o = pt(px, py)
+            if (idx == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y)
+        }
+        path.close()
+        drawPath(path, color)
+    }
+    fun line(p1: Pair<Float, Float>, p2: Pair<Float, Float>, color: Color, w: Float) {
+        drawLine(color, pt(p1.first, p1.second), pt(p2.first, p2.second),
+            strokeWidth = maxOf(1f, w * u), cap = StrokeCap.Round)
+    }
+    fun halo(r: Float, alphaMul: Float) {
+        drawCircle(col.copy(alpha = a * alphaMul), radius = r * u,
+            center = Offset(cx, cy))
+    }
+    when (type) {
+        "threads" -> {
+            // glyphs.thread: tapering S-curve stroke, bead head,
+            // white core, four-point spark at the head. No halo
+            // disc, no filled ribbon.
+            val pts = (0..20).map { i ->
+                val tt = i / 20f
+                (sin(tt * PI.toFloat() * 1.35f) * 11f * (1f - tt * 0.35f)) to
+                    (-24f + tt * 48f)
+            }
+            for (i in 0 until pts.size - 1) {
+                line(pts[i], pts[i + 1], col.copy(alpha = a),
+                    3.4f - 2.4f * i / pts.size)
+            }
+            val head = pt(pts[0].first, pts[0].second)
+            drawCircle(col.copy(alpha = a * 26f / 255f), 9f * u, head)
+            drawCircle(col.copy(alpha = a * 44f / 255f), 6f * u, head)
+            drawCircle(col.copy(alpha = a), 3.6f * u, head)
+            drawCircle(Color(0xFFFFF6DC).copy(alpha = a), 1.6f * u, head)
+            val spark = listOf(
+                0f to -7f, 1.5f to -1.5f, 7f to 0f, 1.5f to 1.5f,
+                0f to 7f, -1.5f to 1.5f, -7f to 0f, -1.5f to -1.5f
+            ).map { (px, py) -> (pts[0].first + px) to (pts[0].second + py) }
+            poly(spark, Color(0xFFFFF6DC).copy(alpha = a * 0.85f))
+        }
+        "shards" -> {
+            // glyphs.shard: three facets (dark .45 / mid .75 /
+            // bright top), centre edge line. No halo, no core dot.
+            fun tone(f: Float) = Color(
+                col.red * f, col.green * f, col.blue * f, a)
+            poly(listOf(0f to -20f, 8f to -6f, 4f to 16f, 0f to 21f, -3f to 4f),
+                tone(0.75f))
+            poly(listOf(0f to -20f, -3f to 4f, 0f to 21f, -8f to 9f, -7f to -7f),
+                tone(0.45f))
+            poly(listOf(0f to -20f, 8f to -6f, 1f to -2f),
+                Color.White.copy(alpha = a * 0.9f))
+            line(0f to -20f, 0f to 21f, Color.White.copy(alpha = a * 0.65f), 1.2f)
+        }
+        "souls" -> {
+            // glyphs.soul: halo, outer wisp, inner flame .62,
+            // white innermost .34, two dark eyes.
+            halo(17f, 20f / 255f); halo(12f, 34f / 255f)
+            fun flame(scale: Float, dy: Float): List<Pair<Float, Float>> =
+                (0..36).map { i ->
+                    val aa2 = i / 36f * 2f * PI.toFloat()
+                    val sa = sin(aa2)
+                    val r = if (sa > 0) 10.5f * (1f - 0.55f * sa)
+                        else 10.5f * (1f + 0.05f * sa)
+                    val up = maxOf(0f, sa)
+                    ((cos(aa2) * r * 0.66f + 3.2f * up * up) * scale) to
+                        ((-sa * r * 1.62f - 7f * up * up) * scale + dy)
+                }
+            poly(flame(1f, 0f), col.copy(alpha = a))
+            poly(flame(0.62f, 5.5f),
+                lerp(col, Color.White, 0.65f).copy(alpha = a * 0.75f))
+            poly(flame(0.34f, 9.5f), Color.White.copy(alpha = a))
+            for (ex in listOf(-2.2f, 2.2f)) {
+                val o = pt(ex, 1.6f)
+                drawOval(Color(0xFF140E28).copy(alpha = a),
+                    topLeft = Offset(o.x - 0.95f * u, o.y - 1.45f * u),
+                    size = Size(1.9f * u, 2.9f * u))
+            }
+        }
+        "whiteflames" -> {
+            // nephis_particles3.flame: halo, two side tongues at
+            // .7, main tongue, white inner .6, bright core; ~30%
+            // of seeds are the small four-point ember instead.
+            if (s.colorIdx % 10 < 3) {
+                halo(7f, 30f / 255f); halo(4f, 60f / 255f)
+                poly(listOf(
+                    0f to -6f, 1.4f to -1.4f, 6f to 0f, 1.4f to 1.4f,
+                    0f to 6f, -1.4f to 1.4f, -6f to 0f, -1.4f to -1.4f
+                ), Color.White.copy(alpha = a))
+            } else {
+                val lean = sin(t * 1.7f + s.swayPhase) * 0.9f
+                halo(17f, 14f / 255f); halo(12f, 26f / 255f); halo(8f, 40f / 255f)
+                fun tongue(scale: Float, dy: Float, leanMul: Float) =
+                    buildList {
+                        for (i in 0..24) {
+                            val tt = i / 24f
+                            val w = sin(tt * PI.toFloat()) * 8.2f * (1f - tt * 0.5f) +
+                                sin(tt * PI.toFloat() * 2.2f) * 1.6f * (1f - tt)
+                            add((w * scale + lean * leanMul * tt * tt * 8f) to
+                                (13f * scale - tt * 42f * scale + dy))
+                        }
+                        for (i in 24 downTo 0) {
+                            val tt = i / 24f
+                            val w = sin(tt * PI.toFloat()) * 8.2f * (1f - tt * 0.5f) -
+                                sin(tt * PI.toFloat() * 2.2f) * 1.6f * (1f - tt)
+                            add((-w * scale + lean * leanMul * tt * tt * 8f) to
+                                (13f * scale - tt * 42f * scale + dy))
+                        }
+                    }
+                fun side(sideSign: Float) = buildList {
+                    for (i in 0..14) {
+                        val tt = i / 14f
+                        add((sideSign * (5f + sin(tt * PI.toFloat()) * 3.4f) +
+                            lean * tt * 4f) to (11f - tt * 24f))
+                    }
+                    for (i in 14 downTo 0) {
+                        val tt = i / 14f
+                        add((sideSign * (5f - sin(tt * PI.toFloat()) * 3.4f) +
+                            lean * tt * 4f) to (11f - tt * 24f))
+                    }
+                }
+                poly(side(-1f), col.copy(alpha = a * 0.7f))
+                poly(side(1f), col.copy(alpha = a * 0.7f))
+                poly(tongue(1f, 0f, 1f), col.copy(alpha = a))
+                poly(tongue(0.6f, 6f, 0.7f), Color.White.copy(alpha = a * 0.9f))
+                val o = pt(0f, 6.5f)
+                drawOval(Color.White.copy(alpha = a),
+                    topLeft = Offset(o.x - 1.9f * u, o.y - 3.5f * u),
+                    size = Size(3.8f * u, 7f * u))
+            }
+        }
+        "memoryshards" -> {
+            // cohort fate(): halo, left facet .62 / right full,
+            // white centre + cross lines, dark rune strokes.
+            halo(16f, 22f / 255f); halo(11f, 44f / 255f)
+            poly(listOf(0f to -24f, -8f to -4f, -5f to 18f, 0f to 24f),
+                col.copy(alpha = a * 0.62f))
+            poly(listOf(0f to -24f, 8f to -4f, 5f to 18f, 0f to 24f),
+                col.copy(alpha = a))
+            line(0f to -24f, 0f to 24f, Color.White.copy(alpha = a * 0.85f), 1.5f)
+            line(-8f to -4f, 8f to -4f, Color.White.copy(alpha = a * 0.5f), 1.2f)
+            val rune = Color(0xFF080E1A).copy(alpha = a * 0.9f)
+            line(0f to -13f, 0f to 9f, rune, 1.8f)
+            line(-3.4f to -6f, 3.4f to -6f, rune, 1.5f)
+            line(-3f to 2f, 3f to 2f, rune, 1.5f)
+        }
+        "warsparks" -> {
+            // cohort spark(): halo, elongated spark silhouette,
+            // pale core ellipse. No four-point star overlay.
+            halo(9f, 26f / 255f); halo(5.5f, 52f / 255f)
+            poly(listOf(
+                0f to -13f, 2.6f to -3f, 1.4f to 11f, 0f to 14f,
+                -1.8f to 6f, -3f to -4f
+            ), col.copy(alpha = a))
+            val o = pt(0f, 0.5f)
+            drawOval(Color(0xFFFFF4D6).copy(alpha = a),
+                topLeft = Offset(o.x - 2f * u, o.y - 2.5f * u),
+                size = Size(4f * u, 5f * u))
+        }
+        else -> {
+            // feathers — cohort feather() / approved panel 3:
+            // narrow asymmetric vane, white shaft with quill tail
+            // below the body, three pairs of dark barbs. No halo,
+            // no white inner copy.
+            val pts = buildList {
+                for (i in 0..16) {
+                    val tt = i / 16f
+                    add((sin(tt * PI.toFloat()) * 7.5f * (1f - tt * 0.4f)) to
+                        (-22f + tt * 44f))
+                }
+                for (i in 16 downTo 0) {
+                    val tt = i / 16f
+                    add((-sin(tt * PI.toFloat()) * 6.5f * (1f - tt * 0.4f)) to
+                        (-22f + tt * 44f))
+                }
+            }
+            poly(pts, col.copy(alpha = a))
+            line(0f to -22f, 0f to 26f, Color.White.copy(alpha = a * 0.75f), 1.4f)
+            val barb = Color(0xFF061210).copy(alpha = a * 0.55f)
+            for (tt in listOf(0.25f, 0.45f, 0.65f)) {
+                val yy = -22f + tt * 44f
+                line(0f to yy, 5.5f to yy - 6f, barb, 1.1f)
+                line(0f to yy, -5f to yy - 6f, barb, 1.1f)
+            }
+        }
     }
 }

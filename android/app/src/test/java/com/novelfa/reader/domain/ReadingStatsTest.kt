@@ -26,6 +26,18 @@ class ReadingStatsTest {
         assertEquals(0, week[1].second)
     }
 
+    @Test fun persianWeekSaturdayToFriday() {
+        // 2026-12-17 is a Thursday; its Persian week is
+        // Sat 2026-12-12 .. Fri 2026-12-18.
+        val week = ReadingStats.persianWeekMinutes(hist, "2026-12-17")
+        assertEquals(7, week.size)
+        assertEquals("2026-12-12", week.first().first)
+        assertEquals("2026-12-18", week.last().first)
+        assertEquals(30, week[1].second) // Sun 12-13
+        assertEquals(15, week[3].second) // Tue 12-15
+        assertEquals(0, week.last().second) // future Friday
+    }
+
     @Test fun streakCountsBackFromToday() {
         assertEquals(3, ReadingStats.streakDays(hist, today))
         // Today not started: streak still counts through yesterday.
