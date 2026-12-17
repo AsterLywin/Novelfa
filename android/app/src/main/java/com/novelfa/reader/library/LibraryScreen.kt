@@ -251,21 +251,68 @@ fun LibraryScreen(
     // launch and then popped the real books in. Content below renders
     // only once BOTH flows have really emitted (libraryReady); until
     // then the screen is just the (correctly themed) background.
-    val booksState by remember(tab, debouncedQuery, format, status) { viewModel.filtered(tab, debouncedQuery, format, status) }
-        .collectAsState(initial = null)
-    val allBooksState by viewModel.books.collectAsState(initial = null)
+    // Keep the previous filtered list while the new tab/search
+    // filter computes off-main: collectAsState(initial = null) on
+    // a fresh filtered() flow reset to null on EVERY tab/search
+    // change, blanking the whole library (libraryReady gate) until
+    // the query landed — the rebuild flash. Null now means only
+    // "never loaded yet".
+    val filteredFlow = remember(tab, debouncedQuery, format, status) {
+        viewModel.filtered(tab, debouncedQuery, format, status)
+    }
+    var booksState by remember { mutableStateOf<List<Book>?>(null) }
+    LaunchedEffect(filteredFlow) {
+        filteredFlow.collect { booksState = it }
+    }
+    // Retained UI state: re-entering the screen reads the last
+    // list synchronously instead of a not-loaded blank frame.
+    val allBooksState by viewModel.booksUiState.collectAsState()
     val libraryReady = booksState != null && allBooksState != null
     // Books pending deletion (undo window): hidden from the list
     // at once, actually removed only when the snackbar times out
     // without Undo. Killing the app inside the window keeps them
     // — the safe direction for a bulk delete (2026-12-14).
     var pendingDeleteIds by remember { mutableStateOf(emptySet<String>()) }
-    val books = booksState.orEmpty().filterNot { it.id in pendingDeleteIds }
+    // Stable identity when nothing is pending deletion: filterNot
+    // allocated a fresh list on every recomposition, which restarted
+    // every remember/effect keyed on the list (sort, missing-file
+    // scan) even when nothing had changed.
+    val books = remember(booksState, pendingDeleteIds) {
+        val list = booksState.orEmpty()
+        if (pendingDeleteIds.isEmpty()) list
+        else list.filterNot { it.id in pendingDeleteIds }
+    }
     val allBooks = allBooksState.orEmpty()
     val visible = remember(allBooks) { allBooks.filter { !it.isPrivate } }
-    val shown = remember(books, allBooks, sort, fileNameTitle) {
-        sortBooks(books, allBooks, sort, fileNameTitle)
+    // Header counts in one pass, remembered: they were three full
+    // scans inline in the grid/list header arguments, re-run on
+    // every recomposition.
+    val visibleCounts = remember(visible) {
+        Triple(
+            visible.size,
+            visible.count { isInProgress(it) },
+            visible.count { it.isFavorite }
+        )
     }
+    // Sort off the main thread, keeping the previous result until
+    // the new one lands. The fallback is the freshly filtered list
+    // itself (already title-ordered by applyFilter), so a tab/search
+    // change shows the right books immediately and only a non-default
+    // sort order settles a frame later — never an empty flash, and
+    // never the previous tab's books.
+    val shownKey = remember(books, allBooks, sort, fileNameTitle) { Any() }
+    var shownEntry by remember { mutableStateOf<Pair<Any, List<Book>>?>(null) }
+    LaunchedEffect(shownKey) {
+        val result = if (sort == SortMode.DEFAULT) {
+            books
+        } else {
+            withContext(Dispatchers.Default) {
+                sortBooks(books, allBooks, sort, fileNameTitle)
+            }
+        }
+        shownEntry = shownKey to result
+    }
+    val shown = shownEntry?.takeIf { it.first === shownKey }?.second ?: books
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     // Deferred delete with Undo, shared by single and bulk delete.
@@ -317,7 +364,9 @@ fun LibraryScreen(
     // files/books/): show a warning badge and explain instead of opening the
     // reader into an error.
     var missingIds by remember { mutableStateOf(emptySet<String>()) }
-    LaunchedEffect(shown) {
+    // Keyed on the filtered set, not the sorted view: a sort-only
+    // change must not re-stat every book file.
+    LaunchedEffect(books) {
         missingIds = withContext(Dispatchers.IO) {
             // In-place books are missing when their SOURCE is
             // gone, not when their (possibly not-yet-built)
@@ -325,7 +374,7 @@ fun LibraryScreen(
             // that was never opened has no working copy yet and
             // must not be badged as missing. Copy books keep the
             // old rule (the stored file itself is gone).
-            shown.filter {
+            books.filter {
                 if (it.importMode == "IN_PLACE") {
                     !viewModel.repo.isSourceAvailable(context, it)
                 } else {
@@ -687,8 +736,15 @@ fun LibraryScreen(
     // keep serving the previous bitmap, so a newly picked photo never
     // appeared. The file's mtime + length change on every rewrite, so
     // they are the version (consumed by ProfileHeader).
-    val avatarSignature = avatarPath.takeIf { it.isNotBlank() }?.let { File(it) }
-        ?.takeIf { it.isFile }?.let { "${it.lastModified()}-${it.length()}" } ?: ""
+    // Statted only when the path, a re-pick (avatarVersion, bumped
+    // in saveAvatar) or a resume (gateTick — a backup restore in
+    // Settings rewrites the same file) can have changed it; the
+    // bare expression re-statted the file on every recomposition.
+    var avatarVersion by remember { mutableIntStateOf(0) }
+    val avatarSignature = remember(avatarPath, avatarVersion, gateTick) {
+        avatarPath.takeIf { it.isNotBlank() }?.let { File(it) }
+            ?.takeIf { it.isFile }?.let { "${it.lastModified()}-${it.length()}" } ?: ""
+    }
     var avatarOpen by remember { mutableStateOf(false) }
     // Non-square pick awaiting the crop dialog. The bitmap is
     // owned by this state until a dialog choice saves/recycles
@@ -727,7 +783,7 @@ fun LibraryScreen(
                     }
                 }.onFailure { if (!bitmap.isRecycled) bitmap.recycle() }
             }
-            result.onSuccess { path -> prefs.setAvatarPath(path) }
+            result.onSuccess { path -> avatarVersion++; prefs.setAvatarPath(path) }
                 .onFailure { snackbar.showSnackbar(avatarCopyErr) }
         }
     }
@@ -913,8 +969,9 @@ fun LibraryScreen(
                         // by book to clear it). Visible = the
                         // current tab/search filter, so a filtered
                         // view never selects books it is hiding.
-                        val allVisibleSelected = books.isNotEmpty() &&
-                            books.all { it.id in selection }
+                        val allVisibleSelected = remember(books, selection) {
+                            books.isNotEmpty() && books.all { it.id in selection }
+                        }
                         TextButton(onClick = {
                             selection = if (allVisibleSelected) {
                                 selection - books.map { it.id }.toSet()
@@ -1061,7 +1118,7 @@ fun LibraryScreen(
                     profileName = profileName ?: "",
                     rankTitle = rankTitle,
                     rankStarFill = rankStarFill,
-                    bookCount = visible.size,
+                    bookCount = visibleCounts.first,
                     todayMinutes = todayReadSeconds / 60,
                     dailyGoalMinutes = dailyGoalMinutes,
                     readingHistory = readingHistory,
@@ -1070,10 +1127,10 @@ fun LibraryScreen(
                     onAvatarClick = { avatarOpen = true },
                     onRename = { renameOpen = true },
                     onRankClick = { showRanks = true },
-                    total = visible.size,
-                    reading = visible.count { isInProgress(it) },
+                    total = visibleCounts.first,
+                    reading = visibleCounts.second,
                     done = finishedCount,
-                    fav = visible.count { it.isFavorite },
+                    fav = visibleCounts.third,
                     hero = if (tab == Tab.ALL && query.isBlank()) hero else null,
                     allBooks = allBooks,
                     onOpenBook = openBookSafe,
@@ -1162,7 +1219,7 @@ fun LibraryScreen(
                     profileName = profileName ?: "",
                     rankTitle = rankTitle,
                     rankStarFill = rankStarFill,
-                    bookCount = visible.size,
+                    bookCount = visibleCounts.first,
                     todayMinutes = todayReadSeconds / 60,
                     dailyGoalMinutes = dailyGoalMinutes,
                     readingHistory = readingHistory,
@@ -1171,10 +1228,10 @@ fun LibraryScreen(
                     onAvatarClick = { avatarOpen = true },
                     onRename = { renameOpen = true },
                     onRankClick = { showRanks = true },
-                    total = visible.size,
-                    reading = visible.count { isInProgress(it) },
+                    total = visibleCounts.first,
+                    reading = visibleCounts.second,
                     done = finishedCount,
-                    fav = visible.count { it.isFavorite },
+                    fav = visibleCounts.third,
                     hero = if (tab == Tab.ALL && query.isBlank()) hero else null,
                     allBooks = allBooks,
                     onOpenBook = openBookSafe,
@@ -1563,7 +1620,7 @@ fun LibraryScreen(
         AlertDialog(
             onDismissRequest = { restartAsk = null },
             title = { Text(stringResource(R.string.start_over)) },
-            text = { Text(stringResource(R.string.start_over_prompt, displayTitle(book, allBooks, fileNameTitle))) },
+            text = { Text(stringResource(R.string.start_over_prompt, titleMap[book.id] ?: book.title)) },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
@@ -1648,7 +1705,7 @@ fun LibraryScreen(
         AlertDialog(
             onDismissRequest = { resetFor = null },
             title = { Text(stringResource(R.string.start_over)) },
-            text = { Text(displayTitle(target, allBooks, fileNameTitle)) },
+            text = { Text(titleMap[target.id] ?: target.title) },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
@@ -1667,7 +1724,7 @@ fun LibraryScreen(
         AlertDialog(
             onDismissRequest = { removeFor = null },
             title = { Text(stringResource(R.string.remove_book)) },
-            text = { Text(displayTitle(target, allBooks, fileNameTitle)) },
+            text = { Text(titleMap[target.id] ?: target.title) },
             confirmButton = {
                 TextButton(onClick = {
                     removeFor = null
@@ -1688,7 +1745,7 @@ fun LibraryScreen(
             text = {
                 Text(
                     targets.take(5)
-                        .joinToString("\n") { displayTitle(it, allBooks, fileNameTitle) }
+                        .joinToString("\n") { titleMap[it.id] ?: it.title }
                 )
             },
             confirmButton = {

@@ -115,7 +115,16 @@ internal interface NativePageSource : Closeable {
     val chapters: List<CbzChapter>
         get() = emptyList()
 
-    /** Renders one page to a fresh bitmap the CALLER owns. */
+    /**
+     * Renders one page to a fresh bitmap the CALLER owns.
+     * [targetWidthPx] is the display slot width (screen width x
+     * zoom step): a comic page far wider than its slot is sampled
+     * down toward it at decode time, while a page within 1.5x of
+     * the slot stays native (the manga clarity rule). A target of
+     * 0 or less means exact native pixels — capture/save paths
+     * that must not lose resolution pass that; PDF sources have
+     * no native size and render at the target as before.
+     */
     fun renderPage(index: Int, targetWidthPx: Int): Bitmap
 
     /**
@@ -191,6 +200,39 @@ internal interface NativePageSource : Closeable {
     fun thumbnail(index: Int, targetWidthPx: Int): Bitmap? = null
 
     /**
+     * Cached thumbnail acquire: the returned bitmap is owned by
+     * the source's bounded thumbnail cache and must be handed
+     * back through [releaseThumbnail], never recycled by the
+     * caller. [isStale] is checked before any decode starts, so
+     * a scrub that already moved on cancels its queued render
+     * instead of decoding a page nobody is looking at. Default:
+     * no cache — a plain [thumbnail] the caller releases by
+     * recycling (see [releaseThumbnail]).
+     */
+    fun acquireThumbnail(
+        index: Int,
+        targetWidthPx: Int,
+        isStale: () -> Boolean = { false }
+    ): Bitmap? = if (isStale()) null else thumbnail(index, targetWidthPx)
+
+    /** Hands an [acquireThumbnail] bitmap back to its owner. */
+    fun releaseThumbnail(bitmap: Bitmap) {
+        if (!bitmap.isRecycled) bitmap.recycle()
+    }
+
+    /**
+     * Page-size prefetch with a stale check: when [isStale] is
+     * true by the time the probe would run, it is skipped
+     * entirely instead of queueing ahead of visible work.
+     * Default probes through [nativePageSize] after the check.
+     */
+    fun nativePageSizePrefetch(
+        index: Int,
+        isStale: () -> Boolean
+    ): Pair<Int, Int>? =
+        if (isStale()) null else nativePageSize(index)
+
+    /**
      * Word count of one page, for native XP credit only.
      * Default 0: a source without text data still credits the
      * 1 XP floor per page. PDFium overrides it from the
@@ -223,6 +265,230 @@ internal class PageSizeCache {
     }
 
     val size: Int get() = sizes.size
+}
+
+/**
+ * Bounded LRU cache of page thumbnails, owned by one page
+ * source (scrub preview, thumbnail drawer, overview grid).
+ * Thumbnails used to decode on every cell composition and
+ * recycle on dispose, so scrolling the drawer/grid back and
+ * forth re-decoded the same pages endlessly — for PDF each
+ * re-decode also queued on the Pdfium gate ahead of the
+ * visible page. Now a cell acquires the cached bitmap and
+ * releases it on dispose; eviction is by entry count AND
+ * total bytes, least-recently-used first.
+ *
+ * Ownership is reference-counted: a bitmap a cell is still
+ * drawing is never recycled under it. Evicting (or closing)
+ * a referenced entry only unlinks it; the pixels are freed
+ * when the last release lands. All entry points are
+ * synchronized — acquires happen on IO, releases on the main
+ * thread.
+ */
+internal class ThumbnailCache(
+    private val maxEntries: Int = 48,
+    private val maxBytes: Long = 24L * 1024 * 1024
+) {
+    private class Entry(val bitmap: Bitmap) {
+        var refs: Int = 0
+        var unlinked: Boolean = false
+        // Captured at put time: byteCount of a recycled bitmap
+        // is not a reliable accounting source afterwards.
+        val bytes: Long =
+            if (bitmap.isRecycled) 0L else bitmap.byteCount.toLong()
+    }
+
+    // Access-ordered: eldest = least recently acquired.
+    private val entries =
+        LinkedHashMap<Pair<Int, Int>, Entry>(16, 0.75f, true)
+    private var totalBytes: Long = 0
+    private var closed: Boolean = false
+
+    private fun bytesOf(bitmap: Bitmap): Long =
+        if (bitmap.isRecycled) 0L else bitmap.byteCount.toLong()
+
+    /** Cached bitmap for [page] at [targetWidthPx], refcounted. */
+    @Synchronized
+    fun acquire(page: Int, targetWidthPx: Int): Bitmap? {
+        if (closed) return null
+        val entry = entries[page to targetWidthPx] ?: return null
+        if (entry.bitmap.isRecycled) {
+            entries.remove(page to targetWidthPx)
+            totalBytes -= entry.bytes
+            return null
+        }
+        entry.refs++
+        return entry.bitmap
+    }
+
+    /**
+     * Puts a freshly decoded [bitmap] in the cache and returns
+     * it refcounted for the caller, or returns it uncached
+     * (still refcounted through a detached entry the release
+     * path frees) when it alone exceeds the byte budget or the
+     * cache is closed. A racing decode of the same page wins
+     * the slot; the loser is recycled and the winner returned.
+     */
+    @Synchronized
+    fun put(page: Int, targetWidthPx: Int, bitmap: Bitmap): Bitmap {
+        val key = page to targetWidthPx
+        val existing = entries[key]
+        if (existing != null && !existing.bitmap.isRecycled) {
+            if (existing.bitmap !== bitmap && !bitmap.isRecycled) {
+                bitmap.recycle()
+            }
+            existing.refs++
+            return existing.bitmap
+        }
+        if (existing != null) {
+            entries.remove(key)
+            totalBytes -= existing.bytes
+        }
+        val entry = Entry(bitmap)
+        entry.refs = 1
+        if (closed || bytesOf(bitmap) > maxBytes) {
+            // Detached: release() frees it, nothing retains it.
+            entry.unlinked = true
+            detached[bitmap] = entry
+            return bitmap
+        }
+        entries[key] = entry
+        totalBytes += entry.bytes
+        evictLocked()
+        return bitmap
+    }
+
+    // Entries unlinked while still referenced (evicted or
+    // closed under a live cell), freed on their last release.
+    // Identity-keyed: Bitmap does not override equals.
+    private val detached = HashMap<Bitmap, Entry>()
+
+    private fun evictLocked() {
+        val it = entries.entries.iterator()
+        while ((entries.size > maxEntries || totalBytes > maxBytes) &&
+            it.hasNext()
+        ) {
+            val eldest = it.next()
+            // Never evict the entry just put if it is the only
+            // one left; the byte check in put() already bounds it.
+            if (entries.size == 1) break
+            it.remove()
+            totalBytes -= eldest.value.bytes
+            unlinkLocked(eldest.value)
+        }
+    }
+
+    private fun unlinkLocked(entry: Entry) {
+        entry.unlinked = true
+        if (entry.refs <= 0) {
+            if (!entry.bitmap.isRecycled) entry.bitmap.recycle()
+        } else {
+            detached[entry.bitmap] = entry
+        }
+    }
+
+    /** Releases one [acquire]/[put] reference. */
+    @Synchronized
+    fun release(bitmap: Bitmap) {
+        val entry = entries.values.firstOrNull { it.bitmap === bitmap }
+            ?: detached[bitmap]
+        if (entry == null) {
+            // Not ours (a default-path thumbnail): caller-owned.
+            if (!bitmap.isRecycled) bitmap.recycle()
+            return
+        }
+        entry.refs--
+        if (entry.refs <= 0 && entry.unlinked) {
+            detached.remove(bitmap)
+            if (!bitmap.isRecycled) bitmap.recycle()
+        }
+    }
+
+    /** Frees every unreferenced thumbnail; referenced ones free on release. */
+    @Synchronized
+    fun close() {
+        if (closed) return
+        closed = true
+        val all = entries.values.toList()
+        entries.clear()
+        totalBytes = 0
+        all.forEach { unlinkLocked(it) }
+    }
+}
+
+/**
+ * Power-of-two decode sample for a comic page of effective
+ * (post-EXIF) size [effWidth] x [effHeight] shown in a slot
+ * [targetWidthPx] wide. The manga clarity rule: a page within
+ * 1.5x of its slot decodes native (sample 1) — sampling it
+ * would throw away detail the GPU downscale keeps. A far
+ * wider page samples down while the decoded width stays at
+ * or above the slot, so the display never upscales and pinch
+ * zoom still has real pixels, but a 4000px page in a 1080px
+ * slot no longer decodes (and holds) all 4000px. The safety
+ * ceiling (8192 x 16384) always applies, target or not;
+ * target <= 0 is the exact-native capture/save path.
+ */
+internal fun comicDecodeSample(
+    effWidth: Int,
+    effHeight: Int,
+    targetWidthPx: Int
+): Int {
+    var sample = 1
+    if (targetWidthPx > 0 && effWidth.toLong() * 2 > targetWidthPx.toLong() * 3) {
+        while (effWidth / (sample * 2) >= targetWidthPx) {
+            sample *= 2
+        }
+    }
+    while (effWidth / sample > 8192 || effHeight / sample > 16384) {
+        sample *= 2
+    }
+    return sample
+}
+
+/**
+ * True when [bytes] are an ANIMATED WebP, from the container
+ * header alone: a VP8X chunk whose feature flags carry the
+ * animation bit (0x02), or an ANIM chunk. A still WebP
+ * answers false without any pixel decode, so the viewer never
+ * pays an ImageDecoder decode just to learn a page does not
+ * animate (the old double decode: drawable attempt discarded,
+ * then BitmapFactory decoded the same page again). Anything
+ * unparseable answers false — the bitmap path then decides.
+ */
+internal fun isAnimatedWebP(bytes: ByteArray): Boolean {
+    if (bytes.size < 21) return false
+    fun ascii(at: Int, len: Int): String =
+        String(bytes, at, len, Charsets.US_ASCII)
+    if (ascii(0, 4) != "RIFF" || ascii(8, 4) != "WEBP") return false
+    var at = 12
+    while (at + 8 <= bytes.size) {
+        val type = ascii(at, 4)
+        val size = (bytes[at + 4].toInt() and 0xFF) or
+            ((bytes[at + 5].toInt() and 0xFF) shl 8) or
+            ((bytes[at + 6].toInt() and 0xFF) shl 16) or
+            ((bytes[at + 7].toInt() and 0xFF) shl 24)
+        if (size < 0) return false
+        when (type) {
+            "ANIM" -> return true
+            "VP8X" -> {
+                // First payload byte is the feature flags;
+                // bit 0x02 = animation. A VP8X without it is
+                // a still image with alpha/ICC/EXIF only.
+                if (size >= 1 && at + 8 < bytes.size &&
+                    (bytes[at + 8].toInt() and 0x02) != 0
+                ) {
+                    return true
+                }
+            }
+            // Image data chunks come after any ANIM in an
+            // animated file; reaching one means still.
+            "VP8 ", "VP8L" -> return false
+        }
+        // Chunks are word-aligned: odd sizes carry a pad byte.
+        at += 8 + size + (size and 1)
+    }
+    return false
 }
 
 /**
@@ -323,10 +589,11 @@ internal class PdfNativeRenderer(pdfFile: File) : NativePageSource {
 }
 
 /**
- * CBZ/ZIP page source: decodes one archive image on demand, at
- * the image's NATIVE size and FULL colour — no sampling down
- * to the screen width and no 16-bit colour quantisation (see
- * renderPage). Pages are allowed up to 16384px tall / 8192px
+ * CBZ/ZIP page source: decodes one archive image on demand in
+ * FULL colour — no 16-bit colour quantisation, and no sampling
+ * down to the screen width for a page within 1.5x of its slot
+ * (the manga clarity rule; far wider pages sample toward the
+ * slot, see renderPage). Pages are allowed up to 16384px tall / 8192px
  * wide before sampling down — a tall strip must stay readable,
  * not be shrunk to a thumbnail by a PDF-sized cap. Sampling is
  * a power of two (the decoder's efficient path).
@@ -486,6 +753,96 @@ internal class CbzNativeSource(
     // re-open was a full entry extraction per revisit.
     private val pageSizeCache = PageSizeCache()
 
+    // Bounded thumbnail LRU (see ThumbnailCache): drawer/grid
+    // cells acquire/release instead of re-decoding per compose.
+    private val thumbCache = ThumbnailCache()
+
+    // Last entry's compressed bytes, shared between the calls
+    // one page makes back to back: animated check -> render,
+    // and the two halves of a split wide page (separate pager
+    // items rendering the same entry). Without it each of
+    // those re-opened and re-inflated the entry. One entry,
+    // size-capped; bytes are immutable once read.
+    private var lastEntryIndex: Int = -1
+    private var lastEntryBytes: ByteArray? = null
+
+    private fun entryBytes(index: Int): ByteArray? {
+        synchronized(lock) {
+            if (index == lastEntryIndex) {
+                lastEntryBytes?.let { return it }
+            }
+            val bytes = runCatching {
+                store.openEntry(entries[index])?.use {
+                    readBounded(it, MAX_ENTRY_BYTES)
+                }
+            }.getOrNull()
+            if (bytes != null && bytes.size <= MAX_CACHED_ENTRY_BYTES) {
+                lastEntryIndex = index
+                lastEntryBytes = bytes
+            } else {
+                lastEntryIndex = -1
+                lastEntryBytes = null
+            }
+            return bytes
+        }
+    }
+
+    // Last decoded LANDSCAPE page, kept so the second half of
+    // a split wide page copies pixels instead of decoding the
+    // same image again (the halves are separate pager items,
+    // composed together by the beyond-viewport window).
+    // Landscape-only and pixel-capped: portrait/strip pages
+    // never pay the copy or the retention. The cached bitmap
+    // is never handed out — callers get a copy they own, so
+    // their recycle can never free the shared decode.
+    private val decodedLock = Any()
+    // In-flight decodes by (page, target): the two halves of
+    // a split page compose together and render in parallel,
+    // so without this both miss the decoded cache above and
+    // decode the same image twice anyway. The second caller
+    // waits for the first, then copies its decode; if the
+    // first failed (or was portrait, hence uncached), the
+    // waiter falls through to its own decode.
+    private val inFlightDecodes =
+        HashMap<Pair<Int, Int>, java.util.concurrent.CountDownLatch>()
+    private var lastDecodedIndex: Int = -1
+    private var lastDecodedTarget: Int = 0
+    private var lastDecoded: Bitmap? = null
+
+    private fun decodedCopy(index: Int, targetWidthPx: Int): Bitmap? {
+        synchronized(decodedLock) {
+            val cached = lastDecoded ?: return null
+            if (index != lastDecodedIndex ||
+                targetWidthPx != lastDecodedTarget ||
+                cached.isRecycled
+            ) {
+                return null
+            }
+            return runCatching {
+                cached.copy(cached.config ?: Bitmap.Config.ARGB_8888, false)
+            }.getOrNull()
+        }
+    }
+
+    private fun rememberDecoded(index: Int, targetWidthPx: Int, bitmap: Bitmap) {
+        if (bitmap.width <= bitmap.height) return
+        if (bitmap.width.toLong() * bitmap.height > MAX_SHARED_DECODE_PIXELS) {
+            return
+        }
+        val copy = runCatching {
+            bitmap.copy(bitmap.config ?: Bitmap.Config.ARGB_8888, false)
+        }.getOrNull() ?: return
+        synchronized(decodedLock) {
+            val old = lastDecoded
+            lastDecodedIndex = index
+            lastDecodedTarget = targetWidthPx
+            lastDecoded = copy
+            if (old != null && old !== copy && !old.isRecycled) {
+                old.recycle()
+            }
+        }
+    }
+
     // AVIF pages (native libavif engine, see AvifDecoder): the
     // BitmapFactory path cannot decode them on any API level —
     // platform AVIF exists only from API 31 and the app's minSdk
@@ -601,25 +958,29 @@ internal class CbzNativeSource(
     }
 
     override fun animatedDrawable(index: Int): Drawable? {
-        synchronized(lock) {
-            if (index < 0 || index >= entries.size) return null
-            // Extension check only: GIF and WebP entries are the
-            // cases where the bitmap path loses information (all
-            // frames but the first), so they alone try the
-            // drawable path — and only if the decoded drawable
-            // actually animates (see the interface doc: a still
-            // WebP falls through to the bitmap path with its
-            // crop/resize/sharpen intact).
-            if (!isAnimatedPage(index)) return null
-            return runCatching {
-                val bytes = store.openEntry(entries[index])?.use {
-                    readBounded(it, MAX_ENTRY_BYTES)
-                } ?: return@runCatching null
-                ImageDecoder.decodeDrawable(
-                    ImageDecoder.createSource(ByteBuffer.wrap(bytes))
-                )
-            }.getOrNull()?.takeIf { it is Animatable }
+        if (index < 0 || index >= entries.size) return null
+        if (!isAnimatedPage(index)) return null
+        // Bytes are read under the store lock (entryBytes) and
+        // decoded OUTSIDE it: holding the lock across an
+        // ImageDecoder decode queued every other page's entry
+        // read behind this animation.
+        val bytes = entryBytes(index) ?: return null
+        // Still WebP: the header check answers without decoding
+        // a single pixel. The old path ImageDecoder-decoded
+        // every WebP page, discarded the still result, and
+        // then BitmapFactory-decoded the same page again —
+        // two full decodes for the common manhwa format.
+        val name = entries[index]
+        if (name.endsWith(".webp", ignoreCase = true) &&
+            !isAnimatedWebP(bytes)
+        ) {
+            return null
         }
+        return runCatching {
+            ImageDecoder.decodeDrawable(
+                ImageDecoder.createSource(ByteBuffer.wrap(bytes))
+            )
+        }.getOrNull()?.takeIf { it is Animatable }
     }
 
     /**
@@ -658,113 +1019,176 @@ internal class CbzNativeSource(
         return cropped
     }
 
-    override fun thumbnail(index: Int, targetWidthPx: Int): Bitmap? {
-        synchronized(lock) {
-            if (index < 0 || index >= entries.size) return null
-            if (isAvifEntry(entries[index])) {
-                val bytes = avifBytes(entries[index]) ?: return null
-                val decoded = AvifDecoder.decode(bytes) ?: return null
-                // Scale by WIDTH only, then crop the centre
-                // slice (see sampled path below): scaling a
-                // tall strip to a height cap shrinks its width
-                // to ~50px and the drawer upscales it blurry.
-                // libavif has no sampled decode, so the full
-                // frame decodes first and scales down here.
-                // Crop first so resizeBox never resamples a
-                // full tall strip just to throw most away.
-                val cropped = cropThumbCentre(decoded)
-                val scale = minOf(
-                    1.0, targetWidthPx * 2.0 / cropped.width
-                )
-                if (scale >= 1.0) return cropped
-                val tw = (cropped.width * scale).toInt().coerceAtLeast(1)
-                val th = (cropped.height * scale).toInt().coerceAtLeast(1)
-                val scaled = resizeBox(cropped, tw, th)
-                if (scaled !== cropped) cropped.recycle()
-                return scaled
-            }
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            runCatching {
-                store.openEntry(entries[index])?.use { stream ->
-                    BitmapFactory.decodeStream(stream, null, bounds)
+    override fun thumbnail(index: Int, targetWidthPx: Int): Bitmap? =
+        decodeThumbnail(index, targetWidthPx) { false }
+
+    override fun acquireThumbnail(
+        index: Int,
+        targetWidthPx: Int,
+        isStale: () -> Boolean
+    ): Bitmap? {
+        thumbCache.acquire(index, targetWidthPx)?.let { return it }
+        if (isStale()) return null
+        val decoded = decodeThumbnail(index, targetWidthPx, isStale)
+            ?: return null
+        // Even when the scrub moved on mid-decode, the finished
+        // thumbnail goes into the cache (bounded, LRU) instead
+        // of being thrown away — scrolling back hits it. The
+        // caller's release balances the reference put() took.
+        return thumbCache.put(index, targetWidthPx, decoded)
+    }
+
+    override fun releaseThumbnail(bitmap: Bitmap) {
+        thumbCache.release(bitmap)
+    }
+
+    /**
+     * One thumbnail decode from the entry bytes, OUTSIDE the
+     * store lock: the old version held [lock] for the whole
+     * decode and re-opened the entry up to four times (bounds,
+     * region, fallback, EXIF — each a fresh inflate), queueing
+     * the visible page's entry read behind every drawer cell.
+     * Now the bytes are read once under the lock (shared with
+     * a render of the same page) and every step decodes from
+     * memory in parallel. [isStale] is checked before the
+     * expensive decode so a scrubbed-past cell cancels.
+     */
+    private fun decodeThumbnail(
+        index: Int,
+        targetWidthPx: Int,
+        isStale: () -> Boolean
+    ): Bitmap? {
+        if (index < 0 || index >= entries.size) return null
+        if (isStale()) return null
+        val bytes = entryBytes(index) ?: return null
+        if (isStale()) return null
+        if (isAvifEntry(entries[index])) {
+            val decoded = AvifDecoder.decode(bytes) ?: return null
+            // Scale by WIDTH only, then crop the centre
+            // slice (see sampled path below): scaling a
+            // tall strip to a height cap shrinks its width
+            // to ~50px and the drawer upscales it blurry.
+            // libavif has no sampled decode, so the full
+            // frame decodes first and scales down here.
+            // Crop first so resizeBox never resamples a
+            // full tall strip just to throw most away.
+            val cropped = cropThumbCentre(decoded)
+            val scale = minOf(
+                1.0, targetWidthPx * 2.0 / cropped.width
+            )
+            if (scale >= 1.0) return cropped
+            val tw = (cropped.width * scale).toInt().coerceAtLeast(1)
+            val th = (cropped.height * scale).toInt().coerceAtLeast(1)
+            val scaled = resizeBox(cropped, tw, th)
+            if (scaled !== cropped) cropped.recycle()
+            return scaled
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        if (isStale()) return null
+        // Sample by WIDTH only (within 2x of target, so
+        // the thumbnail stays crisp at drawer size). The
+        // old height cap (1200px) was the blur bug: a
+        // 900x16000 manhwa strip sampled x16 to fit the
+        // cap, leaving a 56px-wide bitmap that the 64dp
+        // drawer cell upscaled ~3x (reported 2026-12-15,
+        // Koma sharp / Novelfa blurry). Tall pages instead
+        // decode only their centre slice — the part
+        // ContentScale.Crop would show anyway — via
+        // BitmapRegionDecoder, so no giant bitmap ever
+        // materialises; formats without region decode
+        // fall back to a sampled decode + centre crop,
+        // with extra sampling only past a 4000px height.
+        var sample = 1
+        while (bounds.outWidth / sample > targetWidthPx * 2 &&
+            sample < 64
+        ) {
+            sample *= 2
+        }
+        val regionH = minOf(bounds.outHeight, bounds.outWidth * 2)
+        val regionTop = (bounds.outHeight - regionH) / 2
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferQualityOverSpeed = true
+        }
+        var decoded: Bitmap? = null
+        if (regionH < bounds.outHeight) {
+            decoded = runCatching {
+                val decoder = BitmapRegionDecoder.newInstance(
+                    ByteArrayInputStream(bytes), false
+                ) ?: return@runCatching null
+                try {
+                    decoder.decodeRegion(
+                        Rect(
+                            0, regionTop,
+                            bounds.outWidth, regionTop + regionH
+                        ),
+                        opts
+                    )
+                } finally {
+                    decoder.recycle()
                 }
-            }
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-            // Sample by WIDTH only (within 2x of target, so
-            // the thumbnail stays crisp at drawer size). The
-            // old height cap (1200px) was the blur bug: a
-            // 900x16000 manhwa strip sampled x16 to fit the
-            // cap, leaving a 56px-wide bitmap that the 64dp
-            // drawer cell upscaled ~3x (reported 2026-12-15,
-            // Koma sharp / Novelfa blurry). Tall pages instead
-            // decode only their centre slice — the part
-            // ContentScale.Crop would show anyway — via
-            // BitmapRegionDecoder, so no giant bitmap ever
-            // materialises; formats without region decode
-            // fall back to a sampled decode + centre crop,
-            // with extra sampling only past a 4000px height.
-            var sample = 1
-            while (bounds.outWidth / sample > targetWidthPx * 2 &&
-                sample < 64
+            }.getOrNull()
+        }
+        if (decoded == null) {
+            if (isStale()) return null
+            var fallbackSample = sample
+            while (bounds.outHeight / fallbackSample > 4000 &&
+                fallbackSample < 64
             ) {
-                sample *= 2
+                fallbackSample *= 2
             }
-            val regionH = minOf(bounds.outHeight, bounds.outWidth * 2)
-            val regionTop = (bounds.outHeight - regionH) / 2
-            val opts = BitmapFactory.Options().apply {
-                inSampleSize = sample
+            val fallbackOpts = BitmapFactory.Options().apply {
+                inSampleSize = fallbackSample
                 inPreferQualityOverSpeed = true
             }
-            var decoded: Bitmap? = null
-            if (regionH < bounds.outHeight) {
-                decoded = runCatching {
-                    store.openEntry(entries[index])?.use { stream ->
-                        val decoder = BitmapRegionDecoder.newInstance(
-                            stream, false
-                        ) ?: return@use null
-                        try {
-                            decoder.decodeRegion(
-                                Rect(
-                                    0, regionTop,
-                                    bounds.outWidth, regionTop + regionH
-                                ),
-                                opts
-                            )
-                        } finally {
-                            decoder.recycle()
-                        }
-                    }
-                }.getOrNull()
-            }
-            if (decoded == null) {
-                var fallbackSample = sample
-                while (bounds.outHeight / fallbackSample > 4000 &&
-                    fallbackSample < 64
-                ) {
-                    fallbackSample *= 2
-                }
-                val fallbackOpts = BitmapFactory.Options().apply {
-                    inSampleSize = fallbackSample
-                    inPreferQualityOverSpeed = true
-                }
-                val full = runCatching {
-                    store.openEntry(entries[index])?.use { stream ->
-                        BitmapFactory.decodeStream(
-                            stream, null, fallbackOpts
-                        )
-                    }
-                }.getOrNull() ?: return null
-                decoded = cropThumbCentre(full)
-            }
-            val degrees = exifDegrees(entries[index])
-            if (degrees == 0) return decoded
-            val rotated = rotateBitmap(decoded, degrees)
-            if (rotated !== decoded) decoded.recycle()
-            return rotated
+            val full = runCatching {
+                BitmapFactory.decodeByteArray(
+                    bytes, 0, bytes.size, fallbackOpts
+                )
+            }.getOrNull() ?: return null
+            decoded = cropThumbCentre(full)
         }
+        val degrees = runCatching {
+            ExifRotation.degreesFromStream(ByteArrayInputStream(bytes))
+        }.getOrDefault(0)
+        if (degrees == 0) return decoded
+        val rotated = rotateBitmap(decoded, degrees)
+        if (rotated !== decoded) decoded.recycle()
+        return rotated
     }
 
     override fun renderPage(index: Int, targetWidthPx: Int): Bitmap {
+        decodedCopy(index, targetWidthPx)?.let { return it }
+        val key = index to targetWidthPx
+        val (latch, owner) = synchronized(decodedLock) {
+            val existing = inFlightDecodes[key]
+            if (existing != null) {
+                existing to false
+            } else {
+                val created = java.util.concurrent.CountDownLatch(1)
+                inFlightDecodes[key] = created
+                created to true
+            }
+        }
+        if (!owner) {
+            runCatching { latch.await() }
+            decodedCopy(index, targetWidthPx)?.let { return it }
+            // First decode failed or was not shared: decode
+            // it here, unregistered (a third caller is not a
+            // real case; halves are two).
+            return renderPageInternal(index, targetWidthPx)
+        }
+        try {
+            return renderPageInternal(index, targetWidthPx)
+        } finally {
+            synchronized(decodedLock) { inFlightDecodes.remove(key) }
+            latch.countDown()
+        }
+    }
+
+    private fun renderPageInternal(index: Int, targetWidthPx: Int): Bitmap {
         // Lock scope, narrowed for paging speed: zip4j's
         // ZipFile is not thread-safe, so every stream open
         // and read stays under [lock] — but the pixel decode
@@ -776,42 +1200,43 @@ internal class CbzNativeSource(
         // pages being skipped. So the entry bytes are read
         // once under the lock, and everything below decodes
         // from memory, in parallel across pages on
-        // Dispatchers.IO. The other methods (thumbnail,
-        // nativePageSize, animatedDrawable) still hold the
-        // lock for their whole stream use, so no zip access
-        // ever runs outside it.
+        // Dispatchers.IO. No zip access ever runs outside the
+        // lock: entryBytes is the only reader, and it holds
+        // the lock for the read alone.
         if (index < 0 || index >= entries.size) {
             throw IndexOutOfBoundsException("Comic page $index out of range")
         }
+        // Split wide page: the other half may already have
+        // decoded this exact page at this exact target — copy
+        // its pixels instead of decoding the image twice.
+        decodedCopy(index, targetWidthPx)?.let { return it }
         val entryName = entries[index]
-        val bytes = synchronized(lock) {
-            runCatching {
-                store.openEntry(entryName)?.use { readBounded(it, MAX_ENTRY_BYTES) }
-            }.getOrNull()
-        } ?: throw IllegalArgumentException("Cannot open comic image: $entryName")
+        val bytes = entryBytes(index)
+            ?: throw IllegalArgumentException("Cannot open comic image: $entryName")
         if (isAvifEntry(entryName)) {
                 val decoded = AvifDecoder.decode(bytes)
                     ?: throw IllegalArgumentException("Cannot decode AVIF image: ${entries[index]}")
-                // Ceiling: the same 8192 x 16384 cap as the
-                // sampled path below. libavif has no sampled
-                // decode, so an over-ceiling AVIF decodes full
-                // and scales down here; the transient full-size
-                // allocation is the v1 trade-off (an OOM lands
+                // libavif has no sampled decode, so the full
+                // frame decodes first (the transient full-size
+                // allocation is the v1 trade-off; an OOM lands
                 // on the page's failure placeholder like any
-                // other undecodable page).
-                if (decoded.width <= MAX_DECODE_WIDTH &&
-                    decoded.height <= MAX_DECODE_HEIGHT
-                ) {
+                // other undecodable page) and the same
+                // target/ceiling sample rule as the sampled
+                // path below scales it down here — a page far
+                // wider than its slot does not stay native in
+                // memory just because it is AVIF.
+                val avifSample = comicDecodeSample(
+                    decoded.width, decoded.height, targetWidthPx
+                )
+                if (avifSample <= 1) {
+                    rememberDecoded(index, targetWidthPx, decoded)
                     return decoded
                 }
-                val scale = minOf(
-                    MAX_DECODE_WIDTH.toDouble() / decoded.width,
-                    MAX_DECODE_HEIGHT.toDouble() / decoded.height
-                )
-                val tw = (decoded.width * scale).toInt().coerceAtLeast(1)
-                val th = (decoded.height * scale).toInt().coerceAtLeast(1)
+                val tw = (decoded.width / avifSample).coerceAtLeast(1)
+                val th = (decoded.height / avifSample).coerceAtLeast(1)
                 val scaled = resizeBox(decoded, tw, th)
                 if (scaled !== decoded) decoded.recycle()
+                rememberDecoded(index, targetWidthPx, scaled)
                 return scaled
             }
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -836,26 +1261,22 @@ internal class CbzNativeSource(
                 if (exifDegrees == 90 || exifDegrees == 270) bounds.outHeight else bounds.outWidth
             val effHeight =
                 if (exifDegrees == 90 || exifDegrees == 270) bounds.outWidth else bounds.outHeight
-            // Native-size decode: pages used to be sampled down
-            // to the SCREEN width (a 1600px page on a 1080px
-            // screen decoded at 800px — half its pixels thrown
-            // away before display). Now the bitmap keeps the
-            // image's own dimensions and [targetWidthPx] is
-            // ignored for comics. The ONLY sampling left is the
-            // safety ceiling: a page taller than 16384px or
-            // wider than 8192px would blow the GPU texture
-            // limit and the heap, so those — and only those —
-            // sample down just enough to fit. Display scaling
-            // (fit-width in paged mode, zoom, the unified-width
-            // slot in continuous mode) happens in the UI layer
-            // on the full bitmap, never by throwing pixels away
-            // at decode time.
-            var sample = 1
-            while (effWidth / sample > MAX_DECODE_WIDTH ||
-                effHeight / sample > MAX_DECODE_HEIGHT
-            ) {
-                sample *= 2
-            }
+            // Target-width sampling with the manga clarity
+            // rule (see comicDecodeSample): a page within 1.5x
+            // of its slot decodes NATIVE — sampling a 1600px
+            // page in a 1080px slot down to 800px threw away
+            // half its pixels before display, the old softness
+            // bug. A page far wider than its slot (a 4000px
+            // scan in that slot) samples down toward the slot
+            // while staying at or above it, so decode time and
+            // bitmap memory follow the display, not the file,
+            // and pinch zoom still has real pixels. The safety
+            // ceiling (16384 tall / 8192 wide, GPU texture and
+            // heap) always applies; target <= 0 (capture/save)
+            // is exact native.
+            val sample = comicDecodeSample(
+                effWidth, effHeight, targetWidthPx
+            )
             // Full-colour decode first: RGB_565 (16-bit: 5/6/5
             // bits per channel) used to be the first try for
             // half the memory, but it visibly degrades the art
@@ -926,9 +1347,13 @@ internal class CbzNativeSource(
             }
             val decoded = bitmap
                 ?: throw IllegalArgumentException("Cannot decode comic image: $entryName")
-            if (exifDegrees == 0) return decoded
+            if (exifDegrees == 0) {
+                rememberDecoded(index, targetWidthPx, decoded)
+                return decoded
+            }
             val rotated = rotateBitmap(decoded, exifDegrees)
             if (rotated !== decoded) decoded.recycle()
+            rememberDecoded(index, targetWidthPx, rotated)
             return rotated
     }
 
@@ -940,12 +1365,25 @@ internal class CbzNativeSource(
         // descriptor), so a source must never close it out from
         // under its siblings.
         runCatching { store.close() }
+        thumbCache.close()
+        synchronized(lock) {
+            lastEntryIndex = -1
+            lastEntryBytes = null
+        }
+        synchronized(decodedLock) {
+            lastDecoded?.takeUnless { it.isRecycled }?.recycle()
+            lastDecoded = null
+            lastDecodedIndex = -1
+        }
     }
 
     companion object {
-        private const val MAX_DECODE_HEIGHT = 16384
-        private const val MAX_DECODE_WIDTH = 8192
         private const val MAX_ENTRY_BYTES = 64L * 1024 * 1024
+        // Shared entry-bytes retention cap (see entryBytes).
+        private const val MAX_CACHED_ENTRY_BYTES = 16 * 1024 * 1024
+        // Shared split-half decode retention cap, in pixels
+        // (6MP = 24MB ARGB worst case, one page only).
+        private const val MAX_SHARED_DECODE_PIXELS = 6_000_000L
 
         private fun readBounded(input: java.io.InputStream, maxBytes: Long): ByteArray? {
             val out = java.io.ByteArrayOutputStream()
@@ -1121,6 +1559,16 @@ internal class RarNativeSource(
     override fun thumbnail(index: Int, targetWidthPx: Int): Bitmap? =
         delegate.thumbnail(index, targetWidthPx)
 
+    override fun acquireThumbnail(
+        index: Int,
+        targetWidthPx: Int,
+        isStale: () -> Boolean
+    ): Bitmap? = delegate.acquireThumbnail(index, targetWidthPx, isStale)
+
+    override fun releaseThumbnail(bitmap: Bitmap) {
+        delegate.releaseThumbnail(bitmap)
+    }
+
     override fun close() {
         runCatching { delegate.close() }
     }
@@ -1193,7 +1641,7 @@ class PdfTextSearcher(pdfFile: File, password: CharArray? = null) : Closeable {
 
     // Transient String for the bridge only, never stored — the
     // same contract as PdfiumNativeSource's password handling.
-    private var doc: Long = synchronized(PdfiumLock) {
+    private var doc: Long = PdfiumGate.run(PdfiumPriority.NORMAL) {
         runCatching {
             PdfiumText.openDocument(
                 pdfFile.absolutePath,
@@ -1216,7 +1664,7 @@ class PdfTextSearcher(pdfFile: File, password: CharArray? = null) : Closeable {
 
     /** Page count, or 0 when unavailable. */
     val pageCount: Int
-        get() = synchronized(PdfiumLock) {
+        get() = PdfiumGate.run(PdfiumPriority.NORMAL) {
             if (closed || doc == 0L) 0
             else runCatching { PdfiumText.pageCount(doc) }.getOrDefault(0)
         }
@@ -1230,22 +1678,22 @@ class PdfTextSearcher(pdfFile: File, password: CharArray? = null) : Closeable {
      */
     fun searchAll(query: String, maxHits: Int = PDF_SEARCH_MAX_HITS): List<PdfSearchHit> {
         if (closed || query.isBlank()) return emptyList()
-        // Lock per page, NOT for the whole walk: close() runs
-        // from onDispose on the main thread, and holding
-        // PdfiumLock across every page would block it behind a
-        // whole-book search (ANR on exit-during-search). The
+        // One LOW gate task per page, NOT one for the whole
+        // walk: a visible render (HIGH) or a close (HIGH) jumps
+        // the queue between pages instead of waiting behind a
+        // whole-book search. The
         // handle is only touched under the lock and re-checked
         // each page, so a close between pages just ends the
         // walk with what was found; close-order (bridge doc
         // before render doc) and idempotence are unchanged.
-        val count = synchronized(PdfiumLock) {
+        val count = PdfiumGate.run(PdfiumPriority.LOW) {
             if (closed || doc == 0L) 0
             else runCatching { PdfiumText.pageCount(doc) }.getOrDefault(0)
         }
         val out = ArrayList<PdfSearchHit>()
         for (page in 0 until count) {
             if (closed || out.size >= maxHits) break
-            val hits = synchronized(PdfiumLock) {
+            val hits = PdfiumGate.run(PdfiumPriority.LOW) {
                 if (closed || doc == 0L) emptyList()
                 else runCatching {
                     PdfiumText.findAll(doc, page, query)
@@ -1271,10 +1719,10 @@ class PdfTextSearcher(pdfFile: File, password: CharArray? = null) : Closeable {
         bitmapHeight: Int
     ): List<PdfiumText.MappedRect> {
         if (closed) return emptyList()
-        val (size, rects) = synchronized(PdfiumLock) {
-            if (closed || doc == 0L) return@synchronized null to emptyList()
+        val (size, rects) = PdfiumGate.run(PdfiumPriority.NORMAL) {
+            if (closed || doc == 0L) return@run null to emptyList()
             val sz = runCatching { PdfiumText.pageSize(doc, hit.page) }.getOrNull()
-                ?: return@synchronized null to emptyList()
+                ?: return@run null to emptyList()
             val r = runCatching {
                 PdfiumText.rangeRects(doc, hit.page, hit.start, hit.count)
             }.getOrDefault(emptyList())
@@ -1299,10 +1747,10 @@ class PdfTextSearcher(pdfFile: File, password: CharArray? = null) : Closeable {
      */
     fun pageTextData(page: Int): PdfPageText? {
         if (closed) return null
-        return synchronized(PdfiumLock) {
-            if (closed || doc == 0L) return@synchronized null
+        return PdfiumGate.run(PdfiumPriority.NORMAL) {
+            if (closed || doc == 0L) return@run null
             val size = runCatching { PdfiumText.pageSize(doc, page) }
-                .getOrNull() ?: return@synchronized null
+                .getOrNull() ?: return@run null
             val text = runCatching { PdfiumText.pageText(doc, page) }
                 .getOrNull() ?: ""
             PdfPageText(page, text, size.first, size.second)
@@ -1317,10 +1765,10 @@ class PdfTextSearcher(pdfFile: File, password: CharArray? = null) : Closeable {
      */
     fun charIndexAtFraction(page: Int, fracX: Float, fracY: Float): Int {
         if (closed) return -1
-        return synchronized(PdfiumLock) {
-            if (closed || doc == 0L) return@synchronized -1
+        return PdfiumGate.run(PdfiumPriority.HIGH) {
+            if (closed || doc == 0L) return@run -1
             val size = runCatching { PdfiumText.pageSize(doc, page) }
-                .getOrNull() ?: return@synchronized -1
+                .getOrNull() ?: return@run -1
             val x = fracX.coerceIn(0f, 1f) * size.first
             val y = (1f - fracY.coerceIn(0f, 1f)) * size.second
             runCatching {
@@ -1341,10 +1789,10 @@ class PdfTextSearcher(pdfFile: File, password: CharArray? = null) : Closeable {
         end: Int
     ): List<PdfiumText.MappedRect> {
         if (closed || end <= start) return emptyList()
-        val (size, rects) = synchronized(PdfiumLock) {
-            if (closed || doc == 0L) return@synchronized null to emptyList()
+        val (size, rects) = PdfiumGate.run(PdfiumPriority.NORMAL) {
+            if (closed || doc == 0L) return@run null to emptyList()
             val sz = runCatching { PdfiumText.pageSize(doc, page) }.getOrNull()
-                ?: return@synchronized null to emptyList()
+                ?: return@run null to emptyList()
             val r = runCatching {
                 PdfiumText.rangeRects(doc, page, start, end - start)
             }.getOrDefault(emptyList())
@@ -1357,8 +1805,8 @@ class PdfTextSearcher(pdfFile: File, password: CharArray? = null) : Closeable {
     }
 
     override fun close() {
-        synchronized(PdfiumLock) {
-            if (closed) return
+        PdfiumGate.run(PdfiumPriority.HIGH) {
+            if (closed) return@run
             closed = true
             val handle = doc
             doc = 0L

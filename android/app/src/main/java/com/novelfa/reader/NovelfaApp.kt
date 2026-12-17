@@ -1,5 +1,6 @@
 package com.novelfa.reader
 import com.novelfa.reader.theme.emblemPath
+import com.novelfa.reader.theme.isEmblemCached
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
@@ -9,8 +10,14 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -75,7 +82,14 @@ fun NovelfaApp(
         buildAppColorScheme(isLight, accentHex, charThemeId)
     }
     // Character-theme aura/gradient extras (Windows ThemeManager parity).
-    val paletteExtras = remember(charThemeId, isLight) {
+    // Colors resolve synchronously (first frame must already wear
+    // the theme); the emblem path does NOT: parsing tens of KB of
+    // path data on the main thread sat inside the first composition
+    // of every cold start with a character theme. It parses on
+    // Default and the watermark (6-7% alpha decoration) joins a
+    // frame or two later; an already-cached emblem (theme switch
+    // back, recomposition) is a map lookup and stays synchronous.
+    val baseExtras = remember(charThemeId, isLight) {
         val theme = charThemeId.takeIf { it.isNotBlank() }?.let { CharacterThemes.find(it) }
         if (theme != null) {
             val p = theme.palette(isLight)
@@ -85,12 +99,30 @@ fun NovelfaApp(
                 accentGrad1 = parseHex(p.grad1),
                 accentGrad2 = parseHex(p.grad2),
                 hasCharacterTheme = true,
-                charThemeId = theme.id,
-                emblemPath = theme.emblemPath
+                charThemeId = theme.id
             )
         } else {
             AppPaletteExtras()
         }
+    }
+    // Keyed state: a theme change starts from null (or the cached
+    // path) in the same composition, so the previous theme's
+    // emblem can never paint over the new theme's colors.
+    var emblem by remember(charThemeId) {
+        mutableStateOf<Path?>(
+            charThemeId.takeIf { it.isNotBlank() && isEmblemCached(it) }
+                ?.let { CharacterThemes.find(it)?.emblemPath }
+        )
+    }
+    LaunchedEffect(charThemeId) {
+        if (emblem == null && charThemeId.isNotBlank()) {
+            emblem = withContext(Dispatchers.Default) {
+                CharacterThemes.find(charThemeId)?.emblemPath
+            }
+        }
+    }
+    val paletteExtras = remember(baseExtras, emblem) {
+        if (emblem == null) baseExtras else baseExtras.copy(emblemPath = emblem)
     }
     MaterialTheme(colorScheme = colorScheme, typography = rememberAppTypography()) {
         CompositionLocalProvider(

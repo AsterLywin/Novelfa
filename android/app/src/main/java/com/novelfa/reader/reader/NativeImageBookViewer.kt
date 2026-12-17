@@ -9,7 +9,6 @@ import android.view.WindowManager
 import android.graphics.drawable.Animatable
 import android.widget.ImageView
 import com.novelfa.reader.findActivity
-import java.io.ByteArrayOutputStream
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -178,6 +177,8 @@ import android.net.Uri
 import java.io.File
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -186,6 +187,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -513,6 +515,11 @@ private class PdfTextUiState {
     var pageTextCache: PdfPageText? = null
     var selectionStartedAtMs = 0L
     val dragMutex = kotlinx.coroutines.sync.Mutex()
+    // Latest-only drag sequence: every drag callback takes a
+    // number; a queued callback whose number is no longer the
+    // latest is dropped instead of applying a stale finger
+    // position after the finger already moved on.
+    val dragSeq = AtomicLong(0)
     var hapticForStartMs = 0L
 }
 
@@ -942,6 +949,10 @@ internal fun NativeImageBookViewer(
     // document into the destroyed PDFium library.
     val pdfSearcherHolder = remember { AtomicReference<PdfTextSearcher?>(null) }
     val pdfSearcherGate = remember { AtomicBoolean(true) }
+    // Generation of the live source effect: the async close
+    // ticket (below) only clears the gate when no newer source
+    // effect has re-armed it meanwhile (password reopen).
+    val pdfSearcherGen = remember { AtomicInteger(0) }
 
     // THE "zip file closed" FIX: `source` is a MutableState, so
     // reading it inside onDispose reads its CURRENT value, not
@@ -957,6 +968,7 @@ internal fun NativeImageBookViewer(
     // source only when the viewer actually leaves.
     DisposableEffect(source) {
         val toClose = source
+        val genAtStart = pdfSearcherGen.incrementAndGet()
         // A live source re-arms searcher creation (the previous
         // source's dispose cleared the gate); on exit no new
         // effect runs, so the gate stays cleared.
@@ -977,16 +989,41 @@ internal fun NativeImageBookViewer(
             // must be the source this effect started with.
             // The searcher's own effect may close it again
             // afterwards; PdfTextSearcher.close() is idempotent.
-            // Under PdfiumLock so this serializes with a
-            // searcher creation still in flight on IO: either
+            // As a HIGH PdfiumGate ticket, registered HERE on
+            // the main thread but executed on the gate worker:
+            // the native close no longer blocks the main thread
+            // behind a queued render/thumbnail/search (the exit
+            // jank), yet its queue position is taken now, so a
+            // reopen or searcher creation submitted afterwards
+            // can never overtake it and open a document into a
+            // library this close then destroys. It also jumps
+            // queued LOW work (thumbnails, prefetch, search
+            // pages), which then sees the closed source and
+            // drops. Serializes with a searcher creation still
+            // in flight exactly like the old monitor did: either
             // creation finished first (holder is set, its
-            // bridge doc closes here, before the source) or
-            // dispose wins and the cleared gate makes the
-            // pending creation skip opening entirely.
-            synchronized(PdfiumLock) {
-                pdfSearcherGate.set(false)
-                runCatching { pdfSearcherHolder.getAndSet(null)?.close() }
-                runCatching { pdfSearcher?.close() }
+            // bridge doc closes here, before the source) or the
+            // ticket wins and the cleared gate makes the
+            // pending creation skip opening entirely. The gate
+            // is only cleared when no newer source effect has
+            // re-armed it (password reopen) — that generation's
+            // own dispose ticket will clear it in turn.
+            val heldSearcher = pdfSearcherHolder.getAndSet(null)
+            val liveSearcher = pdfSearcher
+            if (toClose is PdfiumNativeSource ||
+                heldSearcher != null || liveSearcher != null
+            ) {
+                PdfiumGate.submit(PdfiumPriority.HIGH) {
+                    if (pdfSearcherGen.get() == genAtStart) {
+                        pdfSearcherGate.set(false)
+                    }
+                    runCatching { heldSearcher?.close() }
+                    runCatching { liveSearcher?.close() }
+                    runCatching { toClose?.close() }
+                }
+            } else {
+                // Comic source: close is a no-op store close,
+                // safe and instant on this thread as before.
                 runCatching { toClose?.close() }
             }
         }
@@ -1025,7 +1062,7 @@ internal fun NativeImageBookViewer(
         if (source == null) return@LaunchedEffect
         val file = resolvedFile ?: return@LaunchedEffect
         if (!file.isFile) return@LaunchedEffect
-        // Created under PdfiumLock behind the gate (see the
+        // Created on the Pdfium gate behind the gate (see the
         // holder declaration): if the viewer left while this
         // was queued on IO, the gate is cleared and no bridge
         // document opens into the destroyed library; if
@@ -1035,10 +1072,17 @@ internal fun NativeImageBookViewer(
         // leaking it unassigned — the CAS keeps this from
         // double-closing one onDispose already took.
         var createdRef: PdfTextSearcher? = null
+        val genAtCreate = pdfSearcherGen.get()
         try {
             val created = withContext(Dispatchers.IO) {
-                synchronized(PdfiumLock) {
-                    if (!pdfSearcherGate.get()) null
+                PdfiumGate.run(PdfiumPriority.NORMAL) {
+                    // Generation check: a creation queued for a
+                    // previous source (password reopen re-armed
+                    // the gate) must not open a bridge doc for
+                    // the old session after the new one starts.
+                    if (!pdfSearcherGate.get() ||
+                        pdfSearcherGen.get() != genAtCreate
+                    ) null
                     else PdfTextSearcher(file, bookPassword)
                         .also {
                             createdRef = it
@@ -1070,7 +1114,17 @@ internal fun NativeImageBookViewer(
     }
     DisposableEffect(pdfSearcher) {
         val toClose = pdfSearcher
-        onDispose { runCatching { toClose?.close() } }
+        // Off the main thread like the source close above; the
+        // HIGH ticket also lands before any replacement
+        // searcher's creation (NORMAL), so the old bridge doc
+        // is freed before the new one opens.
+        onDispose {
+            if (toClose != null) {
+                PdfiumGate.submit(PdfiumPriority.HIGH) {
+                    runCatching { toClose.close() }
+                }
+            }
+        }
     }
     // False until the searcher is built AND its bridge document
     // opened: the search entry point reads this, never the
@@ -1256,12 +1310,21 @@ internal fun NativeImageBookViewer(
     LaunchedEffect(source, currentPage, pageCount) {
         val src = source ?: return@LaunchedEffect
         if (pageCount <= 0) return@LaunchedEffect
+        val center = currentPage
         withContext(Dispatchers.IO) {
-            for (page in pageSizePrefetchWindow(currentPage, pageCount)) {
+            for (page in pageSizePrefetchWindow(center, pageCount)) {
                 ensureActive()
                 if (src.cachedPageSize(page) != null) continue
                 if (!src.pageSizeProbeCheap(page)) continue
-                runCatching { src.nativePageSize(page) }
+                // LOW priority with a stale check: when the
+                // reader already moved past this window, the
+                // queued probe is dropped on the gate instead
+                // of running ahead of the visible page.
+                runCatching {
+                    src.nativePageSizePrefetch(page) {
+                        currentPage != center
+                    }
+                }
             }
         }
     }
@@ -1508,6 +1571,53 @@ internal fun NativeImageBookViewer(
         }
     }
 
+    // Strip position persistence, debounced + conflated: the
+    // tracking flow below emits on EVERY scroll frame, and it
+    // used to launch two DataStore edits (offset + anchor)
+    // plus a throttled DB save per emission — writes queued
+    // faster than DataStore could drain them, all for
+    // positions the finger had already left. Now each frame
+    // only offers its position to a conflated channel (latest
+    // wins, intermediates dropped), and one saver writes it
+    // once the scroll settles (400ms quiet), or after 2s of
+    // continuous scrolling so a long fling still checkpoints.
+    // Exactness is unchanged: closeViewer and the dispose
+    // flush below write the final position directly and
+    // disable this saver first, so a pending debounced write
+    // can never overwrite the exact final one with a stale
+    // frame. Request = (leading progress page, anchor page,
+    // anchor scroll offset).
+    val stripSaveChannel = remember(book.id) {
+        Channel<Triple<Int, Int, Int>>(Channel.CONFLATED)
+    }
+    val stripSaveEnabled = remember(book.id) { AtomicBoolean(true) }
+    LaunchedEffect(stripSaveChannel, pageCount) {
+        if (pageCount <= 0) return@LaunchedEffect
+        for (first in stripSaveChannel) {
+            var request = first
+            val startedMs = System.currentTimeMillis()
+            // Poll the conflated channel instead of a timed
+            // receive: a timeout-cancelled receive can drop
+            // the very frame it was waiting for.
+            while (true) {
+                delay(400L)
+                val next = stripSaveChannel.tryReceive().getOrNull()
+                    ?: break
+                request = next
+                if (System.currentTimeMillis() - startedMs >= 2000L) {
+                    break
+                }
+            }
+            if (!stripSaveEnabled.get()) continue
+            val (leading, anchor, offset) = request
+            savePage(leading, force = true)
+            runCatching {
+                extras.setScrollOffset(book.id, offset)
+                extras.setStripAnchorPage(book.id, anchor)
+            }
+        }
+    }
+
     // Strip progress (leading edge, PageProgress.kt): the furthest
     // page on screen in the direction of travel. Starts at the
     // saved page; the tracking effect below keeps it current on
@@ -1541,6 +1651,10 @@ internal fun NativeImageBookViewer(
         var prevStripIndex = -1
         var prevStripOffset = -1
         var stripDown = false
+        // A pending strip write must not land after a mode
+        // switch and overwrite the paged position; returning
+        // to the strip re-arms the saver for fresh frames.
+        stripSaveEnabled.set(!isPaged)
         if (isPaged) {
             snapshotFlow { pagerState.currentPage }.collect { pagerIdx ->
                 if (first) {
@@ -1585,8 +1699,10 @@ internal fun NativeImageBookViewer(
         } else {
             // The strip also saves its exact scroll offset, so
             // a close mid-page restores mid-page (see the
-            // restore effect). Offset saves ride the page-change
-            // rate — one DataStore edit per page, never per frame.
+            // restore effect). Persistence rides the debounced
+            // conflated saver above — one write per settle,
+            // never per frame; this flow only updates the UI
+            // state and offers the latest position.
             snapshotFlow {
                 listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
             }.collect { (page, offset) ->
@@ -1624,11 +1740,9 @@ internal fun NativeImageBookViewer(
                 }
                 if (page in 0 until pageCount) {
                     currentPage = page
-                    savePage(leading)
-                    scope.launch {
-                        extras.setScrollOffset(book.id, offset)
-                        extras.setStripAnchorPage(book.id, page)
-                    }
+                    // Offer only: the conflated saver above
+                    // writes on settle, never per frame.
+                    stripSaveChannel.trySend(Triple(leading, page, offset))
                 }
             }
         }
@@ -1727,6 +1841,9 @@ internal fun NativeImageBookViewer(
     }
 
     fun closeViewer() {
+        // The exact final write below wins: no pending
+        // debounced strip write may land after it.
+        stripSaveEnabled.set(false)
         scope.launch {
             // XP flush first, like ReaderScreen: the home celebration
             // must see the final page, and the dispose safety net
@@ -1762,6 +1879,7 @@ internal fun NativeImageBookViewer(
     val latestIsPaged = rememberUpdatedState(isPaged)
     DisposableEffect(book.id) {
         onDispose {
+            stripSaveEnabled.set(false)
             val page = latestProgressPage.value
             val count = latestPageCount.value
             // Strip offset/anchor were only saved from the
@@ -1975,6 +2093,9 @@ internal fun NativeImageBookViewer(
     // single-page fit-width with no crop/dual/split, so the
     // selection's plain-path requirement holds by construction.
     fun clearPdfSelection() {
+        // Drop any queued drag callback: it must not resurrect
+        // a selection the user just cleared.
+        pdfTextUi.dragSeq.incrementAndGet()
         pdfTextUi.selection = null
         pdfTextUi.selectionRects = emptyList()
         pdfTextUi.selectionText = ""
@@ -2060,6 +2181,7 @@ internal fun NativeImageBookViewer(
      * long-tap action / tap zones exactly as before.
      */
     suspend fun startPdfSelection(page: Int, fracX: Float, fracY: Float): Boolean {
+        pdfTextUi.dragSeq.incrementAndGet()
         val searcher = pdfSearcher ?: return false
         if (!searcher.available) return false
         val data = withContext(Dispatchers.IO) {
@@ -2086,13 +2208,19 @@ internal fun NativeImageBookViewer(
     }
 
     /** Drag extension from the anchored word (phase 2). */
-    suspend fun extendPdfSelectionLocked(page: Int, fracX: Float, fracY: Float) {
+    suspend fun extendPdfSelectionLocked(
+        page: Int, fracX: Float, fracY: Float, seq: Long
+    ) {
         val searcher = pdfSearcher ?: return
         val data = pdfTextUi.pageTextCache?.takeIf { it.page == page } ?: return
         val index = withContext(Dispatchers.IO) {
             runCatching { searcher.charIndexAtFraction(page, fracX, fracY) }
                 .getOrDefault(-1)
         }
+        // A newer finger position is already queued: this
+        // lookup's result is stale, drop it without touching
+        // the selection or re-querying highlight rects.
+        if (seq != pdfTextUi.dragSeq.get()) return
         if (index < 0) return
         val sel = pdfSelectionFromAnchor(
             page, pdfTextUi.anchorStart, pdfTextUi.anchorEnd,
@@ -2109,7 +2237,8 @@ internal fun NativeImageBookViewer(
         page: Int,
         edge: PdfSelectionEdge,
         fracX: Float,
-        fracY: Float
+        fracY: Float,
+        seq: Long
     ) {
         val searcher = pdfSearcher ?: return
         val current = pdfTextUi.selection?.takeIf { it.page == page } ?: return
@@ -2118,6 +2247,7 @@ internal fun NativeImageBookViewer(
             runCatching { searcher.charIndexAtFraction(page, fracX, fracY) }
                 .getOrDefault(-1)
         }
+        if (seq != pdfTextUi.dragSeq.get()) return
         if (index < 0) return
         val sel = pdfSelectionWithEdge(current, edge, index, data.text.length)
         if (sel == current || sel.isEmpty) return
@@ -2126,21 +2256,33 @@ internal fun NativeImageBookViewer(
         refreshPdfSelectionRects()
     }
 
-    // Serialized entry points: drag callbacks launch freely
-    // from the gesture layer, the mutex keeps range updates
-    // in finger order.
-    suspend fun extendPdfSelection(page: Int, fracX: Float, fracY: Float) =
+    // Serialized, latest-only entry points: drag callbacks
+    // launch freely from the gesture layer; each takes a
+    // sequence number and only the newest queued callback
+    // runs its native lookup — the mutex alone kept stale
+    // finger positions executing one by one behind the
+    // current one, each re-querying highlight rects.
+    suspend fun extendPdfSelection(page: Int, fracX: Float, fracY: Float) {
+        val seq = pdfTextUi.dragSeq.incrementAndGet()
         pdfTextUi.dragMutex.withLock {
-            extendPdfSelectionLocked(page, fracX, fracY)
+            if (seq == pdfTextUi.dragSeq.get()) {
+                extendPdfSelectionLocked(page, fracX, fracY, seq)
+            }
         }
+    }
 
     suspend fun dragPdfSelectionEdge(
         page: Int,
         edge: PdfSelectionEdge,
         fracX: Float,
         fracY: Float
-    ) = pdfTextUi.dragMutex.withLock {
-        dragPdfSelectionEdgeLocked(page, edge, fracX, fracY)
+    ) {
+        val seq = pdfTextUi.dragSeq.incrementAndGet()
+        pdfTextUi.dragMutex.withLock {
+            if (seq == pdfTextUi.dragSeq.get()) {
+                dragPdfSelectionEdgeLocked(page, edge, fracX, fracY, seq)
+            }
+        }
     }
 
     // A page turn ends the selection: it belongs to its page.
@@ -2552,16 +2694,22 @@ internal fun NativeImageBookViewer(
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val bitmap = src.renderPage(page, screenWidthPx)
+                    // Exact native pixels for a comic page
+                    // (target 0): capture is the original page,
+                    // never the slot-sampled display decode. A
+                    // PDF has no native size and renders at
+                    // screen width as before.
+                    val bitmap = src.renderPage(
+                        page, if (isPdf) screenWidthPx else 0
+                    )
                     try {
-                        val stream = ByteArrayOutputStream()
-                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
                         val name = "${book.title} p${page + 1}.png"
                             .replace('/', '-')
                             .replace('\\', '-')
-                        ImageSaver.saveToGallery(
-                            context,
-                            ImageSaveTarget(null, stream.toByteArray(), name, "image/png")
+                        // Streamed straight to the gallery: no
+                        // PNG byte-array copies beside the bitmap.
+                        ImageSaver.saveBitmapToGallery(
+                            context, name, bitmap
                         ).getOrThrow()
                     } finally {
                         bitmap.recycle()
@@ -3025,6 +3173,13 @@ internal fun NativeImageBookViewer(
                 val useDual = dualPage && pairs != null
                 HorizontalPager(
                     state = pagerState,
+                    key = { pagerIdx ->
+                        when {
+                            useDual -> "dual-$pagerIdx"
+                            useSplit -> "split-$pagerIdx"
+                            else -> "page-$pagerIdx"
+                        }
+                    },
                     modifier = Modifier.fillMaxSize()
                         .background(pageBg),
                     // Page direction (ComicScreen's
@@ -3307,7 +3462,7 @@ internal fun NativeImageBookViewer(
                     // as before; up to 64dp between pages.
                     verticalArrangement = Arrangement.spacedBy(pageGapDp.dp)
                 ) {
-                    items(pageCount) { page ->
+                    items(pageCount, key = { it }) { page ->
                         Box {
                             NativePageItem(
                                 source = activeSource,
@@ -4253,7 +4408,7 @@ DropdownMenuItem(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    items(pageCount) { page ->
+                    items(pageCount, key = { it }) { page ->
                         val active = page == progressPage
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -4452,7 +4607,7 @@ DropdownMenuItem(
                                     it.firstPageIndex <= currentPage
                                 }
                                 LazyColumn(Modifier.weight(1f)) {
-                                    items(chapters.size) { i ->
+                                    items(chapters.size, key = { "$it-${chapters[it].firstPageIndex}" }) { i ->
                                         val chapter = chapters[i]
                                         Text(
                                             text = chapter.title,
@@ -4720,7 +4875,7 @@ DropdownMenuItem(
                                         verticalArrangement =
                                             Arrangement.spacedBy(4.dp)
                                     ) {
-                                        items(filtered.size) { i ->
+                                        items(filtered.size, key = { filtered[it].id }) { i ->
                                             val b = filtered[i]
                                             val isCurrent = b.id == book.id
                                             Row(
@@ -5259,7 +5414,7 @@ DropdownMenuItem(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    items(pageCount) { page ->
+                    items(pageCount, key = { it }) { page ->
                         Box(
                             modifier = Modifier.fillMaxWidth()
                                 .aspectRatio(0.7f)

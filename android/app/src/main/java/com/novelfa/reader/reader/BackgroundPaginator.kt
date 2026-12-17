@@ -53,7 +53,7 @@ import kotlin.coroutines.resume
  *    [ReaderViewModel.buildStandaloneChapterHtml] with paged=true),
  *    via `window.rdrPagerState()` / `window.rdrPageCount()`.
  *  - the vertical screens count (HtmlBuilder's self-reporting `r()`,
- *    `setInterval(r, 200)`; paged=false), via `window.__rdrHeights`.
+ *    the scroll reporter; paged=false), via `window.__rdrHeights`.
  * Both JS paths are chapter-isolated already (see HtmlBuilder.kt):
  * neither depends on the book's continuous-scroll window, so one
  * chapter's standalone document, sized to the real target viewport,
@@ -77,7 +77,16 @@ class BackgroundPaginator(
     private val context: Context,
     private val vm: ReaderViewModel,
     private val bookId: String,
-    private val extrasStore: ReaderExtrasStore
+    private val extrasStore: ReaderExtrasStore,
+    /**
+     * True while the user is actively scrolling / turning pages.
+     * Workers wait for idle before STARTING each chapter (a
+     * chapter already measuring finishes — at most one short
+     * load), so the hidden renderers never compete with the
+     * gesture the user is making right now. Counts and order
+     * are unchanged; the pass just resumes when idle.
+     */
+    private val isUserActive: () -> Boolean = { false }
 ) {
     companion object {
         private const val TAG = "NovelfaBgPaginate"
@@ -106,6 +115,9 @@ class BackgroundPaginator(
 
         /** Chapters per DataStore batch write (see ReaderExtrasStore.setChapterPageCounts). */
         private const val WRITE_BATCH = 4
+
+        /** How often a gated worker re-checks user activity. */
+        private const val USER_IDLE_POLL_MS = 150L
     }
 
     private val webViews = mutableListOf<WebView>()
@@ -170,6 +182,8 @@ class BackgroundPaginator(
                 for (wv in views) {
                     launch {
                         while (!cancelled) {
+                            awaitUserIdle()
+                            if (cancelled) break
                             val pos = cursor.getAndIncrement()
                             if (pos >= missing.size) break
                             val i = missing[pos]
@@ -199,6 +213,13 @@ class BackgroundPaginator(
             batchMutex.withLock { flushLocked() }
         }
         Log.d(TAG, "background pagination pass finished for $bookId")
+    }
+
+    /** Polls (cancellably) until the user has been idle; see [isUserActive]. */
+    private suspend fun awaitUserIdle() {
+        while (!cancelled && isUserActive()) {
+            delay(USER_IDLE_POLL_MS)
+        }
     }
 
     /**

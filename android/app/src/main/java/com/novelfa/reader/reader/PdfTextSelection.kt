@@ -305,12 +305,14 @@ internal fun PdfSelectionGestureLayer(
                         var moved = false
                         var lastQueryMs = 0L
                         var lastQueryPos = down
+                        var lastPos = down
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             event.changes.forEach { it.consume() }
                             val pressed = event.changes.filter { it.pressed }
                             if (pressed.isEmpty()) break
                             val pos = pressed[0].position
+                            lastPos = pos
                             if ((pos - down).getDistance() > slop) moved = true
                             if (moved && shouldQuery(pos, lastQueryPos,
                                     pressed[0].uptimeMillis, lastQueryMs)
@@ -321,7 +323,16 @@ internal fun PdfSelectionGestureLayer(
                                 scope.launch { onEdgeDrag(edge, fx, fy) }
                             }
                         }
-                        if (!moved) onTapClear()
+                        if (!moved) {
+                            onTapClear()
+                        } else if (lastPos != lastQueryPos) {
+                            // Final flush: the throttle may have
+                            // skipped the release position, and
+                            // the selection must end exactly
+                            // where the finger lifted.
+                            val (fx, fy) = frac(lastPos)
+                            scope.launch { onEdgeDrag(edge, fx, fy) }
+                        }
                         continue
                     }
 
@@ -388,12 +399,14 @@ internal fun PdfSelectionGestureLayer(
                     // pager/list/zoom never see it.
                     var lastQueryMs = 0L
                     var lastQueryPos = down
+                    var lastPos = down
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         event.changes.forEach { it.consume() }
                         val pressed = event.changes.filter { it.pressed }
                         if (pressed.isEmpty()) break
                         val pos = pressed[0].position
+                        lastPos = pos
                         if (shouldQuery(pos, lastQueryPos,
                                 pressed[0].uptimeMillis, lastQueryMs)
                         ) {
@@ -403,21 +416,35 @@ internal fun PdfSelectionGestureLayer(
                             scope.launch { onDragExtend(fx, fy) }
                         }
                     }
+                    if (lastPos != lastQueryPos) {
+                        val (fx, fy) = frac(lastPos)
+                        scope.launch { onDragExtend(fx, fy) }
+                    }
                 }
             }
         }
     )
 }
 
-/** Native-lookup throttle: moved enough, or waited enough. */
+/**
+ * Native-lookup throttle: at most one lookup per 32ms, and
+ * only when the finger moved enough or waited enough. The
+ * old rule (moved >6px OR 80ms) fired on nearly every move
+ * event of a fast drag — each one a native char lookup plus
+ * a highlight-rect query queued behind the last. The viewer
+ * additionally drops stale queued positions (latest-only),
+ * and the gesture layer flushes the exact release position,
+ * so throttling here never loses the final selection.
+ */
 private fun shouldQuery(
     pos: Offset,
     lastPos: Offset,
     nowMs: Long,
     lastMs: Long
 ): Boolean =
-    abs(pos.x - lastPos.x) > 6f || abs(pos.y - lastPos.y) > 6f ||
-        nowMs - lastMs >= 80L
+    nowMs - lastMs >= 32L &&
+        (abs(pos.x - lastPos.x) > 6f || abs(pos.y - lastPos.y) > 6f ||
+            nowMs - lastMs >= 80L)
 
 /**
  * Shorter than the system long-press timeout on purpose: on

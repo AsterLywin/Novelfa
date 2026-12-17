@@ -60,7 +60,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.novelfa.reader.R
-import java.io.ByteArrayOutputStream
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -282,12 +281,41 @@ internal fun CropSaveDialog(
     var placements by remember { mutableStateOf<List<PagePlacement>>(emptyList()) }
     var saving by remember { mutableStateOf(false) }
     val bitmaps = remember { mutableStateMapOf<Int, Bitmap>() }
+    // Pages with a load already in flight: the strip layout
+    // callback asks for its visible pages on every layout
+    // change, and without this guard each ask decoded the
+    // same page again and overwrote (leaked) the last bitmap.
+    val loadingPages = remember { mutableSetOf<Int>() }
+    // Pages currently placed on the canvas. Bitmaps outside
+    // this set are evicted and recycled: the map used to keep
+    // every page ever scrolled past at full decode size for
+    // the dialog's whole life. The save path re-renders its
+    // segments from the source, so eviction costs nothing.
+    var retainedPages by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    fun retainPages(pages: Set<Int>) {
+        // Keep a two-page margin around the canvas so a short
+        // scroll back does not reload (and height-jump) a page
+        // that was just on screen.
+        val keep = pages.flatMap { it - 2..it + 2 }.toSet()
+        retainedPages = keep
+        val evict = bitmaps.keys.filter { it !in keep }
+        for (page in evict) {
+            bitmaps.remove(page)?.let {
+                if (!it.isRecycled) it.recycle()
+            }
+        }
+    }
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = startPage.coerceIn(0, max(0, pageCount - 1))
     )
 
     fun loadPage(page: Int, widthPx: Int) {
-        if (page !in 0 until pageCount || bitmaps.containsKey(page)) return
+        if (page !in 0 until pageCount || bitmaps.containsKey(page) ||
+            page in loadingPages
+        ) {
+            return
+        }
+        loadingPages.add(page)
         scope.launch {
             var decoded: Bitmap? = null
             var handedOff = false
@@ -297,11 +325,22 @@ internal fun CropSaveDialog(
                         source.renderPage(page, max(1, widthPx))
                     }.getOrNull().also { decoded = it }
                 }
-                if (decoded != null) bitmaps[page] = decoded
+                val bmp = decoded
+                if (bmp != null) {
+                    if (retainedPages.isEmpty() || page in retainedPages) {
+                        bitmaps[page] = bmp
+                    } else {
+                        // Scrolled away while decoding: do not
+                        // retain a page nobody is looking at.
+                        bmp.recycle()
+                    }
+                }
                 handedOff = true
             } catch (e: CancellationException) {
                 if (!handedOff) decoded?.recycle()
                 throw e
+            } finally {
+                loadingPages.remove(page)
             }
         }
     }
@@ -381,8 +420,6 @@ internal fun CropSaveDialog(
                                 bmp.recycle()
                             }
                         }
-                        val stream = ByteArrayOutputStream()
-                        output.compress(Bitmap.CompressFormat.PNG, 100, stream)
                         val first = segs.minOf { it.page } + 1
                         val last = segs.maxOf { it.page } + 1
                         val name = if (first == last) {
@@ -390,11 +427,12 @@ internal fun CropSaveDialog(
                         } else {
                             "$bookTitle p$first-$last crop.png"
                         }.replace('/', '-').replace('\\', '-')
-                        ImageSaver.saveToGallery(
-                            context,
-                            ImageSaveTarget(
-                                null, stream.toByteArray(), name, "image/png"
-                            )
+                        // Streamed PNG straight to the gallery:
+                        // the output bitmap (up to ~28MP) no
+                        // longer sits beside two full PNG byte
+                        // copies (stream buffer + toByteArray).
+                        ImageSaver.saveBitmapToGallery(
+                            context, name, output
                         ).getOrThrow()
                     } finally {
                         output.recycle()
@@ -429,7 +467,10 @@ internal fun CropSaveDialog(
                             bitmaps = bitmaps,
                             canvasSize = canvasSize,
                             onNeedPage = { loadPage(it, canvasSize.width) },
-                            onPlacements = { placements = it }
+                            onPlacements = {
+                                placements = it
+                                retainPages(it.map { p -> p.page }.toSet())
+                            }
                         )
                     } else {
                         StripCropCanvas(
@@ -439,7 +480,10 @@ internal fun CropSaveDialog(
                             gapDp = gapDp,
                             canvasWidth = canvasSize.width,
                             onNeedPage = { loadPage(it, canvasSize.width) },
-                            onPlacements = { placements = it }
+                            onPlacements = {
+                                placements = it
+                                retainPages(it.map { p -> p.page }.toSet())
+                            }
                         )
                     }
                     val f = frame

@@ -179,6 +179,32 @@ fun WebView.updatePagedStyleJs(css: String) {
     evaluateJavascript(HtmlBuilder.pagedStyleUpdateJs(css), null)
 }
 
+/**
+ * JS payload read after a paged turn, in the SAME eval as the
+ * turn itself: "page/total|state|error|anchor". One round-trip
+ * replaces the old turn -> indicator-query -> anchor-query chain
+ * (plus the duplicate anchor query from onPagerReport).
+ */
+internal const val PAGED_PAYLOAD_JS: String =
+    "(function(){try{var o='';" +
+        "if(window.rdrPageCount&&window.rdrCurrentPage)" +
+        "{var c=window.rdrPageCount();if(c>0)o=(window.rdrCurrentPage()+1)+'/'+c;}" +
+        "o+='|';if(window.rdrPagerState)o+=window.rdrPagerState();" +
+        "o+='|';if(window.__rdrPagerError)o+=window.__rdrPagerError;" +
+        "o+='|';try{o+=window.rdrCurrentAnchor?window.rdrCurrentAnchor():'';}catch(e){}" +
+        "return o;}catch(e){return '|||';}})()"
+
+/**
+ * One-eval paged turn: `rdrTurn(dir)` plus [PAGED_PAYLOAD_JS],
+ * returned as "result|page/total|state|error|anchor" where
+ * result is rdrTurn's own answer ('page'/'start'/'end'/'busy'/
+ * 'torn'), or 'missing' when the document has no rdrTurn.
+ */
+internal fun pagedTurnJs(dir: Int): String =
+    "(function(){var r;try{r=(typeof window.rdrTurn==='function')" +
+        "?window.rdrTurn($dir):'missing';}catch(e){r='missing';}" +
+        "return r+'|'+$PAGED_PAYLOAD_JS;})();"
+
 /** Paged mode: jump to the page holding the element with id [frag]. */
 fun WebView.goToAnchorPaged(frag: String) {
     evaluateJavascript(HtmlBuilder.anchorJumpJs(frag), null)
@@ -354,7 +380,21 @@ fun ReaderWebView(
     // 2026-12-14), while the native hit test already knows exactly
     // which link was tapped. LINK_JS stays as the vertical-mode
     // path; the caller dedupes the two.
-    onFootnoteTap: (String, Int, String, Float, Float) -> Unit = { _, _, _, _, _ -> }
+    onFootnoteTap: (String, Int, String, Float, Float) -> Unit = { _, _, _, _, _ -> },
+    // Paged tap-turn fast path: when non-null, a plain outer-zone
+    // tap turns the page INSIDE the hit-test eval (one JS
+    // round-trip for hit-test + turn + indicator/anchor payload
+    // instead of hit-test, then a second eval to turn, then two
+    // more to read the indicator and anchor). The value is
+    // whether the LEFT zone means forward (language mapping is
+    // the caller's); null disables it (fullscreen tap only
+    // restores the chrome, vertical mode has no turn), and taps
+    // fall back to onTapLeftEdge/onTapRightEdge.
+    tapLeftForward: Boolean? = null,
+    // Result of a fast-path tap turn: (forward, payload) with
+    // payload as in pagedTurnJs. The caller applies the same
+    // turn-result handling as for a programmatic turn.
+    onPagedTurnResult: (Boolean, String) -> Unit = { _, _ -> }
 ) {
     val loaded = remember { mutableStateOf<String?>(null) }
     // The WebView factory runs once; the mode and callbacks can change afterwards.
@@ -371,6 +411,8 @@ fun ReaderWebView(
     val onErrorNow = rememberUpdatedState(onError)
     val selectionActiveNow = rememberUpdatedState(selectionActive)
     val onFootnoteTapNow = rememberUpdatedState(onFootnoteTap)
+    val tapLeftForwardNow = rememberUpdatedState(tapLeftForward)
+    val onPagedTurnResultNow = rememberUpdatedState(onPagedTurnResult)
     // Tracks the mode the WebView settings below were last applied for.
     // These settings only take full effect on page load / when changed,
     // so they must be refreshed whenever the mode flips (mode switches
@@ -535,6 +577,21 @@ fun ReaderWebView(
                                 host.onTouchEvent(cancel)
                                 cancel.recycle()
                             }
+                            // Fast-path tap turn (see tapLeftForward):
+                            // a plain outer-zone tap turns inside
+                            // this same eval and returns the turn
+                            // payload; link/image/highlight/footnote
+                            // hits return before the turn code runs.
+                            val leftForward = tapLeftForwardNow.value
+                            val turnForward = if (paged && leftForward != null && zone != "middle") {
+                                if (zone == "left") leftForward else !leftForward
+                            } else null
+                            val turnJs = if (turnForward != null) {
+                                "var tr;try{tr=(typeof window.rdrTurn==='function')" +
+                                    "?window.rdrTurn(${if (turnForward) 1 else -1}):'missing';" +
+                                    "}catch(e){tr='missing';}" +
+                                    "return 'turn:'+tr+'|'+$PAGED_PAYLOAD_JS;"
+                            } else ""
                             host.evaluateJavascript(
                                 "(function(){var el=document.elementFromPoint($cssX,$cssY);" +
                                     "if(!el) return 'none';" +
@@ -568,7 +625,23 @@ fun ReaderWebView(
                                     "var ci=cd?parseInt(cd.getAttribute('data-idx'),10):-1;" +
                                     "return 'footnote:'+encodeURIComponent(a.getAttribute('href')||'')+" +
                                     "'|'+(isNaN(ci)?-1:ci)+'|'+encodeURIComponent(a.textContent||'');}" +
-                                    "return a?'link':'notlink';})();"
+                                    // Paged link tap: dispatch the click
+                                    // in THIS eval (LINK_JS capture phase
+                                    // owns it; the tap point is stashed
+                                    // for the footnote popup anchor, the
+                                    // synthetic click has no coordinates).
+                                    // Vertical mode must not click here:
+                                    // its unconsumed tap fires the
+                                    // WebView's own click, and clicking
+                                    // twice would double-navigate.
+                                    (if (paged) {
+                                        "if(a){window.__rdrLastTapX=$cssX;" +
+                                            "window.__rdrLastTapY=$cssY;a.click();return 'link';}"
+                                    } else {
+                                        "if(a)return 'link';"
+                                    }) +
+                                    turnJs +
+                                    "return 'notlink';})();"
                             ) { result ->
                                 val hit = result?.trim()?.trim { it == '"' } ?: ""
                                 Log.d("NovelfaTouch", "tap hit=$hit zone=$zone paged=$paged")
@@ -614,34 +687,12 @@ fun ReaderWebView(
                                     val id = hit.removePrefix("hl:")
                                     if (id.isNotEmpty()) onHighlightTapNow.value(id)
                                 } else if (hit == "link") {
-                                    // Preserve the link: dispatch a click
-                                    // on the hit element; LINK_JS (capture
-                                    // phase) owns it from here. The
-                                    // synthetic click carries no
-                                    // coordinates (clientX/Y are 0), so
-                                    // the tap point is stashed first for
-                                    // LINK_JS to read as
-                                    // window.__rdrLastTapX/Y — the
-                                    // footnote popup anchors to it.
-                                    host.evaluateJavascript(
-                                        "(function(){var el=document.elementFromPoint($cssX,$cssY);" +
-                                            "window.__rdrLastTapX=$cssX;window.__rdrLastTapY=$cssY;" +
-                                            // Click the link itself (or
-                                            // the nearest footnote ref),
-                                            // not the text wrapper beside
-                                            // it.
-                                            "var a=el&&el.closest?el.closest('a[href]'):null;" +
-                                            "if(!a&&window.__rdrFootnotePopup){" +
-                                            "var refs=document.querySelectorAll('a[data-novelfa-footnote]');" +
-                                            "var bd=30;for(var ri=0;ri<refs.length;ri++){" +
-                                            "var rr=refs[ri].getBoundingClientRect();" +
-                                            "if(!rr.width&&!rr.height)continue;" +
-                                            "var dx=Math.max(rr.left-$cssX,0,$cssX-rr.right);" +
-                                            "var dy=Math.max(rr.top-$cssY,0,$cssY-rr.bottom);" +
-                                            "var dd=Math.sqrt(dx*dx+dy*dy);" +
-                                            "if(dd<bd){bd=dd;a=refs[ri];}}}" +
-                                            "if(a){a.click();}else if(el){el.click();} return 'ok';})();",
-                                        null
+                                    // The click was already dispatched
+                                    // inside the hit-test eval above;
+                                    // LINK_JS owns it from there.
+                                } else if (hit.startsWith("turn:") && turnForward != null) {
+                                    onPagedTurnResultNow.value(
+                                        turnForward, hit.removePrefix("turn:")
                                     )
                                 } else if (zone == "left") {
                                     onTapLeftEdgeNow.value()

@@ -250,6 +250,13 @@ object HtmlBuilder {
         sb.append("var t=Math.round(Math.max(d.scrollTop||0,b.scrollTop||0)),")
         sb.append("h=b.scrollHeight||d.scrollHeight||0,")
         sb.append("c=d.clientHeight||b.clientHeight||0;")
+        // Idle fast path: geometry identical to the last report
+        // and no resend/height re-measure due — the 200ms tick
+        // then costs three cached reads instead of the chapter
+        // span walk + bridge resends. Any geometry change, the
+        // 1s dropped-report resend, the 3s section resend and
+        // the 1.2s height re-measure still take the full path.
+        sb.append("var nw0=Date.now();if(t==lt&&h==lh&&c==lc&&nw0-lst<=1000&&nw0-lpt<=3000&&nw0-lht<=1200)return;")
         // Visible-chapter tracking: the chapter div whose span holds the
         // viewport top is the chapter being READ. Reported on change via
         // Android.onChapter — appends/prepends stitch the continuous
@@ -274,7 +281,7 @@ object HtmlBuilder {
         // new fraction arrive in the same order on the Kotlin side.
         sb.append("if(ci>=0){var fr=chh>0?Math.min(0.999,Math.max(0,(t-co)/chh)):0;")
         sb.append("var now=Date.now();")
-        sb.append("if(Math.abs(fr-lfr)>=0.01||now-lpt>1000){lpt=now;lfr=fr;")
+        sb.append("if(Math.abs(fr-lfr)>=0.01||now-lpt>3000){lpt=now;lfr=fr;")
         sb.append("try{Android.onSectionPos(ci,fr,window.__rdrGen);}catch(x){}}}")
         // Vertical page counts (see onChapterScreens): each chapter's
         // height in screens, reported when it changes — a chapter
@@ -297,8 +304,8 @@ object HtmlBuilder {
         // divides by the current viewport once.
         // Height re-measure at most twice a second: offsetHeight per
         // chapter on every scroll event is a forced-layout read; the
-        // 200ms interval still catches settles within half a second.
-        sb.append("if(c>0&&Date.now()-lht>500){lht=Date.now();try{")
+        // 200ms interval still catches settles within ~1.2s.
+        sb.append("if(c>0&&Date.now()-lht>1200){lht=Date.now();try{")
         sb.append("if(window.__rdrHeights==null)window.__rdrHeights={};")
         sb.append("var chs2=d.querySelectorAll('.rdr-chap');")
         sb.append("for(var k2=0;k2<chs2.length;k2++){var el2=chs2[k2];")
@@ -442,6 +449,34 @@ object HtmlBuilder {
         return "(function(){var s=document.getElementById('rdrPaged');if(!s){return 'no';}" +
             "if(s.styleSheet){s.styleSheet.cssText='$esc';}else{s.innerHTML='$esc';}return 'ok';})();" +
             REPAGINATE_JS
+    }
+
+    /**
+     * One-eval live settings swap (font size + spacing + paged
+     * margin + docGen sync), replacing the old per-tap full
+     * document reload: the style elements are swapped in place,
+     * the body font-size is set inline (the same value a rebuild
+     * would bake into the body rule), `window.__rdrGen` is moved
+     * to the generation the ViewModel patched into its HTML copy
+     * (so bridge reports from this still-live document are not
+     * dropped as stale), and the pager repaginates once.
+     */
+    fun liveSettingsJs(
+        spacingCss: String,
+        pagedCss: String,
+        fontSizePx: Int,
+        docGen: Int
+    ): String {
+        fun esc(css: String) = css.replace("\\", "\\\\").replace("'", "\\'")
+        return "(function(){try{window.__rdrGen=$docGen;" +
+            "if(document.body)document.body.style.fontSize='${fontSizePx}px';" +
+            "var s=document.getElementById('readerSpacing');" +
+            "if(s){if(s.styleSheet){s.styleSheet.cssText='${esc(spacingCss)}';}" +
+            "else{s.innerHTML='${esc(spacingCss)}';}}" +
+            "var p=document.getElementById('rdrPaged');" +
+            "if(p){if(p.styleSheet){p.styleSheet.cssText='${esc(pagedCss)}';}" +
+            "else{p.innerHTML='${esc(pagedCss)}';}}" +
+            "}catch(e){}})();" + REPAGINATE_JS
     }
 
     private fun jsStringLiteral(s: String): String =

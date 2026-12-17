@@ -532,7 +532,16 @@ class Importer(
         // the dialog shows which step a stuck import sits in, so a
         // "never finishes" report names the step instead of guessing.
         // Values: "copy", "decrypt", "validate", "save"; null resets.
-        onStage: ((String?) -> Unit)? = null
+        onStage: ((String?) -> Unit)? = null,
+        // SHA-256 of the source bytes, already computed by the
+        // caller's duplicate screen (LibraryViewModel hashes every
+        // pick before importing it). Reusing it makes the whole
+        // import a single hash pass: without it the copy digest /
+        // in-place file hash / deferred background hash re-read or
+        // re-digested the same bytes a second time. Null = unknown,
+        // compute as before. An encrypted PDF still replaces it
+        // with the decrypted bytes' hash below.
+        knownContentHash: String? = null
     ): String = withContext(Dispatchers.IO) {
         // Captured once: the blocking steps below (file copy, native
         // open, hashing) have no suspension point, so without an
@@ -647,7 +656,7 @@ class Importer(
                 // own catch blocks; this early return sits outside
                 // them, so the release lives here.
                 try {
-                    return@withContext importInPlaceContent(sourceUri, id, fastImport, ioCtx, reportStage)
+                    return@withContext importInPlaceContent(sourceUri, id, fastImport, ioCtx, reportStage, knownContentHash)
                 } catch (e: CancellationException) {
                     releaseInPlacePermission(sourceUri.toString())
                     throw e
@@ -690,9 +699,10 @@ class Importer(
                 // import only) is computed from the real file, for
                 // the same duplicate/record/restore checks the copy
                 // pass served — one read, no write.
-                copyHash = if (fastImport && inPlaceFile.length() <= MAX_BOOK_BYTES) {
-                    runCatching { sha256OfFile(inPlaceFile) }.getOrNull()
-                } else null
+                copyHash = knownContentHash
+                    ?: if (fastImport && inPlaceFile.length() <= MAX_BOOK_BYTES) {
+                        runCatching { sha256OfFile(inPlaceFile) }.getOrNull()
+                    } else null
                 if (copyHash != null) importHashes[id] = copyHash
             } else {
                 // A provider read can fail transiently (a pipe that
@@ -706,7 +716,9 @@ class Importer(
                 for (copyAttempt in 1..2) {
                     try {
                         val copyDigest =
-                            if (fastImport) MessageDigest.getInstance("SHA-256") else null
+                            if (fastImport && knownContentHash == null) {
+                                MessageDigest.getInstance("SHA-256")
+                            } else null
                         context.contentResolver.openInputStream(sourceUri)?.use { input ->
                             tmpDest.outputStream().use { output ->
                                 // Cap the copy even when the provider didn't report a size:
@@ -761,7 +773,8 @@ class Importer(
                                     "got ${tmpDest.length()}"
                             )
                         }
-                        copyHash = copyDigest?.digest()?.joinToString("") { "%02x".format(it) }
+                        copyHash = knownContentHash
+                            ?: copyDigest?.digest()?.joinToString("") { "%02x".format(it) }
                         if (copyHash != null) importHashes[id] = copyHash
                         break
                     } catch (e: IOException) {
@@ -930,9 +943,11 @@ class Importer(
                 // count — the row carries it until the first open
                 // replaces it with the freshly parsed count. Without
                 // a record the count stays 0 (unknown) until then.
-                recordChapters = if (fastImport) {
-                    // Reuse the copy-pass hash: no second full read.
-                    copyHash?.let { recordStore.find(it, null)?.totalChapters }
+                val hashForRecord = copyHash
+                recordChapters = if (hashForRecord != null) {
+                    // Reuse the copy-pass / caller-supplied hash:
+                    // no second full read.
+                    recordStore.find(hashForRecord, null)?.totalChapters
                         ?.takeIf { it > 0 }
                 } else {
                     runCatching { sha256OfFile(destFile) }
@@ -1448,7 +1463,8 @@ class Importer(
         id: String,
         fastImport: Boolean,
         ioCtx: CoroutineContext,
-        onStage: ((String?) -> Unit)?
+        onStage: ((String?) -> Unit)?,
+        knownContentHash: String? = null
     ): String = withContext(Dispatchers.IO) {
         val timer = ImportStageTimer("import-inplace:$id")
         val reportStage: (String?) -> Unit = { s ->
@@ -1470,8 +1486,13 @@ class Importer(
         // digests while copying (InPlaceSource.resolve). When
         // fast import is OFF, the old synchronous full hash is
         // preserved exactly, including the size cap.
-        var syncHash: String? = null
-        if (fastImport) {
+        // A caller-supplied hash (duplicate screen) is already the
+        // full-file hash: persist it at insert and skip both the
+        // synchronous pass (fast import OFF) and the deferred
+        // background pass (fast import ON) — one hash pass total.
+        var syncHash: String? = knownContentHash
+        if (knownContentHash != null) importHashes[id] = knownContentHash
+        if (fastImport || knownContentHash != null) {
             context.contentResolver.openInputStream(sourceUri)?.use { input ->
                 var off = 0
                 var zeroReads = 0
@@ -1617,8 +1638,12 @@ class Importer(
             // below mirrors applyReadingRecord, minus the
             // import-hash map — which this path never fills
             // any more.
-            backgroundScope.launch {
-                runCatching { computeAndStoreHash(id, sourceUri) }
+            // Skipped when the caller already supplied the hash:
+            // it was persisted at insert above.
+            if (knownContentHash == null) {
+                backgroundScope.launch {
+                    runCatching { computeAndStoreHash(id, sourceUri) }
+                }
             }
             val deferredTitle = bookTitle
             val deferredPath = workingPath

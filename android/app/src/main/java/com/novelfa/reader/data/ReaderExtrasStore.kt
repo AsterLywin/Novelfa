@@ -11,6 +11,7 @@ import com.novelfa.reader.reader.SectionPosition
 import com.novelfa.reader.reader.parseSectionPosition
 import com.novelfa.reader.reader.serializeSectionPosition
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import java.util.Base64
 
@@ -338,7 +339,7 @@ class ReaderExtrasStore(private val context: Context) {
     fun highlights(bookId: String): Flow<List<TextHighlight>> =
         context.readerExtrasDataStore.data.map {
             parseHighlights(it[highlightsKey(bookId)])
-        }
+        }.distinctUntilChanged()
 
     suspend fun setHighlights(bookId: String, highlights: List<TextHighlight>) {
         context.readerExtrasDataStore.edit { prefs ->
@@ -374,7 +375,7 @@ class ReaderExtrasStore(private val context: Context) {
     fun quotes(bookId: String): Flow<List<TextQuote>> =
         context.readerExtrasDataStore.data.map {
             parseQuotes(it[quotesKey(bookId)])
-        }
+        }.distinctUntilChanged()
 
     suspend fun setQuotes(bookId: String, quotes: List<TextQuote>) {
         context.readerExtrasDataStore.edit { prefs ->
@@ -409,7 +410,7 @@ class ReaderExtrasStore(private val context: Context) {
     fun zoomIndex(bookId: String): Flow<Int> =
         context.readerExtrasDataStore.data.map {
             (it[zoomKey(bookId)] ?: 0).coerceIn(0, 2)
-        }
+        }.distinctUntilChanged()
 
     suspend fun setZoomIndex(bookId: String, index: Int) {
         context.readerExtrasDataStore.edit { prefs ->
@@ -420,7 +421,7 @@ class ReaderExtrasStore(private val context: Context) {
     fun bookmarks(bookId: String): Flow<Set<Int>> =
         context.readerExtrasDataStore.data.map {
             parseBookmarkPages(it[bookmarksKey(bookId)])
-        }
+        }.distinctUntilChanged()
 
     suspend fun toggleBookmark(bookId: String, page: Int) {
         context.readerExtrasDataStore.edit { prefs ->
@@ -441,7 +442,7 @@ class ReaderExtrasStore(private val context: Context) {
     fun textBookmarks(bookId: String): Flow<List<TextBookmark>> =
         context.readerExtrasDataStore.data.map {
             parseTextBookmarks(it[textBookmarksKey(bookId)])
-        }
+        }.distinctUntilChanged()
 
     suspend fun toggleTextBookmark(bookId: String, chapter: Int, fraction: Float, anchor: String? = null) {
         context.readerExtrasDataStore.edit { prefs ->
@@ -470,7 +471,7 @@ class ReaderExtrasStore(private val context: Context) {
     fun cropRects(bookId: String): Flow<Map<Int, CropRect>> =
         context.readerExtrasDataStore.data.map {
             parseCropRects(it[cropRectsKey(bookId)])
-        }
+        }.distinctUntilChanged()
 
     suspend fun setCropRect(
         bookId: String,
@@ -486,7 +487,7 @@ class ReaderExtrasStore(private val context: Context) {
     }
 
     fun scrollOffset(bookId: String): Flow<Int> =
-        context.readerExtrasDataStore.data.map { it[scrollOffsetKey(bookId)] ?: 0 }
+        context.readerExtrasDataStore.data.map { it[scrollOffsetKey(bookId)] ?: 0 }.distinctUntilChanged()
 
     suspend fun setScrollOffset(bookId: String, offsetPx: Int) {
         context.readerExtrasDataStore.edit { prefs ->
@@ -506,7 +507,7 @@ class ReaderExtrasStore(private val context: Context) {
     private fun stripAnchorKey(bookId: String) = intPreferencesKey("anc_$bookId")
 
     fun stripAnchorPage(bookId: String): Flow<Int?> =
-        context.readerExtrasDataStore.data.map { it[stripAnchorKey(bookId)] }
+        context.readerExtrasDataStore.data.map { it[stripAnchorKey(bookId)] }.distinctUntilChanged()
 
     suspend fun setStripAnchorPage(bookId: String, page: Int) {
         context.readerExtrasDataStore.edit { prefs ->
@@ -523,7 +524,7 @@ class ReaderExtrasStore(private val context: Context) {
     fun searchHistory(bookId: String): Flow<List<String>> =
         context.readerExtrasDataStore.data.map {
             parseSearchHistory(it[searchHistoryKey(bookId)])
-        }
+        }.distinctUntilChanged()
 
     suspend fun addSearchHistory(bookId: String, query: String) {
         context.readerExtrasDataStore.edit { prefs ->
@@ -561,13 +562,16 @@ class ReaderExtrasStore(private val context: Context) {
     fun chapterPageCounts(bookId: String, fingerprint: String): Flow<Map<Int, Int>> =
         context.readerExtrasDataStore.data.map {
             parseChapterPageCounts(it[chapterPageCountsKey(bookId, fingerprint)])
-        }
+        }.distinctUntilChanged()
 
     suspend fun setChapterPageCount(bookId: String, fingerprint: String, chapter: Int, count: Int) {
         if (chapter < 0 || count <= 0) return
         val key = chapterPageCountsKey(bookId, fingerprint)
         context.readerExtrasDataStore.edit { prefs ->
             val counts = parseChapterPageCounts(prefs[key]).toMutableMap()
+            // No-op write guard: an unchanged count must not touch
+            // the file or fan out to every collector.
+            if (counts[chapter] == count) return@edit
             counts[chapter] = count
             prefs[key] = serializeChapterPageCounts(counts)
         }
@@ -587,6 +591,7 @@ class ReaderExtrasStore(private val context: Context) {
         val key = chapterPageCountsKey(bookId, fingerprint)
         context.readerExtrasDataStore.edit { prefs ->
             val counts = parseChapterPageCounts(prefs[key]).toMutableMap()
+            if (valid.all { counts[it.key] == it.value }) return@edit
             counts.putAll(valid)
             prefs[key] = serializeChapterPageCounts(counts)
         }
@@ -606,12 +611,14 @@ class ReaderExtrasStore(private val context: Context) {
     fun sectionPosition(bookId: String): Flow<SectionPosition?> =
         context.readerExtrasDataStore.data.map {
             parseSectionPosition(it[sectionPositionKey(bookId)])
-        }
+        }.distinctUntilChanged()
 
     suspend fun setSectionPosition(bookId: String, chapter: Int, fraction: Float) {
         val pos = runCatching { SectionPosition(chapter, fraction) }.getOrNull() ?: return
         context.readerExtrasDataStore.edit { prefs ->
-            prefs[sectionPositionKey(bookId)] = serializeSectionPosition(pos)
+            val raw = serializeSectionPosition(pos)
+            if (prefs[sectionPositionKey(bookId)] == raw) return@edit
+            prefs[sectionPositionKey(bookId)] = raw
         }
     }
 

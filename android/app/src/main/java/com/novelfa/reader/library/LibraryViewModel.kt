@@ -27,11 +27,17 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -133,14 +139,23 @@ fun sortBooks(
     SortMode.DEFAULT -> list
     SortMode.NAME_AZ -> {
         // Precompute titles once: displayTitle() is O(n) per book.
+        // SortFa.sorted builds one sort key per book instead of
+        // re-splitting both titles on every comparison.
         val titles = displayTitleMap(all, useFileName)
-        list.sortedWith { a, b ->
-            SortFa.compare(titles[a.id] ?: a.title, titles[b.id] ?: b.title)
-        }
+        SortFa.sorted(list) { titles[it.id] ?: it.title }
     }
-    SortMode.RECENT_ADDED -> list.sortedByDescending { it.dateAdded }
-    SortMode.LAST_READ -> list.sortedByDescending { it.lastOpenedDate ?: "" }
-    SortMode.MOST_PROGRESS -> list.sortedByDescending { progressPercent(it) }
+    // Decorate-sort-undecorate: sortedByDescending would re-run the
+    // selector on every comparison (progressPercent especially).
+    // Kotlin's sort is stable, so equal keys keep filter order,
+    // exactly as before.
+    SortMode.RECENT_ADDED ->
+        list.map { it to it.dateAdded }.sortedByDescending { it.second }.map { it.first }
+    SortMode.LAST_READ ->
+        list.map { it to (it.lastOpenedDate ?: "") }
+            .sortedByDescending { it.second }.map { it.first }
+    SortMode.MOST_PROGRESS ->
+        list.map { it to progressPercent(it) }
+            .sortedByDescending { it.second }.map { it.first }
 }
 
 /**
@@ -157,13 +172,33 @@ fun sortBooks(
  * trimmed. A blank result falls back to the input name, never to an
  * empty title.
  */
+// Compiled once: cleanFileName runs per book in displayTitleMap,
+// and compiling both patterns per book dominated a large library's
+// title-map rebuild on every tab/search change.
+private val NOVELFA_TAG_REGEX = Regex("[_\\s]*@NovelFa", RegexOption.IGNORE_CASE)
+private val MULTI_SPACE_REGEX = Regex("\\s{2,}")
+
+// Bounded memo for the pure cleanFileName: the same file names are
+// re-cleaned on every title-map rebuild (tab/search/sort), and the
+// result never changes for a given input.
+private const val CLEAN_NAME_CACHE_MAX = 1024
+private val cleanNameCache =
+    object : LinkedHashMap<String, String>(256, 0.75f, true) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<String, String>
+        ): Boolean = size > CLEAN_NAME_CACHE_MAX
+    }
+
 fun cleanFileName(name: String): String {
     if (name.isBlank()) return name
-    var t = Regex("[_\\s]*@NovelFa", RegexOption.IGNORE_CASE).replace(name, "")
+    synchronized(cleanNameCache) { cleanNameCache[name]?.let { return it } }
+    var t = NOVELFA_TAG_REGEX.replace(name, "")
     t = t.replace('_', ' ')
-    t = Regex("\\s{2,}").replace(t, " ")
+    t = MULTI_SPACE_REGEX.replace(t, " ")
     t = t.trim().trim('-', ' ', '.')
-    return if (t.isEmpty()) name else t
+    val cleaned = if (t.isEmpty()) name else t
+    synchronized(cleanNameCache) { cleanNameCache[name] = cleaned }
+    return cleaned
 }
 
 /**
@@ -194,7 +229,39 @@ fun fileNameTitle(book: Book): String? {
  * shows that cleaned name instead of its stored title, mirroring
  * upstream AssignDisplayTitles; books without one keep their title.
  */
+// Last title map, keyed by list IDENTITY: the shared books flow
+// hands the same list instance to applyFilter (off-main), the
+// library screen and the collections screen, so the map computed
+// once during filtering is reused by composition instead of being
+// rebuilt on the main thread for the cards. Book lists from Room
+// are immutable snapshots (a change is a new list), so identity is
+// a sound key; a different instance simply recomputes.
+private val titleMapCacheLock = Any()
+private var titleMapCacheList: List<Book>? = null
+private var titleMapCacheUseFileName: Boolean? = null
+private var titleMapCacheResult: Map<String, String>? = null
+
 fun displayTitleMap(all: List<Book>, useFileName: Boolean = false): Map<String, String> {
+    synchronized(titleMapCacheLock) {
+        if (titleMapCacheList === all &&
+            titleMapCacheUseFileName == useFileName
+        ) {
+            titleMapCacheResult?.let { return it }
+        }
+    }
+    val result = computeDisplayTitleMap(all, useFileName)
+    synchronized(titleMapCacheLock) {
+        titleMapCacheList = all
+        titleMapCacheUseFileName = useFileName
+        titleMapCacheResult = result
+    }
+    return result
+}
+
+private fun computeDisplayTitleMap(
+    all: List<Book>,
+    useFileName: Boolean
+): Map<String, String> {
     // Count normalized titles once.
     val titleCounts = mutableMapOf<String, Int>()
     for (b in all) {
@@ -266,6 +333,43 @@ class LibraryViewModel(
     val books: Flow<List<Book>> = repo.books()
 
     /**
+     * The same books, shared for UI collection: one upstream Room
+     * query serves the library list, the filtered tab/search flow
+     * and the collections screen, and the latest list replays
+     * instantly when a screen re-collects (tab/search change,
+     * return from the reader) instead of re-querying and rebuilding
+     * from an empty/null state. WhileSubscribed keeps the query
+     * alive briefly across those re-collections. The upstream runs
+     * on Default so entity->Book mapping never lands on Main.
+     * Deliberately NOT distinctUntilChanged: a cover replaced in
+     * place re-emits an equal list, and that emission is what
+     * refreshes the card's cover signature.
+     * [books] stays the unshared flow for one-shot `.first()` reads
+     * that must see the current table, never a replay.
+     */
+    val booksShared: Flow<List<Book>> = repo.books()
+        .flowOn(Dispatchers.Default)
+        .shareIn(
+            viewModelScope + Dispatchers.Default,
+            SharingStarted.WhileSubscribed(5_000),
+            replay = 1
+        )
+
+    /**
+     * [booksShared] as retained UI state: null only until the very
+     * first emission of the process/ViewModel. A screen that
+     * re-enters composition (return from the reader, tab/search
+     * rebuild) reads the last list synchronously instead of
+     * flashing the not-loaded blank frame collectAsState(initial =
+     * null) produced on every re-collection.
+     */
+    val booksUiState: StateFlow<List<Book>?> = booksShared.stateIn(
+        viewModelScope + Dispatchers.Default,
+        SharingStarted.WhileSubscribed(5_000),
+        null
+    )
+
+    /**
      * Serializes every import entry point (external open, manual
      * batch, overwrite). Without it, two concurrent opens/imports
      * of the same file both passed the duplicate screen against
@@ -282,10 +386,20 @@ class LibraryViewModel(
      * GetAllCollectionNames + CollectionRegistry parity).
      */
     val collectionNames: Flow<List<String>> =
-        combine(books, prefs?.manualCollections ?: flowOf(emptySet())) { list, manual ->
-            (list.mapNotNull { it.collectionName?.takeIf { n -> n.isNotBlank() } } + manual)
-                .distinct().sortedWith { a, b -> SortFa.compare(a, b) }
-        }
+        combine(booksShared, prefs?.manualCollections ?: flowOf(emptySet())) { list, manual ->
+            SortFa.sorted(
+                (list.mapNotNull { it.collectionName?.takeIf { n -> n.isNotBlank() } } + manual)
+                    .distinct()
+            ) { it }
+        }.flowOn(Dispatchers.Default)
+
+    /** Retained-state twin of [collectionNames] (see [booksUiState]). */
+    val collectionNamesUiState: StateFlow<List<String>?> =
+        collectionNames.stateIn(
+            viewModelScope + Dispatchers.Default,
+            SharingStarted.WhileSubscribed(5_000),
+            null
+        )
 
     /** Task 8 collection/book ops (pure logic in CollectionManager). */
     val collections = CollectionManager(
@@ -360,11 +474,21 @@ class LibraryViewModel(
         format: FormatFilter = FormatFilter.ALL,
         status: StatusFilter = StatusFilter.ALL
     ): Flow<List<Book>> =
-        combine(repo.books(), fileNameTitle) { list, useFileName ->
+        // Shared upstream (no fresh Room query per tab/search) and
+        // the filter + title map + sort run on Default, not on the
+        // collecting (main) thread.
+        combine(booksShared, fileNameTitle) { list, useFileName ->
             applyFilter(list, tab, query, useFileName, format, status)
-        }
+        }.flowOn(Dispatchers.Default)
 
-    fun byCollection(name: String): Flow<List<Book>> = repo.booksInCollection(name)
+    fun byCollection(name: String): Flow<List<Book>> =
+        // Derived from the shared list instead of a second Room
+        // query per collection open; same rows, same order as
+        // booksInCollection (both are the allBooks order filtered
+        // by collection name).
+        booksShared
+            .map { list -> list.filter { it.collectionName == name } }
+            .flowOn(Dispatchers.Default)
 
     /** One failed import in a batch: file name + human-readable reason. */
     data class FailedImport(val name: String, val reason: String)
@@ -470,6 +594,24 @@ class LibraryViewModel(
             }
             return cachedUriHash
         }
+        // Stored-candidate hashes, computed once per open: the
+        // name screen, size screen and final hash screen below can
+        // all nominate the same hashless book, and re-reading the
+        // whole stored file for each screen was a full extra pass.
+        val storedHashes = mutableMapOf<String, String?>()
+        suspend fun storedHashOf(book: Book): String? {
+            book.contentHash?.let { return it }
+            if (book.id !in storedHashes) {
+                val stored = File(book.filePath)
+                storedHashes[book.id] = when {
+                    stored.isFile -> imp.sha256OfStoredFile(stored)
+                    !book.sourceUri.isNullOrBlank() ->
+                        imp.sha256OfUri(Uri.parse(book.sourceUri))
+                    else -> null
+                }
+            }
+            return storedHashes[book.id]
+        }
         suspend fun isSameContent(book: Book): Boolean? {
             val newHash = uriHash() ?: return null
             // A persisted content hash answers without re-reading
@@ -477,7 +619,7 @@ class LibraryViewModel(
             book.contentHash?.let { return newHash == it }
             val stored = File(book.filePath)
             if (!stored.isFile) return null
-            val oldHash = imp.sha256OfStoredFile(stored) ?: return null
+            val oldHash = storedHashOf(book) ?: return null
             return newHash == oldHash
         }
         var duplicate: Book? = null
@@ -522,14 +664,7 @@ class LibraryViewModel(
                     for (candidate in existingBooks.filter {
                         it.contentHash.isNullOrBlank()
                     }) {
-                        val stored = File(candidate.filePath)
-                        val candidateHash = when {
-                            stored.isFile -> imp.sha256OfStoredFile(stored)
-                            !candidate.sourceUri.isNullOrBlank() ->
-                                imp.sha256OfUri(Uri.parse(candidate.sourceUri))
-                            else -> null
-                        }
-                        if (candidateHash == hash) {
+                        if (storedHashOf(candidate) == hash) {
                             duplicate = candidate
                             break
                         }
@@ -555,7 +690,12 @@ class LibraryViewModel(
             val newId = imp.importBook(
                 uri,
                 passwordProvider = passwordProvider,
-                forceInPlace = true
+                forceInPlace = true,
+                // The duplicate screen already hashed this exact
+                // file; the import reuses that hash instead of a
+                // second full read (in-place file hash / deferred
+                // background hash).
+                knownContentHash = cachedUriHash
             )
             imp.applyReadingRecord(newId)
             OpenExternalResult.Opened(newId)
@@ -645,6 +785,19 @@ class LibraryViewModel(
             if (uri !in uriHashes) uriHashes[uri] = imp.sha256OfUri(uri)
             return uriHashes[uri]
         }
+        suspend fun storedHashOf(book: Book): String? {
+            book.contentHash?.let { return it }
+            if (book.id !in candidateHashes) {
+                val stored = File(book.filePath)
+                candidateHashes[book.id] = when {
+                    stored.isFile -> imp.sha256OfStoredFile(stored)
+                    !book.sourceUri.isNullOrBlank() ->
+                        imp.sha256OfUri(Uri.parse(book.sourceUri))
+                    else -> null
+                }
+            }
+            return candidateHashes[book.id]
+        }
         suspend fun isSameContent(uri: Uri, book: Book): Boolean? {
             val newHash = hashOf(uri) ?: return null
             // Step 2: a persisted content hash answers without
@@ -660,7 +813,9 @@ class LibraryViewModel(
             // duplicate detection re-reads whole stored books, and a
             // Cancel pressed during that read used to run on to the
             // end regardless, exactly like the parse paths below.
-            val oldHash = imp.sha256OfStoredFile(stored) ?: return null
+            // Cached per batch (storedHashOf): the name, size and
+            // final screens share one read of each candidate.
+            val oldHash = storedHashOf(book) ?: return null
             return newHash == oldHash
         }
         // Step 4, bounded parallel batch: imports run at most
@@ -682,7 +837,11 @@ class LibraryViewModel(
                 // because the two imports would otherwise both
                 // pass the screen before either is aggregated.
                 val chunkNames = mutableMapOf<Int, String?>()
-                val toImport = mutableListOf<Triple<Int, Uri, String?>>()
+                // (index, uri, name key, screening hash): the hash
+                // rides into importBook so the import does not hash
+                // the same file a second time.
+                val toImport =
+                    mutableListOf<Triple<Int, Uri, Pair<String?, String?>>>()
                 for ((index, uri) in chunk) {
                     val displayName = imp.displayNameOf(uri)
                     onFile?.invoke(index + 1, displayName)
@@ -748,24 +907,7 @@ class LibraryViewModel(
                                 for (candidate in existingBooks.filter {
                                     it.contentHash.isNullOrBlank()
                                 }) {
-                                    val candidateHash =
-                                        if (candidate.id in candidateHashes) {
-                                            candidateHashes[candidate.id]
-                                        } else {
-                                            val stored = File(candidate.filePath)
-                                            val computed = when {
-                                                stored.isFile ->
-                                                    imp.sha256OfStoredFile(stored)
-                                                !candidate.sourceUri.isNullOrBlank() ->
-                                                    imp.sha256OfUri(
-                                                        Uri.parse(candidate.sourceUri)
-                                                    )
-                                                else -> null
-                                            }
-                                            candidateHashes[candidate.id] = computed
-                                            computed
-                                        }
-                                    if (candidateHash == incomingHash) {
+                                    if (storedHashOf(candidate) == incomingHash) {
                                         duplicate = candidate
                                         break
                                     }
@@ -795,13 +937,14 @@ class LibraryViewModel(
                     }
                     if (!skip) {
                         if (incomingHash != null) batchHashes.add(incomingHash)
-                        toImport.add(Triple(index, uri, key))
+                        toImport.add(Triple(index, uri, key to incomingHash))
                     }
                 }
                 // Parallel import of the screened chunk. The
                 // per-file result carries everything aggregation
                 // needs, so the async bodies share nothing.
-                val results = toImport.map { (index, uri, key) ->
+                val results = toImport.map { (index, uri, keyAndHash) ->
+                    val (key, knownHash) = keyAndHash
                     async {
                         val startedMs = SystemClock.elapsedRealtime()
                         try {
@@ -810,7 +953,8 @@ class LibraryViewModel(
                                 overwrite = overwriteDuplicates,
                                 passwordProvider = passwordProvider,
                                 onStage = onStage,
-                                forceInPlace = forceInPlace
+                                forceInPlace = forceInPlace,
+                                knownContentHash = knownHash
                             )
                             val rec = imp.applyReadingRecord(newId)
                             Log.d(
@@ -1118,8 +1262,12 @@ internal fun applyFilter(
             com.novelfa.reader.domain.effectiveReadingStatus(it) == wanted
         }
     }
-    val titles = displayTitleMap(all, useFileName)
     val q = query.trim()
+    // RECENT with no query needs no display titles at all; building
+    // the map anyway taxed every tab switch. (When it is built, the
+    // identity cache in displayTitleMap lets the screen reuse it.)
+    if (tab == Tab.RECENT && q.isEmpty()) return list
+    val titles = displayTitleMap(all, useFileName)
     if (q.isNotEmpty()) {
         list = list.filter {
             it.title.contains(q, ignoreCase = true) ||
@@ -1127,16 +1275,12 @@ internal fun applyFilter(
         }
     }
     // RECENT keeps lastOpenedDate-desc order (WPF default sort); other tabs
-    // sort by the DisplayTitle rule with Persian natural comparison.
+    // sort by the DisplayTitle rule with Persian natural comparison,
+    // one prebuilt sort key per book.
     return if (tab == Tab.RECENT) {
         list
     } else {
-        list.sortedWith { a, b ->
-            SortFa.compare(
-                titles[a.id] ?: a.title,
-                titles[b.id] ?: b.title
-            )
-        }
+        SortFa.sorted(list) { titles[it.id] ?: it.title }
     }
 }
 

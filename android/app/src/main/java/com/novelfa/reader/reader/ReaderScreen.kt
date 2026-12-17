@@ -59,6 +59,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -228,6 +229,51 @@ private class SectionRestoreTracker {
     var appliedHeight: Int? = null
 }
 
+/**
+ * Reader settings tapped but not yet persisted (font size /
+ * spacing steppers): each tap applies live in the document via
+ * one JS eval (HtmlBuilder.liveSettingsJs) and only the final
+ * values reach the ViewModel — and its Room write + HTML patch —
+ * once tapping pauses (debounced in ReaderScreen, flushed on
+ * close). Null field = no pending change for that setting; the
+ * steppers display pending ?: ViewModel value. Not Compose
+ * state: taps bump `rev` to recompose, like the rest of the
+ * reader machinery.
+ */
+private class PendingReaderSettings {
+    var fontSize: Int? = null
+    var lineHeight: Double? = null
+    var sideMargin: Int? = null
+    var paragraphSpacing: Double? = null
+    var job: Job? = null
+
+    fun hasPending(): Boolean =
+        fontSize != null || lineHeight != null ||
+            sideMargin != null || paragraphSpacing != null
+
+    /**
+     * Persists the pending values through the ViewModel (which
+     * also patches its HTML copy and bumps docGen; the caller
+     * re-syncs the live document afterwards). Clears first, so a
+     * tap landing mid-flush starts a fresh pending set instead
+     * of being swallowed.
+     */
+    suspend fun flush(v: ReaderViewModel) {
+        val f = fontSize; val lh = lineHeight
+        val m = sideMargin; val para = paragraphSpacing
+        fontSize = null; lineHeight = null
+        sideMargin = null; paragraphSpacing = null
+        if (f != null && f != v.fontSize) v.setFontSize(f)
+        if (lh != null || m != null || para != null) {
+            v.applySpacing(
+                lh ?: v.lineHeight,
+                m ?: v.sideMargin,
+                para ?: v.paragraphSpacing
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun ReaderScreen(
@@ -273,6 +319,16 @@ fun ReaderScreen(
     // dispose — a missed flush there only delays the celebration, it never
     // loses XP, because celebratedXp stays behind totalXp).
     val xpFlushScope = remember { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
+    // Settings taps pending persistence (see PendingReaderSettings).
+    val pendingSettings = remember { PendingReaderSettings() }
+    // Last user scroll/turn activity (uptime ms + last scrollTop),
+    // read by the background paginator's idle gate. Plain holder:
+    // bridge callbacks mutate it without recomposing the reader.
+    val readerActivity = remember { longArrayOf(0L, Long.MIN_VALUE) }
+    // Last paged-anchor fetch (page, uptime ms): onPagerReport and
+    // the turn payload both carry the anchor for the same page;
+    // this dedupes the duplicate anchor eval.
+    val pagedAnchorStamp = remember { longArrayOf(-1L, 0L) }
     // Vertical in-section restore machinery (see SectionPosition.kt):
     // one remembered tracker (not state — bridge callbacks mutate it
     // and must not recompose the reader).
@@ -297,6 +353,9 @@ fun ReaderScreen(
             runCatching { vm?.flushPagedAnchor() }
             // Same for the vertical in-section position.
             runCatching { flushSectionPosition() }
+            // A settings tap inside the debounce window must not
+            // be lost on close.
+            runCatching { vm?.let { pendingSettings.flush(it) } }
             onClose()
         }
     }
@@ -311,6 +370,7 @@ fun ReaderScreen(
                 runCatching { captured.xpFlush() }
                 runCatching { captured.flushPagedAnchor() }
                 runCatching { flushSectionPosition(captured) }
+                runCatching { pendingSettings.flush(captured) }
             }
         }
     }
@@ -429,6 +489,14 @@ fun ReaderScreen(
     val smartAutoScrollPause by prefs.smartAutoScrollPause.collectAsState(initial = true)
     val smartEyeWarmth by prefs.smartEyeWarmth.collectAsState(initial = 0)
     val smartBrightness by prefs.smartBrightness.collectAsState(initial = 100)
+    // Brightness slider draft: dragging updates local state (and
+    // the eye-care overlay) only; the DataStore write happens
+    // once, on release — a write per move event fanned out to
+    // every prefs collector for the whole drag.
+    var brightnessDraft by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(smartBrightness) {
+        if (brightnessDraft == smartBrightness) brightnessDraft = null
+    }
     val smartWpm by prefs.smartWpm.collectAsState(initial = 210)
     // Auto-scroll engine state (upstream SmartWebBridge.__smartAutoScroll):
     // running = the user started it from the mode dialog; the engine
@@ -624,7 +692,11 @@ fun ReaderScreen(
         // counts for a viewport the pill never shows.
         val (wCss, hCss) = canonicalViewport ?: return@LaunchedEffect
         if (wCss <= 0 || hCss <= 0) return@LaunchedEffect
-        val paginator = BackgroundPaginator(context, v, bookId, extrasStore)
+        val paginator = BackgroundPaginator(context, v, bookId, extrasStore) {
+            // Idle gate: no new chapter measurement while the user
+            // scrolled/turned within the last 1.2s.
+            android.os.SystemClock.uptimeMillis() - readerActivity[0] < 1200
+        }
         try {
             paginator.run(wCss, hCss)
         } finally {
@@ -791,6 +863,12 @@ fun ReaderScreen(
         searchBookBusy = true
         searchBookShown = true
         searchJob = scope.launch {
+            // Normalization + occurrence scan for every chapter is
+            // CPU work over the whole book: it ran on the main
+            // thread (scope is the composition scope), janking the
+            // reader for the duration. plainText already hops to
+            // IO for file reads; the scan itself runs on Default.
+            val results = withContext(Dispatchers.Default) {
             val results = mutableListOf<SearchResult>()
             for (i in v.chapters.indices) {
                 // A cancelled (superseded) search must stop, not
@@ -815,6 +893,8 @@ fun ReaderScreen(
                     if (results.size >= ReaderSearchText.MAX_SEARCH_RESULTS) break
                 }
                 if (results.size >= ReaderSearchText.MAX_SEARCH_RESULTS) break
+            }
+            results
             }
             ensureActive()
             searchBookResults = results
@@ -1602,6 +1682,65 @@ fun ReaderScreen(
     }
 
     /**
+     * Applies a "page/total|state|error|anchor" payload (see
+     * PAGED_PAYLOAD_JS): torn/building handling, pill numbers and
+     * the saved text anchor, all from the one eval that turned
+     * the page or queried the pager.
+     */
+    fun applyPagedPayload(payload: String) {
+        val parts = payload.split("|")
+        if (parts.size < 4) return
+        val state = parts[1]
+        // The error text may itself contain '|': anchor is last,
+        // error is everything between state and anchor.
+        val anchor = parts.last()
+        val error = parts.subList(2, parts.size - 1).joinToString("|")
+        if (state == "torn") {
+            // Same handling as onPagerError, without depending
+            // on the bridge: torn document, no page numbers,
+            // no building pill, reason kept for the dialog and
+            // for the failure notice.
+            pagerTornDown = true
+            pagedPage = 0
+            pagedPageCount = 0
+            pagerBuilding = false
+            if (error.isNotEmpty()) lastPagerError = error
+            return
+        }
+        if (state == "building") {
+            // Same final-only rule as report(): while the
+            // pager is still building, rdrPageCount is a
+            // growing partial total, not the chapter's page
+            // count — adopting it would hand the pill (and
+            // the bookmark fraction below) a climbing total.
+            // The finished build reports the true total
+            // through onPagerReport; the "preparing" pill
+            // stays until then.
+            return
+        }
+        val nums = parts[0].split("/")
+        if (nums.size == 2) {
+            val pg = nums[0].toIntOrNull()
+            val total = nums[1].toIntOrNull()
+            if (pg != null && total != null && total > 0 && pg in 1..total) {
+                pagedPage = pg
+                pagedPageCount = total
+                // First real page count = pager ready: the
+                // "preparing" pill gives way to the page pill.
+                pagerBuilding = false
+                pagedAnchorStamp[0] = pg.toLong()
+                pagedAnchorStamp[1] = android.os.SystemClock.uptimeMillis()
+            }
+        }
+        if (anchor.matches(Regex("^\\d+:\\d+$"))) {
+            val vv = vm ?: return
+            if (vv.readingMode == ReadingMode.PAGED_HORIZONTAL) {
+                scope.launch { vv.notePagedAnchor(anchor) }
+            }
+        }
+    }
+
+    /**
      * Refreshes the paged-mode page indicator from the pager itself
      * (never from the scroll reporter: in paged mode the document does
      * not scroll, so scrollTop/scrollHeight would report a bogus 1/1).
@@ -1618,56 +1757,15 @@ fun ReaderScreen(
         // desynced (live pill, paged gestures, building flag stuck)
         // — a direct query here, run on page-finish and after every
         // turn, catches that case and applies the same torn handling.
-        wv.evaluateJavascript(
-            "(function(){try{var out='';" +
-                "if(window.rdrPageCount&&window.rdrCurrentPage)" +
-                "{var c=window.rdrPageCount();if(c>0)out=(window.rdrCurrentPage()+1)+'/'+c;}" +
-                "out+='|';if(window.rdrPagerState)out+=window.rdrPagerState();" +
-                "out+='|';if(window.__rdrPagerError)out+=window.__rdrPagerError;" +
-                "return out;}catch(e){return '';}})();"
-        ) { result ->
+        // The payload also carries the text anchor, so this one
+        // eval replaces the old indicator + anchor pair.
+        wv.evaluateJavascript("$PAGED_PAYLOAD_JS;") { result ->
             val clean = result?.trim()?.trim { it == '"' } ?: ""
-            val parts = clean.split("|")
-            if (parts.size == 3) {
-                val state = parts[1]
-                if (state == "torn") {
-                    // Same handling as onPagerError, without depending
-                    // on the bridge: torn document, no page numbers,
-                    // no building pill, reason kept for the dialog and
-                    // for the failure notice.
-                    pagerTornDown = true
-                    pagedPage = 0
-                    pagedPageCount = 0
-                    pagerBuilding = false
-                    if (parts[2].isNotEmpty()) lastPagerError = parts[2]
-                    return@evaluateJavascript
-                }
-                if (state == "building") {
-                    // Same final-only rule as report(): while the
-                    // pager is still building, rdrPageCount is a
-                    // growing partial total, not the chapter's page
-                    // count — adopting it would hand the pill (and
-                    // the bookmark fraction below) a climbing total.
-                    // The finished build reports the true total
-                    // through onPagerReport; the "preparing" pill
-                    // stays until then.
-                    return@evaluateJavascript
-                }
-                val nums = parts[0].split("/")
-                if (nums.size == 2) {
-                    val p = nums[0].toIntOrNull()
-                    val total = nums[1].toIntOrNull()
-                    if (p != null && total != null && total > 0 && p in 1..total) {
-                        pagedPage = p
-                        pagedPageCount = total
-                        // First real page count = pager ready: the
-                        // "preparing" pill gives way to the page pill.
-                        pagerBuilding = false
-                    }
-                }
-            }
+            applyPagedPayload(clean)
         }
     }
+
+    
 
     /**
      * Reads the current paged page's text-point anchor ("li:tok") from
@@ -1676,10 +1774,21 @@ fun ReaderScreen(
      * the saved anchor is never more than a few pages stale. A torn
      * or not-yet-built pager returns '' and is ignored.
      */
-    fun refreshPagedAnchor() {
+    fun refreshPagedAnchor(pageHint: Int = -1) {
         val wv = webView ?: return
         val v = vm ?: return
         if (v.readingMode != ReadingMode.PAGED_HORIZONTAL) return
+        // The turn payload / indicator query already fetched this
+        // page's anchor moments ago (onPagerReport fires from the
+        // same show()): don't eval again for the same page.
+        val nowMs = android.os.SystemClock.uptimeMillis()
+        if (pageHint > 0 && pageHint.toLong() == pagedAnchorStamp[0] &&
+            nowMs - pagedAnchorStamp[1] < 400
+        ) return
+        if (pageHint > 0) {
+            pagedAnchorStamp[0] = pageHint.toLong()
+            pagedAnchorStamp[1] = nowMs
+        }
         wv.evaluateJavascript(
             "(function(){try{return window.rdrCurrentAnchor ? window.rdrCurrentAnchor() : '';}catch(e){return '';}})();"
         ) { result ->
@@ -1689,6 +1798,67 @@ fun ReaderScreen(
                 scope.launch { vv.notePagedAnchor(anchor) }
             }
         }
+    }
+
+    /**
+     * Applies the pending settings (or, with none pending, the
+     * ViewModel's) to the live document in ONE JS eval — no
+     * document reload per stepper tap. The values shown are
+     * pending ?: ViewModel, so the document tracks every tap
+     * while persistence is debounced (see [scheduleSettingsFlush]).
+     */
+    fun liveApplySettings(v: ReaderViewModel) {
+        val wv = webView ?: return
+        wv.evaluateJavascript(
+            HtmlBuilder.liveSettingsJs(
+                spacingCss = HtmlBuilder.spacingCss(
+                    pendingSettings.lineHeight ?: v.lineHeight,
+                    pendingSettings.sideMargin ?: v.sideMargin,
+                    pendingSettings.paragraphSpacing ?: v.paragraphSpacing
+                ),
+                pagedCss = HtmlBuilder.pagedCss(
+                    pendingSettings.sideMargin ?: v.sideMargin
+                ),
+                fontSizePx = pendingSettings.fontSize ?: v.fontSize,
+                docGen = v.docGen
+            ),
+            null
+        )
+    }
+
+    /**
+     * Debounced persistence for settings taps: 450ms after the
+     * last tap, the final values go through the ViewModel (Room
+     * write + HTML patch + docGen bump) and the live document is
+     * re-synced to the new generation/settings in one eval —
+     * still no reload. Closing inside the window flushes from
+     * closeReader/DisposableEffect instead.
+     */
+    fun scheduleSettingsFlush(v: ReaderViewModel) {
+        pendingSettings.job?.cancel()
+        pendingSettings.job = scope.launch {
+            delay(450)
+            pendingSettings.flush(v)
+            // Re-sync: docGen moved during flush, and a chapter
+            // jump inside the window loaded a document built from
+            // the pre-tap settings — this reapplies the final
+            // values either way.
+            if (vm === v) {
+                liveApplySettings(v)
+                rev++
+            }
+        }
+    }
+
+    /** One settings change: record pending, apply live, debounce persist. */
+    fun applySettingsChange(v: ReaderViewModel) {
+        // Settings taps count as activity for the paginator gate:
+        // the flush changes the layout fingerprint and restarts
+        // the pass, which must not compete with further taps.
+        readerActivity[0] = android.os.SystemClock.uptimeMillis()
+        liveApplySettings(v)
+        scheduleSettingsFlush(v)
+        rev++
     }
 
     /**
@@ -1948,6 +2118,14 @@ fun ReaderScreen(
                 // gets rejected — desyncing the ViewModel window from the
                 // DOM (the "can't advance after drawer select" bug).
                 if (gen != v.docGen) return@launch
+                // User-activity stamp for the background
+                // paginator's idle gate: only a real scrollTop
+                // change counts (the 1s geometry resend must not
+                // starve the pass forever).
+                if (t.toLong() != readerActivity[1]) {
+                    readerActivity[1] = t.toLong()
+                    readerActivity[0] = android.os.SystemClock.uptimeMillis()
+                }
                 // A scroll dismisses the footnote bubble (Moon+
                 // Reader: any touch on the page hides the popup).
                 // Only a scrollTop change counts: a height-only
@@ -2045,6 +2223,9 @@ fun ReaderScreen(
             // of page-pill numbers. A report also proves the pager
             // is alive, so it clears the building flag.
             onPagerReport = { page, total ->
+                // A page report is a turn (tap/drag/programmatic):
+                // stamp activity for the paginator idle gate.
+                readerActivity[0] = android.os.SystemClock.uptimeMillis()
                 scope.launch {
                     if (total > 0 && page in 1..total) {
                         if (pagedPage != page || pagedPageCount != total) {
@@ -2060,7 +2241,7 @@ fun ReaderScreen(
                         // at the chapter-open page and a settings
                         // reload restored to page 1 instead of the
                         // page being read.
-                        refreshPagedAnchor()
+                        refreshPagedAnchor(page)
                         // Book-wide page count: every adopted report
                         // is a FINAL total now (the pager reports
                         // total 0 while building), so it is safe to
@@ -2164,7 +2345,12 @@ fun ReaderScreen(
                     sectionTracker.lastReported = pos
                     verticalSection = pos
                     val now = System.currentTimeMillis()
-                    if (now - sectionTracker.lastSaveMs >= 500) {
+                    // The reporter's periodic resend of the SAME
+                    // position must not write DataStore every time
+                    // (fan-out to every collector while idle).
+                    if (pos != sectionTracker.saved &&
+                        now - sectionTracker.lastSaveMs >= 500
+                    ) {
                         sectionTracker.lastSaveMs = now
                         sectionTracker.saved = pos
                         runCatching { extrasStore.setSectionPosition(bookId, ci, frac) }
@@ -2265,25 +2451,21 @@ fun ReaderScreen(
         }
     }
 
+    // Forward reference: handleTurnResult retries via turnPage,
+    // which is declared below it (local funs are not hoisted).
+    lateinit var turnPageRef: (ReaderViewModel, Boolean, Int) -> Unit
+
     /**
-     * Horizontal page turn (paged mode). Asks the page to turn via
-     * `rdrTurn`; at the chapter edges it moves to the adjacent chapter
-     * instead (like a manga reader).
-     *
-     * A 'busy' answer (pagination still building, or mid-animation) is
-     * RETRIED, not dropped: a dropped turn was exactly the "swipe does
-     * nothing / the next page never arrives" symptom. Retries stop
-     * after 10 attempts (~3s) and only run while this same ViewModel
-     * is still live, so a chapter jump in between can't turn a page
-     * in the new chapter by accident.
+     * Shared turn-result handling for programmatic turns
+     * ([turnPage]) and fast-path tap turns (ReaderWebView's
+     * hit-test eval): [payload] is
+     * "result|page/total|state|error|anchor".
      */
-    fun turnPage(v: ReaderViewModel, forward: Boolean, attempt: Int = 0) {
-        val wv = webView ?: run {
-            Log.d("NovelfaPager", "turnPage dropped webView=null forward=$forward")
-            return
-        }
-        wv.evaluateJavascript("rdrTurn(${if (forward) 1 else -1})") { result ->
-            val r = result?.trim()?.trim { it == '"' }
+    fun handleTurnResult(
+        v: ReaderViewModel, forward: Boolean, attempt: Int, payload: String
+    ) {
+            val r = payload.substringBefore('|')
+            val rest = payload.substringAfter('|', "")
             // Diagnostic: one line per turn attempt (attempt>0 only on
             // busy retries, so a healthy turn logs exactly once).
             Log.d("NovelfaPager", "turnPage forward=$forward attempt=$attempt rdrTurn=$r")
@@ -2313,9 +2495,9 @@ fun ReaderScreen(
                 val alreadyReloaded = pagerReloadTriedIndex == v.index
                 recoverPagerTurn()
                 if (alreadyReloaded) fallbackScrollPage(v, forward)
-                return@evaluateJavascript
+                return
             }
-            if (r == null) {
+            if (r == "missing" || r.isEmpty()) {
                 // rdrTurn itself is missing. While the document is
                 // still loading that is EXPECTED (its scripts have not
                 // run yet): wait like a 'busy' turn instead of
@@ -2329,7 +2511,7 @@ fun ReaderScreen(
                     Log.d("NovelfaPager", "turnPage rdrTurn missing while loading -> wait attempt=$attempt")
                     scope.launch {
                         delay(300)
-                        if (vm === v) turnPage(v, forward, attempt + 1)
+                        if (vm === v) turnPageRef(v, forward, attempt + 1)
                     }
                 } else {
                     // Same spent-reload rule as 'torn': a loaded
@@ -2350,35 +2532,33 @@ fun ReaderScreen(
                     recoverPagerTurn()
                     if (alreadyReloaded) fallbackScrollPage(v, forward)
                 }
-                return@evaluateJavascript
+                return
             }
             if (r == "busy") {
                 if (attempt < 10) {
                     scope.launch {
                         delay(300)
-                        if (vm === v) turnPage(v, forward, attempt + 1)
+                        if (vm === v) turnPageRef(v, forward, attempt + 1)
                     }
                 } else if (attempt < 30) {
-                    // Past the first window, ask the pager what it is
-                    // doing before deciding: a chapter that is merely
-                    // still BUILDING (slow chapter, late images) must
-                    // never be reloaded — reloading restarts the build
-                    // and shows a bogus failure. Keep waiting for it
-                    // (the "preparing" pill is visible meanwhile); only
-                    // a non-building pager earns recovery.
-                    wv.evaluateJavascript(
-                        "(function(){try{return window.rdrPagerState ? window.rdrPagerState() : '';}catch(e){return '';}})();"
-                    ) { stateResult ->
-                        val state = stateResult?.trim()?.trim { it == '"' } ?: ""
-                        scope.launch {
-                            delay(300)
-                            if (vm === v) {
-                                if (state == "building") {
-                                    turnPage(v, forward, attempt + 1)
-                                } else {
-                                    Log.w("NovelfaPager", "turnPage rdrTurn busy exhausted state=$state -> recover")
-                                    recoverPagerTurn()
-                                }
+                    // Past the first window, check what the pager
+                    // is doing before deciding (the state rode
+                    // along in the turn payload): a chapter that is
+                    // merely still BUILDING (slow chapter, late
+                    // images) must never be reloaded — reloading
+                    // restarts the build and shows a bogus failure.
+                    // Keep waiting for it (the "preparing" pill is
+                    // visible meanwhile); only a non-building pager
+                    // earns recovery.
+                    val state = rest.split("|").getOrNull(1) ?: ""
+                    scope.launch {
+                        delay(300)
+                        if (vm === v) {
+                            if (state == "building") {
+                                turnPageRef(v, forward, attempt + 1)
+                            } else {
+                                Log.w("NovelfaPager", "turnPage rdrTurn busy exhausted state=$state -> recover")
+                                recoverPagerTurn()
                             }
                         }
                     }
@@ -2389,13 +2569,13 @@ fun ReaderScreen(
                     // would only restart a slow build.
                     Log.w("NovelfaPager", "turnPage rdrTurn busy exhausted after long build -> drop")
                 }
-                return@evaluateJavascript
+                return
             }
             scope.launch {
                 val vv = vm ?: return@launch
                 if (r == "page") {
-                    refreshPagedIndicator()
-                    refreshPagedAnchor()
+                    // Indicator + anchor rode along in the payload.
+                    applyPagedPayload(rest)
                 } else if (r == "end" && forward && vv.index + 1 < vv.chapters.size) {
                     gotoChapter(vv, vv.index + 1)
                 } else if (r == "start" && !forward && vv.index > 0) {
@@ -2405,8 +2585,39 @@ fun ReaderScreen(
                     gotoChapter(vv, vv.index - 1)
                 }
             }
+    }
+
+    /**
+     * Horizontal page turn (paged mode). Asks the page to turn via
+     * `rdrTurn`; at the chapter edges it moves to the adjacent chapter
+     * instead (like a manga reader).
+     *
+     * A 'busy' answer (pagination still building, or mid-animation) is
+     * RETRIED, not dropped: a dropped turn was exactly the "swipe does
+     * nothing / the next page never arrives" symptom. Retries stop
+     * after 10 attempts (~3s) and only run while this same ViewModel
+     * is still live, so a chapter jump in between can't turn a page
+     * in the new chapter by accident.
+     */
+    fun turnPage(v: ReaderViewModel, forward: Boolean, attempt: Int = 0) {
+        val wv = webView ?: run {
+            Log.d("NovelfaPager", "turnPage dropped webView=null forward=$forward")
+            return
+        }
+        readerActivity[0] = android.os.SystemClock.uptimeMillis()
+        // One eval: turn + indicator/anchor/state payload (the old
+        // chain eval'd again for the indicator, again for the
+        // anchor, and onPagerReport eval'd for the anchor a
+        // second time).
+        wv.evaluateJavascript(pagedTurnJs(if (forward) 1 else -1)) { result ->
+            val payload = result?.trim()?.trim { it == '"' } ?: ""
+            handleTurnResult(v, forward, attempt, payload)
         }
     }
+
+    
+
+    turnPageRef = { v, forward, attempt -> turnPage(v, forward, attempt) }
 
     /**
      * Chapter-level jump (bottom-bar buttons, Windows btnPrevChapter /
@@ -2807,7 +3018,14 @@ fun ReaderScreen(
                     particlesAllowed(perfProfileOf(perfProfileRaw), lowRamDevice),
                 theme = readerParticleTheme,
                 light = readerThemeKey == "light",
-                lowEnd = particlesLowEnd
+                lowEnd = particlesLowEnd,
+                // The loaded document is opaque (theme bg baked
+                // into html/body) and sits over this layer: once a
+                // page is loaded the particles are invisible, so
+                // the 30fps draw pauses instead of burning frames
+                // under the WebView. They still show while the
+                // book loads.
+                visible = !pageLoaded
             )
 
         // Smart auto-scroll engine (upstream SmartWebBridge
@@ -3157,9 +3375,13 @@ fun ReaderScreen(
                                 )
                             }
                             Slider(
-                                value = smartBrightness.toFloat(),
-                                onValueChange = {
-                                    scope.launch { prefs.setSmartBrightness(it.roundToInt()) }
+                                value = (brightnessDraft ?: smartBrightness).toFloat(),
+                                onValueChange = { brightnessDraft = it.roundToInt() },
+                                onValueChangeFinished = {
+                                    val v = brightnessDraft
+                                    if (v != null && v != smartBrightness) {
+                                        scope.launch { prefs.setSmartBrightness(v) }
+                                    }
                                 },
                                 valueRange = 45f..100f,
                                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
@@ -3529,6 +3751,13 @@ fun ReaderScreen(
                         },
                         onPageFinished = {
                             pageLoaded = true
+                            // A settings tap still inside its
+                            // debounce window: the fresh document
+                            // was built from pre-tap values, so
+                            // reapply the pending ones live.
+                            if (pendingSettings.hasPending()) {
+                                vm?.let { liveApplySettings(it) }
+                            }
                             // Backward chapter jump in paged mode lands on
                             // the new chapter's last page (manga-reader
                             // behavior); forward jumps start at page one.
@@ -3720,6 +3949,30 @@ fun ReaderScreen(
                                 turnPage(v, forward = v.isEnglish)
                             }
                         },
+                        // Fast-path tap turn: plain outer-zone taps
+                        // turn inside the hit-test eval (one JS
+                        // round-trip). Disabled in fullscreen (a
+                        // tap only restores the chrome there) and
+                        // outside paged mode; those taps keep the
+                        // onTapLeftEdge/onTapRightEdge path above.
+                        // Left zone forward = RTL (see onTapLeftEdge).
+                        tapLeftForward = if (
+                            !fullscreenUi &&
+                            modeNow == ReadingMode.PAGED_HORIZONTAL && !pagerTornDown
+                        ) {
+                            !(vm?.isEnglish ?: false)
+                        } else null,
+                        onPagedTurnResult = { forward, payload ->
+                            chromeTick++
+                            readerActivity[0] =
+                                android.os.SystemClock.uptimeMillis()
+                            val v = vm
+                            if (v != null &&
+                                v.readingMode == ReadingMode.PAGED_HORIZONTAL
+                            ) {
+                                handleTurnResult(v, forward, 0, payload)
+                            }
+                        },
                         // Middle tap (both modes, native-viewer parity):
                         // toggles fullscreen — the top/bottom bars and
                         // the system bars hide or come back, exactly as
@@ -3737,7 +3990,7 @@ fun ReaderScreen(
                 // tint + dim over the page only, under the pill and
                 // the footnote bubble; touches pass through to the
                 // WebView below (a plain Box consumes nothing).
-                EyeCareOverlay(warmth = smartEyeWarmth, brightness = smartBrightness)
+                EyeCareOverlay(warmth = smartEyeWarmth, brightness = brightnessDraft ?: smartBrightness)
                 // Paged mode: ComicScreen-style page-move preview,
                 // text edition — a small "page X of Y" pill, so a turn
                 // is never a blind jump and a stuck pager (frozen
@@ -3998,12 +4251,17 @@ fun ReaderScreen(
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             } else {
-                                Column(
-                                    modifier = Modifier
-                                        .heightIn(max = 320.dp)
-                                        .verticalScroll(rememberScrollState())
+                                // Lazy: up to 500 result rows, only
+                                // the visible ones compose (the old
+                                // Column composed all 500 + their
+                                // annotated snippets up front).
+                                LazyColumn(
+                                    modifier = Modifier.heightIn(max = 320.dp)
                                 ) {
-                                    searchBookResults.forEach { result ->
+                                    items(
+                                        searchBookResults,
+                                        key = { it.chapter to it.matchIndex }
+                                    ) { result ->
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -4755,45 +5013,73 @@ fun ReaderScreen(
                             }
                         }
 
+                        // Settings steppers: live JS apply per tap,
+                        // debounced persistence, NO document reload
+                        // (see PendingReaderSettings). Displayed
+                        // values are pending ?: ViewModel.
                         stepperRow(
                             stringResource(R.string.reader_font_size),
-                            v.fontSize.toString().localizedDigits(faUi),
+                            (pendingSettings.fontSize ?: v.fontSize)
+                                .toString().localizedDigits(faUi),
                             onMinus = {
-                                scope.launch {
-                                    if (v.fontSize <= 10) snackbar.showSnackbar(fontMinMsg)
-                                    else { v.changeFontSize(-2); pageHtml = v.html; rev++ }
+                                val cur = pendingSettings.fontSize ?: v.fontSize
+                                if (cur <= 10) {
+                                    scope.launch { snackbar.showSnackbar(fontMinMsg) }
+                                } else {
+                                    pendingSettings.fontSize = cur - 2
+                                    applySettingsChange(v)
                                 }
                             },
                             onPlus = {
-                                scope.launch {
-                                    if (v.fontSize >= 72) snackbar.showSnackbar(fontMaxMsg)
-                                    else { v.changeFontSize(2); pageHtml = v.html; rev++ }
+                                val cur = pendingSettings.fontSize ?: v.fontSize
+                                if (cur >= 72) {
+                                    scope.launch { snackbar.showSnackbar(fontMaxMsg) }
+                                } else {
+                                    pendingSettings.fontSize = cur + 2
+                                    applySettingsChange(v)
                                 }
                             }
                         )
 
                         stepperRow(
                             stringResource(R.string.line_spacing),
-                            String.format(Locale.US, "%.1f", v.lineHeight).localizedDigits(faUi),
+                            String.format(
+                                Locale.US, "%.1f",
+                                pendingSettings.lineHeight ?: v.lineHeight
+                            ).localizedDigits(faUi),
                             onMinus = {
-                                scope.launch { v.applySpacing((v.lineHeight - 0.1).coerceIn(1.2, 3.0), v.sideMargin, v.paragraphSpacing
-                                ); webView?.updateSpacingJs(v.spacingCss()); webView?.updatePagedStyleJs(v.pagedCss()); pageHtml = v.html; rev++ }
+                                pendingSettings.lineHeight =
+                                    ((pendingSettings.lineHeight ?: v.lineHeight) - 0.1)
+                                        .coerceIn(1.2, 3.0)
+                                applySettingsChange(v)
                             },
                             onPlus = {
-                                scope.launch { v.applySpacing((v.lineHeight + 0.1).coerceIn(1.2, 3.0), v.sideMargin, v.paragraphSpacing
-                                ); webView?.updateSpacingJs(v.spacingCss()); webView?.updatePagedStyleJs(v.pagedCss()); pageHtml = v.html; rev++ }
+                                pendingSettings.lineHeight =
+                                    ((pendingSettings.lineHeight ?: v.lineHeight) + 0.1)
+                                        .coerceIn(1.2, 3.0)
+                                applySettingsChange(v)
                             }
                         )
 
                         stepperRow(
                             stringResource(R.string.paragraph_spacing),
-                            String.format(Locale.US, "%.1f", v.paragraphSpacing)
-                                .localizedDigits(faUi),
+                            String.format(
+                                Locale.US, "%.1f",
+                                pendingSettings.paragraphSpacing ?: v.paragraphSpacing
+                            ).localizedDigits(faUi),
                             onMinus = {
-                                scope.launch { v.applySpacing(v.lineHeight, v.sideMargin, (v.paragraphSpacing - 0.1).coerceIn(0.0, 2.5)); webView?.updateSpacingJs(v.spacingCss()); webView?.updatePagedStyleJs(v.pagedCss()); pageHtml = v.html; rev++ }
+                                pendingSettings.paragraphSpacing =
+                                    ((pendingSettings.paragraphSpacing
+                                        ?: v.paragraphSpacing) - 0.1)
+                                        .coerceIn(0.0, 2.5)
+                                applySettingsChange(v)
                             },
                             onPlus = {
-                                scope.launch { v.applySpacing(v.lineHeight, v.sideMargin, (v.paragraphSpacing + 0.1).coerceIn(0.0, 2.5)); webView?.updateSpacingJs(v.spacingCss()); webView?.updatePagedStyleJs(v.pagedCss()); pageHtml = v.html; rev++ }
+                                pendingSettings.paragraphSpacing =
+                                    ((pendingSettings.paragraphSpacing
+                                        ?: v.paragraphSpacing) + 0.1)
+                                        .coerceIn(0.0, 2.5)
+                                applySettingsChange(v)
                             }
                         )
 
@@ -4883,23 +5169,28 @@ fun ReaderScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             Switch(
-                                checked = v.sideMargin > 0,
+                                checked = (pendingSettings.sideMargin
+                                    ?: v.sideMargin) > 0,
                                 onCheckedChange = { on ->
                                     if (on) {
-                                        scope.launch { v.applySpacing(v.lineHeight, lastMargin, v.paragraphSpacing
-                                        ); webView?.updateSpacingJs(v.spacingCss()); webView?.updatePagedStyleJs(v.pagedCss()); pageHtml = v.html; rev++ }
+                                        pendingSettings.sideMargin = lastMargin
                                     } else {
-                                        if (v.sideMargin > 0) lastMargin = v.sideMargin
-                                        scope.launch { v.applySpacing(v.lineHeight, 0, v.paragraphSpacing
-                                        ); webView?.updateSpacingJs(v.spacingCss()); webView?.updatePagedStyleJs(v.pagedCss()); pageHtml = v.html; rev++ }
+                                        val cur = pendingSettings.sideMargin
+                                            ?: v.sideMargin
+                                        if (cur > 0) lastMargin = cur
+                                        pendingSettings.sideMargin = 0
                                     }
+                                    applySettingsChange(v)
                                 }
                             )
                         }
 
                         TextButton(
                             onClick = {
-                                scope.launch { v.applySpacing(1.8, 24, 0.0); webView?.updateSpacingJs(v.spacingCss()); webView?.updatePagedStyleJs(v.pagedCss()); pageHtml = v.html; rev++ }
+                                pendingSettings.lineHeight = 1.8
+                                pendingSettings.sideMargin = 24
+                                pendingSettings.paragraphSpacing = 0.0
+                                applySettingsChange(v)
                             },
                             modifier = Modifier.align(Alignment.End)
                         ) {
@@ -4917,48 +5208,45 @@ fun ReaderScreen(
             @Suppress("UNUSED_EXPRESSION")
             rev
             SpacingDialog(
-                lineHeight = v.lineHeight.toFloat(),
-                sideMargin = v.sideMargin,
-                paragraphSpacing = v.paragraphSpacing.toFloat(),
+                lineHeight = (pendingSettings.lineHeight ?: v.lineHeight).toFloat(),
+                sideMargin = pendingSettings.sideMargin ?: v.sideMargin,
+                paragraphSpacing = (pendingSettings.paragraphSpacing
+                    ?: v.paragraphSpacing).toFloat(),
                 footnotePopup = v.footnotePopup,
                 onDismiss = { spacingOpen = false },
                 onApply = { lh, margin, para, footnote ->
-                    scope.launch {
-                        try {
-                            v.applySpacing(lh.toDouble(), margin, para.toDouble())
-                            if (footnote != v.footnotePopup) {
-                                // The document carries the footnote
-                                // flag, so a change needs a rebuild;
-                                // reloadForSettings restores position.
+                    pendingSettings.lineHeight = lh.toDouble()
+                    pendingSettings.sideMargin = margin
+                    pendingSettings.paragraphSpacing = para.toDouble()
+                    if (footnote != v.footnotePopup) {
+                        // The document carries the footnote
+                        // flag, so a change needs a rebuild;
+                        // reloadForSettings restores position.
+                        // Flush first so the rebuild carries the
+                        // new spacing too.
+                        scope.launch {
+                            try {
+                                pendingSettings.flush(v)
                                 applyFootnoteDisplay(v, footnote)
-                            } else {
-                                webView?.updateSpacingJs(v.spacingCss())
-                                webView?.updatePagedStyleJs(v.pagedCss())
-                                pageHtml = v.html
-                                rev++
+                            } finally {
+                                spacingOpen = false
                             }
-                        } finally {
-                            // A DB failure must not leave the dialog stuck open.
-                            spacingOpen = false
                         }
+                    } else {
+                        applySettingsChange(v)
+                        spacingOpen = false
                     }
                 },
                 onReset = {
-                    scope.launch {
-                        try {
-                            v.applySpacing(1.8, 24, 0.0)
-                            // A spacing reset must not touch the footnote
-                            // mode: it used to silently turn the popup
-                            // off (and persist "navigate"), which looked
-                            // exactly like "the popup stopped working".
-                            webView?.updateSpacingJs(v.spacingCss())
-                            webView?.updatePagedStyleJs(v.pagedCss())
-                            pageHtml = v.html
-                            rev++
-                        } finally {
-                            spacingOpen = false
-                        }
-                    }
+                    // A spacing reset must not touch the footnote
+                    // mode: it used to silently turn the popup
+                    // off (and persist "navigate"), which looked
+                    // exactly like "the popup stopped working".
+                    pendingSettings.lineHeight = 1.8
+                    pendingSettings.sideMargin = 24
+                    pendingSettings.paragraphSpacing = 0.0
+                    applySettingsChange(v)
+                    spacingOpen = false
                 }
             )
         }

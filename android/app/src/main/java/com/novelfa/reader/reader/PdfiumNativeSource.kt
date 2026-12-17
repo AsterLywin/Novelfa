@@ -110,8 +110,13 @@ internal class PdfiumNativeSource(
     // Probed page sizes, kept for the source's life (see
     // PageSizeCache in PdfNativeReader.kt): a revisit reads
     // the size from here instead of re-opening the page
-    // under PdfiumLock, where it queued behind renders.
+    // on the Pdfium gate, where it queued behind renders.
     private val pageSizeCache = PageSizeCache()
+
+    // Bounded thumbnail LRU (see ThumbnailCache): drawer/grid
+    // cells acquire/release instead of re-rendering per compose
+    // and queueing on the Pdfium gate ahead of the visible page.
+    private val thumbCache = ThumbnailCache()
 
     override val pageCount: Int
     override val chapters: List<CbzChapter>
@@ -136,7 +141,7 @@ internal class PdfiumNativeSource(
         // of scope when init returns and is never stored.
         val passwordString = password?.let { String(it) }
         try {
-            synchronized(PdfiumLock) {
+            PdfiumGate.run(PdfiumPriority.NORMAL) {
                 openedDoc = if (passwordString != null) {
                     core.newDocument(pfd, passwordString)
                 } else {
@@ -159,7 +164,7 @@ internal class PdfiumNativeSource(
             val partial = openedDoc
             if (partial != null) {
                 runCatching {
-                    synchronized(PdfiumLock) { core.closeDocument(partial) }
+                    PdfiumGate.run(PdfiumPriority.HIGH) { core.closeDocument(partial) }
                 }
             }
             // An open exception (not just 0 pages) still
@@ -201,12 +206,32 @@ internal class PdfiumNativeSource(
         }
     }
 
-    override fun renderPage(index: Int, targetWidthPx: Int): Bitmap {
+    override fun renderPage(index: Int, targetWidthPx: Int): Bitmap =
+        renderPageAt(index, targetWidthPx, PdfiumPriority.HIGH) { false }
+            ?: throw IllegalStateException("PDFium document is closed")
+
+    /**
+     * One render at a gate [priority]: the visible page is
+     * HIGH, thumbnails are LOW with a stale check, so a queued
+     * thumbnail can never delay the page being read and a
+     * scrubbed-past thumbnail is dropped before it renders.
+     * Null only when [isStale] dropped the task.
+     */
+    private fun renderPageAt(
+        index: Int,
+        targetWidthPx: Int,
+        priority: PdfiumPriority,
+        isStale: () -> Boolean
+    ): Bitmap? {
         if (closed) throw IllegalStateException("PDFium document is closed")
         if (index < 0 || index >= pageCount) {
             throw IndexOutOfBoundsException("PDF page $index out of range")
         }
-        return synchronized(PdfiumLock) {
+        return PdfiumGate.runCancellable(
+            priority,
+            { closed || isStale() },
+            null
+        ) {
             if (closed) throw IllegalStateException("PDFium document is closed")
             val document = doc
                 ?: throw IllegalStateException("PDFium document is closed")
@@ -240,8 +265,28 @@ internal class PdfiumNativeSource(
     override fun thumbnail(index: Int, targetWidthPx: Int): Bitmap? {
         // PDFium renders at the requested width, so a small
         // request IS a cheap thumbnail — no sampling dance
-        // needed (unlike CBZ, which decodes pixels).
-        return runCatching { renderPage(index, targetWidthPx) }.getOrNull()
+        // needed (unlike CBZ, which decodes pixels). LOW
+        // priority: it queues behind visible renders.
+        return runCatching {
+            renderPageAt(index, targetWidthPx, PdfiumPriority.LOW) { false }
+        }.getOrNull()
+    }
+
+    override fun acquireThumbnail(
+        index: Int,
+        targetWidthPx: Int,
+        isStale: () -> Boolean
+    ): Bitmap? {
+        thumbCache.acquire(index, targetWidthPx)?.let { return it }
+        if (isStale() || closed) return null
+        val rendered = runCatching {
+            renderPageAt(index, targetWidthPx, PdfiumPriority.LOW, isStale)
+        }.getOrNull() ?: return null
+        return thumbCache.put(index, targetWidthPx, rendered)
+    }
+
+    override fun releaseThumbnail(bitmap: Bitmap) {
+        thumbCache.release(bitmap)
     }
 
     /**
@@ -264,16 +309,34 @@ internal class PdfiumNativeSource(
     override fun pageSizeProbeCheap(index: Int): Boolean =
         !closed && index in 0 until pageCount
 
-    override fun nativePageSize(index: Int): Pair<Int, Int>? {
+    override fun nativePageSize(index: Int): Pair<Int, Int>? =
+        nativePageSizeAt(index, PdfiumPriority.NORMAL) { false }
+
+    override fun nativePageSizePrefetch(
+        index: Int,
+        isStale: () -> Boolean
+    ): Pair<Int, Int>? =
+        nativePageSizeAt(index, PdfiumPriority.LOW, isStale)
+
+    private fun nativePageSizeAt(
+        index: Int,
+        priority: PdfiumPriority,
+        isStale: () -> Boolean
+    ): Pair<Int, Int>? {
         pageSizeCache.get(index)?.let { return it }
         if (closed || index < 0 || index >= pageCount) return null
-        return synchronized(PdfiumLock) {
-            // Re-check under the lock: a concurrent probe of
-            // the same page (item + prefetch) serialized on
-            // PdfiumLock, and the loser must not probe again.
-            pageSizeCache.get(index)?.let { return@synchronized it }
-            if (closed) return@synchronized null
-            val document = doc ?: return@synchronized null
+        if (isStale()) return null
+        return PdfiumGate.runCancellable(
+            priority,
+            { closed || isStale() },
+            null
+        ) {
+            // Re-check inside the gate: a concurrent probe of
+            // the same page (item + prefetch) serialized here,
+            // and the loser must not probe again.
+            pageSizeCache.get(index)?.let { return@runCancellable it }
+            if (closed) return@runCancellable null
+            val document = doc ?: return@runCancellable null
             val size = runCatching {
                 ensurePageOpen(document, index)
                 val widthPt = core.getPageWidthPoint(document, index)
@@ -291,8 +354,14 @@ internal class PdfiumNativeSource(
         if (!PdfiumText.available) return 0
         if (index < 0 || index >= pageCount) return 0
         val path = pdfFile?.absolutePath ?: return 0
-        val text = synchronized(PdfiumLock) {
-            if (closed) return@synchronized null
+        // LOW: XP word counting is background work and must
+        // never queue ahead of the visible page render.
+        val text = PdfiumGate.runCancellable(
+            PdfiumPriority.LOW,
+            { closed },
+            null
+        ) {
+            if (closed) return@runCancellable null
             val bridge = bridgeDoc.takeIf { it != 0L } ?: runCatching {
                 PdfiumText.openDocument(
                     path,
@@ -300,7 +369,7 @@ internal class PdfiumNativeSource(
                 )
             }.getOrNull()?.also { handle ->
                 if (handle != 0L) bridgeDoc = handle
-            }?.takeIf { it != 0L } ?: return@synchronized null
+            }?.takeIf { it != 0L } ?: return@runCancellable null
             runCatching { PdfiumText.pageText(bridge, index) }.getOrNull()
         } ?: return 0
         return text.splitToSequence(' ', '\n', '\r', '\t')
@@ -308,8 +377,9 @@ internal class PdfiumNativeSource(
     }
 
     override fun close() {
-        synchronized(PdfiumLock) {
-            if (closed) return
+        thumbCache.close()
+        PdfiumGate.run(PdfiumPriority.HIGH) {
+            if (closed) return@run
             closed = true
             val bridge = bridgeDoc.also { bridgeDoc = 0L }
             if (bridge != 0L) {

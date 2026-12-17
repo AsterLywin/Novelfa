@@ -1,6 +1,7 @@
 package com.novelfa.reader.reader
 
 import android.content.ContentValues
+import android.graphics.Bitmap
 import android.content.Context
 import android.net.Uri
 import android.provider.MediaStore
@@ -123,12 +124,41 @@ object ImageSaver {
 
     /** Saves [target] to Pictures/Novelfa. Returns the name actually used. */
     suspend fun saveToGallery(context: Context, target: ImageSaveTarget): Result<String> =
+        saveStreamToGallery(context, target.displayName, target.mime) { out ->
+            writeTo(out, target)
+        }
+
+    /**
+     * Saves [bitmap] as PNG to Pictures/Novelfa, compressing
+     * straight into the MediaStore stream. The capture/crop
+     * paths used to compress into a ByteArrayOutputStream and
+     * then copy it with toByteArray() — two full PNG copies
+     * held beside a bitmap that can be tens of megapixels.
+     * The caller keeps ownership of [bitmap].
+     */
+    suspend fun saveBitmapToGallery(
+        context: Context,
+        displayName: String,
+        bitmap: Bitmap
+    ): Result<String> =
+        saveStreamToGallery(context, displayName, "image/png") { out ->
+            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                throw IllegalStateException("PNG compress failed")
+            }
+        }
+
+    private suspend fun saveStreamToGallery(
+        context: Context,
+        displayName: String,
+        mime: String,
+        write: (OutputStream) -> Unit
+    ): Result<String> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val name = freeName(context, target.displayName)
+                val name = freeName(context, displayName)
                 val values = ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, name)
-                    put(MediaStore.Images.Media.MIME_TYPE, target.mime)
+                    put(MediaStore.Images.Media.MIME_TYPE, mime)
                     put(MediaStore.Images.Media.RELATIVE_PATH, FOLDER)
                     put(MediaStore.Images.Media.IS_PENDING, 1)
                 }
@@ -138,7 +168,7 @@ object ImageSaver {
                 ) ?: throw IllegalStateException("MediaStore insert returned null")
                 try {
                     resolver.openOutputStream(uri)?.use { out ->
-                        writeTo(out, target)
+                        write(out)
                     } ?: throw IllegalStateException("Could not open gallery output")
                 } catch (e: Exception) {
                     runCatching { resolver.delete(uri, null, null) }

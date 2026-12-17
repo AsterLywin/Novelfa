@@ -51,6 +51,7 @@ import androidx.compose.material3.TextButton
 import com.novelfa.reader.domain.localizedDigits
 import com.novelfa.reader.domain.rememberPersianUi
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -97,6 +98,9 @@ import com.novelfa.reader.theme.AppIcon
 import com.novelfa.reader.theme.AppIconKind
 import com.novelfa.reader.theme.StarRow
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.material3.CardDefaults
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.PaddingValues
@@ -117,15 +121,50 @@ import com.novelfa.reader.theme.StitchStrip
  * recomposes the card, since the path string alone never
  * changes on an in-place replacement.
  */
+// Process-wide cover signatures (path -> "mtime-length"). The
+// stat trio (isFile + lastModified + length) used to run on the
+// main thread for every card on every recomposition, and a fresh
+// ImageRequest was built each time, so Coil re-checked its cache
+// per frame of scroll. Now: a path is statted synchronously at
+// most once per process (first card entry), the request is
+// remembered, and each card entry re-verifies the signature on IO
+// — so a cover replaced in place (backfill) is still picked up
+// when the card next enters composition, exactly the refresh the
+// per-recomposition stat used to provide.
+private val coverSignatureCache = ConcurrentHashMap<String, String>()
+
+private fun statCoverSignature(coverPath: String): String =
+    File(coverPath).takeIf { it.isFile }
+        ?.let { "${it.lastModified()}-${it.length()}" } ?: ""
+
 @Composable
 private fun coverImageRequest(coverPath: String?): ImageRequest {
-    val signature = coverPath?.let { File(it) }
-        ?.takeIf { it.isFile }?.let { "${it.lastModified()}-${it.length()}" } ?: ""
-    return ImageRequest.Builder(LocalContext.current)
-        .data(coverPath)
-        .memoryCacheKey("cover-$coverPath-$signature")
-        .diskCacheKey("cover-$coverPath-$signature")
-        .build()
+    var signature by remember(coverPath) {
+        mutableStateOf(
+            coverPath?.let { path ->
+                coverSignatureCache[path] ?: statCoverSignature(path).also { sig ->
+                    if (coverSignatureCache.size > 2048) coverSignatureCache.clear()
+                    coverSignatureCache[path] = sig
+                }
+            } ?: ""
+        )
+    }
+    LaunchedEffect(coverPath) {
+        val path = coverPath ?: return@LaunchedEffect
+        val fresh = withContext(Dispatchers.IO) { statCoverSignature(path) }
+        if (fresh != signature) {
+            coverSignatureCache[path] = fresh
+            signature = fresh
+        }
+    }
+    val context = LocalContext.current
+    return remember(coverPath, signature, context) {
+        ImageRequest.Builder(context)
+            .data(coverPath)
+            .memoryCacheKey("cover-$coverPath-$signature")
+            .diskCacheKey("cover-$coverPath-$signature")
+            .build()
+    }
 }
 
 internal fun LazyGridScope.libraryHeaderSpan(
@@ -558,8 +597,15 @@ private fun ProfileHeader(
                     .clickable(onClick = onAvatarClick),
                 contentAlignment = Alignment.Center
             ) {
-                val avatarFile = avatarPath.takeIf { it.isNotBlank() }?.let { File(it) }
-                if (avatarFile != null && avatarFile.isFile) {
+                // Signature is the version stamp: keying the stat
+                // and the request on it re-checks exactly when a
+                // re-pick/restore rewrote the file, not per frame.
+                val avatarFile = remember(avatarPath, avatarSignature) {
+                    avatarPath.takeIf { it.isNotBlank() }?.let { File(it) }
+                        ?.takeIf { it.isFile }
+                }
+                if (avatarFile != null) {
+                    val avatarContext = LocalContext.current
                     AsyncImage(
                         // Cache-busting request: the avatar file is
                         // overwritten in place on every pick, so a
@@ -568,11 +614,13 @@ private fun ProfileHeader(
                         // changes on every rewrite, forcing a fresh
                         // load; it also recomposes this header, since
                         // the path string alone never changes.
-                        model = ImageRequest.Builder(LocalContext.current)
-                            .data(avatarFile)
-                            .memoryCacheKey("avatar-$avatarSignature")
-                            .diskCacheKey("avatar-$avatarSignature")
-                            .build(),
+                        model = remember(avatarFile, avatarSignature) {
+                            ImageRequest.Builder(avatarContext)
+                                .data(avatarFile)
+                                .memoryCacheKey("avatar-$avatarSignature")
+                                .diskCacheKey("avatar-$avatarSignature")
+                                .build()
+                        },
                         // An undecodable file used to render a blank
                         // circle; fall back to the default logo instead.
                         error = painterResource(id = R.drawable.app_logo),

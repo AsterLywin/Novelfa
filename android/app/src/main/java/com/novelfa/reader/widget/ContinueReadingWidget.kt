@@ -15,6 +15,9 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.util.SizeF
 import android.view.View
 import android.widget.RemoteViews
@@ -50,15 +53,48 @@ class ContinueReadingWidget : AppWidgetProvider() {
 
     override fun onAppWidgetOptionsChanged(
         context: Context, manager: AppWidgetManager, id: Int, options: Bundle
-    ) = refresh(context, manager, intArrayOf(id))
+    ) = refresh(context, manager, intArrayOf(id), force = true)
 
-    private fun refresh(context: Context, manager: AppWidgetManager, ids: IntArray) {
+    override fun onDeleted(context: Context, ids: IntArray) {
+        synchronized(stateLock) { appliedIds.removeAll(ids.toSet()) }
+    }
+
+    private fun refresh(
+        context: Context,
+        manager: AppWidgetManager,
+        ids: IntArray,
+        force: Boolean = false
+    ) {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val data = load(context)
-                ids.forEach { id ->
-                    manager.updateAppWidget(id, viewsFor(context, manager, id, data))
+                // MainActivity.onStop requests an update on EVERY
+                // stop (picker, share sheet, rotation...). When
+                // nothing the widget shows has changed and every
+                // target already displays it, skip the cover
+                // decodes, RemoteViews builds and launcher IPC
+                // entirely. Resize (force), a newly placed widget
+                // (id not in appliedIds) and process death (empty
+                // state) always apply.
+                val signature = signatureOf(data)
+                val unchanged = synchronized(stateLock) {
+                    !force && signature == lastSignature &&
+                        appliedIds.containsAll(ids.toList())
+                }
+                if (!unchanged) {
+                    val withCovers = data.copy(
+                        covers = data.recent.map { cover(it) }
+                    )
+                    ids.forEach { id ->
+                        manager.updateAppWidget(
+                            id, viewsFor(context, manager, id, withCovers)
+                        )
+                    }
+                    synchronized(stateLock) {
+                        lastSignature = signature
+                        appliedIds.addAll(ids.toList())
+                    }
                 }
             } finally {
                 pending.finish()
@@ -66,21 +102,85 @@ class ContinueReadingWidget : AppWidgetProvider() {
         }
     }
 
-    private class Data(
+    private data class Data(
         val recent: List<Book>,
         val todayMin: Int,
         val goalMin: Int,
         val weekMin: Int,
         val streak: Int,
         val rankName: String,
-        val fa: Boolean
+        val fa: Boolean,
+        // Decoded once per applied update, parallel to recent:
+        // the size variants used to re-decode the first book's
+        // cover for small+medium+wide+tall+tall (7 decodes with
+        // wide's other two) on every single update.
+        val covers: List<Bitmap?> = emptyList()
     )
+
+    private fun signatureOf(d: Data): String = buildString {
+        for (book in d.recent) {
+            append(book.id).append('|').append(book.title).append('|')
+                .append(book.coverPath).append('|')
+                .append(progressPercent(book).toInt()).append('|')
+                .append(book.lastOpenedDate).append(';')
+        }
+        append(d.todayMin).append('|').append(d.goalMin).append('|')
+            .append(d.weekMin).append('|').append(d.streak).append('|')
+            .append(d.rankName).append('|').append(d.fa)
+    }
 
     companion object {
         const val EXTRA_OPEN_BOOK_ID = "com.novelfa.reader.OPEN_BOOK_ID"
         const val EXTRA_OPEN_STATS = "com.novelfa.reader.OPEN_STATS"
 
+        // Last applied widget state (see refresh): process-wide,
+        // so a burst of onStop requests collapses to at most one
+        // real update, and only when something actually changed.
+        private val stateLock = Any()
+        private var lastSignature: String? = null
+        private val appliedIds = mutableSetOf<Int>()
+
+        // Request throttle: onStop fires for pickers/shares too,
+        // not just "finished reading". Coalesce bursts to one
+        // broadcast per interval, with a trailing broadcast so a
+        // change inside the window is still delivered (the
+        // signature check in refresh drops it if nothing changed).
+        private const val REQUEST_MIN_INTERVAL_MS = 10_000L
+        private var lastRequestMs = 0L
+        private var trailingScheduled = false
+        private val mainHandler = Handler(Looper.getMainLooper())
+
         fun requestUpdate(context: Context) {
+            val appContext = context.applicationContext
+            val now = SystemClock.elapsedRealtime()
+            val delayMs = synchronized(stateLock) {
+                val elapsed = now - lastRequestMs
+                when {
+                    lastRequestMs == 0L || elapsed >= REQUEST_MIN_INTERVAL_MS -> {
+                        lastRequestMs = now
+                        0L
+                    }
+                    trailingScheduled -> return
+                    else -> {
+                        trailingScheduled = true
+                        REQUEST_MIN_INTERVAL_MS - elapsed
+                    }
+                }
+            }
+            if (delayMs <= 0L) {
+                broadcastUpdate(appContext)
+            } else {
+                mainHandler.postDelayed({
+                    synchronized(stateLock) {
+                        trailingScheduled = false
+                        lastRequestMs = SystemClock.elapsedRealtime()
+                    }
+                    broadcastUpdate(appContext)
+                }, delayMs)
+            }
+        }
+
+        private fun broadcastUpdate(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(
                 ComponentName(context, ContinueReadingWidget::class.java)
@@ -125,13 +225,16 @@ class ContinueReadingWidget : AppWidgetProvider() {
             context: Context, manager: AppWidgetManager, id: Int, d: Data
         ): RemoteViews {
             if (Build.VERSION.SDK_INT >= 31) {
+                // One tall build shared by both tall sizes (it was
+                // built twice, cover decode included).
+                val tallViews = tall(context, d)
                 return RemoteViews(
                     mapOf(
                         SizeF(110f, 110f) to small(context, d),
                         SizeF(180f, 110f) to medium(context, d),
                         SizeF(250f, 110f) to wide(context, d),
-                        SizeF(180f, 180f) to tall(context, d),
-                        SizeF(250f, 180f) to tall(context, d)
+                        SizeF(180f, 180f) to tallViews,
+                        SizeF(250f, 180f) to tallViews
                     )
                 )
             }
@@ -197,7 +300,7 @@ class ContinueReadingWidget : AppWidgetProvider() {
                     progressPercent(book).toInt().coerceIn(0, 100), false
                 )
                 v.setTextViewText(R.id.widget_percent, pct(book, d.fa))
-                cover(book)?.let { v.setImageViewBitmap(R.id.widget_cover, it) }
+                d.covers.firstOrNull()?.let { v.setImageViewBitmap(R.id.widget_cover, it) }
             }
             v.setOnClickPendingIntent(
                 R.id.widget_root, openIntent(context, book?.id)
@@ -231,7 +334,7 @@ class ContinueReadingWidget : AppWidgetProvider() {
                     } else {
                         v.setTextViewText(titles[i], book.title)
                         v.setTextViewText(pcts[i], pct(book, d.fa))
-                        cover(book)?.let { v.setImageViewBitmap(covers[i], it) }
+                        d.covers.getOrNull(i)?.let { v.setImageViewBitmap(covers[i], it) }
                         v.setOnClickPendingIntent(roots[i], openIntent(context, book.id))
                     }
                 }

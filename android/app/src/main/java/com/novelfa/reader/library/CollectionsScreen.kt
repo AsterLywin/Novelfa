@@ -80,10 +80,29 @@ fun CollectionsScreen(
     onOpenBook: (String) -> Unit,
     onBack: (() -> Unit)? = null
 ) {
-    val books by viewModel.books.collectAsState(initial = emptyList())
+    // Retained UI state (last list synchronously on re-entry, one
+    // Room query for the whole library area); the one-shot
+    // .first() reads below keep using viewModel.books so they
+    // always see the current table.
+    val booksState by viewModel.booksUiState.collectAsState()
+    val books = booksState.orEmpty()
     val fileNameTitle by viewModel.fileNameTitle.collectAsState(initial = true)
     // Includes empty manually-created collections (upstream CollectionRegistry).
-    val collections by viewModel.collectionNames.collectAsState(initial = emptyList())
+    val collectionsState by viewModel.collectionNamesUiState.collectAsState()
+    val collections = collectionsState.orEmpty()
+    // Display titles once per book-list emission. Each card used
+    // to call displayTitle(book, books, ...), which rebuilt the
+    // whole O(n) title map (regex-cleaning every file name) per
+    // card — O(n^2) per grid composition.
+    val titleMap = remember(books, fileNameTitle) {
+        displayTitleMap(books, fileNameTitle)
+    }
+    // Per-collection counts in one pass; each card used to scan
+    // the whole library (books.count { ... }) on every composition.
+    val collectionCounts = remember(books) {
+        books.mapNotNull { it.collectionName }
+            .groupingBy { it }.eachCount()
+    }
     var selected by remember { mutableStateOf<String?>(null) }
     var createOpen by remember { mutableStateOf(false) }
     var assignTarget by remember { mutableStateOf<Book?>(null) }
@@ -353,15 +372,24 @@ fun CollectionsScreen(
             // Upstream status tab parity: the 5 ready-made status
             // collections group under a «وضعیت کتاب» header, in the
             // upstream order; the user's own collections follow.
-            val statusCollections = collections
-                .filter { it in CollectionManager.STATUS_PRESET_NAMES }
-                .sortedBy { name ->
-                    CollectionManager.STATUS_PRESETS.indexOfFirst { it.first == name || it.second == name }
+            // Partitioned once per collections emission, not on
+            // every recomposition (the preset sort scanned the
+            // preset table per name each time).
+            val (statusCollections, otherCollections) = remember(collections) {
+                val status = collections
+                    .filter { it in CollectionManager.STATUS_PRESET_NAMES }
+                    .sortedBy { name ->
+                        CollectionManager.STATUS_PRESETS.indexOfFirst {
+                            it.first == name || it.second == name
+                        }
+                    }
+                status to collections.filter {
+                    it !in CollectionManager.STATUS_PRESET_NAMES
                 }
-            val otherCollections = collections.filter { it !in CollectionManager.STATUS_PRESET_NAMES }
+            }
             @Composable
             fun CollectionCard(name: String) {
-                val count = books.count { it.collectionName == name }
+                val count = collectionCounts[name] ?: 0
                 Card(
                     onClick = { selected = name },
                     modifier = Modifier
@@ -414,20 +442,30 @@ fun CollectionsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    items(statusCollections) { name -> CollectionCard(name) }
+                    items(statusCollections, key = { it }) { name -> CollectionCard(name) }
                 }
-                items(otherCollections) { name -> CollectionCard(name) }
+                items(otherCollections, key = { it }) { name -> CollectionCard(name) }
             }
         } else {
             val name = selected!!
-            val inCollection by viewModel.byCollection(name).collectAsState(initial = emptyList())
+            // Remembered flow: a fresh byCollection() instance on
+            // every recomposition restarted collection (and reset
+            // to the empty initial) each time.
+            val inCollection by remember(name) { viewModel.byCollection(name) }
+                .collectAsState(initial = emptyList())
             // WPF CollectionWindow header parity: «N جلد · M بخش · K جلد تموم‌شده»
             // + average progress + «continue» opening the in-progress book.
-            val doneCount = inCollection.count { isCompleted(it) }
-            val chapterCount = inCollection.sumOf { it.totalChapters }
-            val avgProgress = if (inCollection.isNotEmpty()) {
-                inCollection.sumOf { progressPercent(it) } / inCollection.size / 100.0
-            } else 0.0
+            // One remembered pass instead of three scans per recomposition.
+            val (doneCount, chapterCount, avgProgress) = remember(inCollection) {
+                Triple(
+                    inCollection.count { isCompleted(it) },
+                    inCollection.sumOf { it.totalChapters },
+                    if (inCollection.isNotEmpty()) {
+                        inCollection.sumOf { progressPercent(it) } /
+                            inCollection.size / 100.0
+                    } else 0.0
+                )
+            }
             val toContinue = remember(inCollection) {
                 inCollection.filter { isInProgress(it) }
                     .maxByOrNull { it.lastOpenedDate ?: "" }
@@ -482,7 +520,7 @@ fun CollectionsScreen(
                     ) {
                         BookCard(
                             book = book,
-                            title = displayTitle(book, books, fileNameTitle),
+                            title = titleMap[book.id] ?: book.title,
                             onClick = { onOpenBook(book.id) }
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -628,7 +666,7 @@ fun CollectionsScreen(
                 Text(
                     stringResource(
                         R.string.remove_book_confirm_message,
-                        displayTitle(target, books, fileNameTitle)
+                        titleMap[target.id] ?: target.title
                     )
                 )
             },

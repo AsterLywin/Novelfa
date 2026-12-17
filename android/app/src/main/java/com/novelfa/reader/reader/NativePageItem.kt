@@ -418,14 +418,16 @@ internal fun CropEditorDialog(
 /**
  * A cheap page thumbnail (scrub preview, overview grid,
  * thumbnail drawer; 320px target covers the 64dp drawer
- * cell and ~110dp overview cell at x3 density):
- * a sampled decode through the source's thumbnail path —
- * never the full pipeline — recycled when the cell leaves
- * composition. The dispose read is live on purpose (same
- * pattern as NativePageItem): the state object this closure
- * captures belongs to this remember instance, so a page
- * change disposes against the OLD instance's bitmap while
- * the effect restart above already recycled it.
+ * cell and ~110dp overview cell at x3 density): acquired
+ * from the source's bounded thumbnail LRU, so scrolling the
+ * drawer/grid back to a page shows its thumbnail at once
+ * instead of decoding it again (for PDF, queueing another
+ * render on the Pdfium gate). The bitmap is cache-owned:
+ * this cell only holds a reference, released on dispose or
+ * page change — never recycled here. A generation counter
+ * marks queued renders stale the moment the cell moves to
+ * another page, so a fast scrub cancels its backlog instead
+ * of decoding every page it passed.
  */
 @Composable
 internal fun PageThumbnail(
@@ -435,33 +437,59 @@ internal fun PageThumbnail(
     contentScale: ContentScale
 ) {
     var thumb by remember { mutableStateOf<Bitmap?>(null) }
+    // Which source the held reference belongs to: release must
+    // go back to the SAME source that handed it out, even if
+    // the cell has since been recomposed for another book.
+    var thumbSource by remember { mutableStateOf<NativePageSource?>(null) }
+    val generation = remember {
+        java.util.concurrent.atomic.AtomicInteger(0)
+    }
     LaunchedEffect(source, page) {
+        val gen = generation.incrementAndGet()
         val old = thumb
+        val oldSource = thumbSource
         thumb = null
-        old?.recycle()
+        thumbSource = null
+        if (old != null) {
+            if (oldSource != null) oldSource.releaseThumbnail(old)
+            else if (!old.isRecycled) old.recycle()
+        }
         if (source == null) return@LaunchedEffect
         // Same cancellation capture as CropEditor above:
         // withContext discards its result on cancellation, so
-        // capture the decoded bitmap inside the block to be
-        // able to recycle it in the catch.
-        var decoded: Bitmap? = null
+        // capture the acquired bitmap inside the block to be
+        // able to release it in the catch.
+        var acquired: Bitmap? = null
         var handedOff = false
         try {
-            decoded = withContext(Dispatchers.IO) {
-                runCatching { source.thumbnail(page, 320) }.getOrNull()
-                    .also { decoded = it }
+            acquired = withContext(Dispatchers.IO) {
+                runCatching {
+                    source.acquireThumbnail(page, 320) {
+                        generation.get() != gen
+                    }
+                }.getOrNull().also { acquired = it }
             }
-            thumb = decoded
+            thumb = acquired
+            thumbSource = if (acquired != null) source else null
             handedOff = true
         } catch (e: CancellationException) {
-            if (!handedOff) decoded?.recycle()
+            if (!handedOff) {
+                acquired?.let { source.releaseThumbnail(it) }
+            }
             throw e
         }
     }
     DisposableEffect(Unit) {
         onDispose {
-            thumb?.recycle()
+            generation.incrementAndGet()
+            val held = thumb
+            val heldSource = thumbSource
             thumb = null
+            thumbSource = null
+            if (held != null) {
+                if (heldSource != null) heldSource.releaseThumbnail(held)
+                else if (!held.isRecycled) held.recycle()
+            }
         }
     }
     val bmp = thumb
@@ -1046,7 +1074,22 @@ internal fun NativePageItem(
                 // Each step replaces the bitmap and recycles the
                 // previous one, so only one full-size bitmap per
                 // item is ever alive.
-                var current = source.renderPage(page, renderWidthPx)
+                // Fit-original/stretch display the page at its
+                // own size, so they decode exact native pixels
+                // (target 0); every other fit passes the slot
+                // width and a far wider page samples toward it
+                // (see comicDecodeSample). PDF fit is forced to
+                // width by the viewer, so a PDF never sees 0.
+                var current = source.renderPage(
+                    page,
+                    if (paged && (fitMode == "original" ||
+                            fitMode == "stretch")
+                    ) {
+                        0
+                    } else {
+                        renderWidthPx
+                    }
+                )
                 captured = current
                 if (viewRotation != 0) {
                     val rotated = rotateBitmap(current, viewRotation)

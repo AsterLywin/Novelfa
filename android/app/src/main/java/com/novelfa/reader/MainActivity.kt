@@ -23,6 +23,7 @@ import com.novelfa.reader.domain.CharacterThemes
 import com.novelfa.reader.theme.buildPlainPalette
 import com.novelfa.reader.theme.parseHex
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 
 class MainActivity : ComponentActivity() {
@@ -56,36 +57,47 @@ class MainActivity : ComponentActivity() {
         // The preferences file is tiny; the read costs a few milliseconds
         // under the system launch window, far less than a wrong-theme
         // flash. A failed read falls back to the old defaults.
+        //
+        // ONE blocking wait for both pre-first-frame reads: the rank
+        // bridge is created first so its preload (11 DataStore reads)
+        // runs on IO CONCURRENTLY with the appearance snapshot,
+        // instead of the old shape — appearance runBlocking, then a
+        // second runBlocking that only then started the preload and
+        // waited for all of it serially before the first frame.
+        val prefsStore = PrefsStore(applicationContext)
+        val rankBridge = PrefsStoreRankPrefs(prefsStore)
+        var effectiveCharTheme = ""
         val appearance = runBlocking(Dispatchers.IO) {
-            runCatching { PrefsStore(applicationContext).appearanceSnapshot() }
-                .getOrNull()
-        }
-        // Startup reconcile (Windows SetCharacter parity, applied to the
-        // stored value): a theme saved while unlocked must never stay
-        // active after it stops being unlocked — otherwise the app
-        // paints its colors while the picker shows it locked (the
-        // active-but-locked state users reported on Windows). The check
-        // MUST wait for the rank bridge's preload: before it, maxRank
-        // reads -1 and totalXp reads 0, so every theme looks locked and
-        // a legitimate theme would be cleared on cold start. Unknown
-        // ids (find returns null) are left alone — the app already
-        // renders plain colors for them.
-        var effectiveCharTheme = appearance?.charTheme.orEmpty()
-        if (effectiveCharTheme.isNotBlank()) {
-            val storedTheme = CharacterThemes.find(effectiveCharTheme)
-            if (storedTheme != null) {
-                runBlocking(Dispatchers.IO) {
+            val snapshot = async {
+                runCatching { prefsStore.appearanceSnapshot() }.getOrNull()
+            }
+            val snap = snapshot.await()
+            // Startup reconcile (Windows SetCharacter parity, applied
+            // to the stored value): a theme saved while unlocked must
+            // never stay active after it stops being unlocked —
+            // otherwise the app paints its colors while the picker
+            // shows it locked (the active-but-locked state users
+            // reported on Windows). The check MUST wait for the rank
+            // bridge's preload: before it, maxRank reads -1 and
+            // totalXp reads 0, so every theme looks locked and a
+            // legitimate theme would be cleared on cold start. By
+            // now the preload has had the whole appearance read to
+            // finish in parallel. Unknown ids (find returns null) are
+            // left alone — the app already renders plain colors.
+            effectiveCharTheme = snap?.charTheme.orEmpty()
+            if (effectiveCharTheme.isNotBlank()) {
+                val storedTheme = CharacterThemes.find(effectiveCharTheme)
+                if (storedTheme != null) {
                     runCatching {
-                        val store = PrefsStore(applicationContext)
-                        val rankBridge = PrefsStoreRankPrefs(store)
                         rankBridge.awaitLoaded()
                         if (!RankService(rankBridge).isUnlocked(storedTheme)) {
-                            store.setCharTheme("")
+                            prefsStore.setCharTheme("")
                             effectiveCharTheme = ""
                         }
                     }
                 }
             }
+            snap
         }
         // Apply the saved in-app language to this Activity's resources
         // BEFORE the first frame. String resources (and LocalConfiguration)

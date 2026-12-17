@@ -3,6 +3,166 @@ package com.novelfa.reader.reader
 /** Shared monitor serializing all PDFium native calls (render + text bridge are not thread-safe). */
 internal object PdfiumLock
 
+/** Scheduling class for [PdfiumGate]: visible work first, background work last. */
+internal enum class PdfiumPriority { HIGH, NORMAL, LOW }
+
+/**
+ * Priority serializer for PDFium native work.
+ *
+ * PDFium (render core + text bridge) is not thread-safe, so every
+ * native call still runs one at a time — this gate only decides
+ * WHO goes next. The old plain monitor was FIFO by lock arrival:
+ * a queued thumbnail, page-size prefetch or whole-book search page
+ * that reached the monitor first made the visible page render wait
+ * behind it, which is exactly the page-turn lag. Here a single
+ * daemon worker drains a priority queue (HIGH = visible render /
+ * selection lookup / close, NORMAL = searcher creation, page text,
+ * highlight rects, LOW = thumbnails, size prefetch, XP word count,
+ * whole-book search pages), FIFO within each class, so visible
+ * work jumps queued background work instead of waiting for it.
+ *
+ * Safety is unchanged: the worker holds [PdfiumLock] while a task
+ * runs, so call sites that still synchronize on the monitor
+ * directly (cover backfill) can never overlap a gate task, and a
+ * task that re-enters the gate from inside another task (viewer
+ * dispose closing the searcher, which closes under the gate) runs
+ * inline on the worker thread — the monitor is reentrant, exactly
+ * like the nested synchronized blocks this replaces.
+ *
+ * [submit] enqueues synchronously and returns at once: viewer
+ * close registers its ticket on the main thread (so a reopen
+ * queued afterwards can never overtake the close and open a
+ * document into a library the pending close then destroys) while
+ * the native close itself runs on the worker, off the main thread.
+ *
+ * A task may carry an [isStale] check, evaluated on the worker
+ * just before it would run: stale queued work (a thumbnail for a
+ * page the scrub already left, a prefetch for a window the reader
+ * already passed, anything queued behind a close) is dropped
+ * without touching native code and completes with its stale value.
+ */
+internal object PdfiumGate {
+
+    private class Task(
+        val priority: PdfiumPriority,
+        val seq: Long,
+        val isStale: (() -> Boolean)?,
+        val staleValue: Any?,
+        val block: () -> Any?,
+        val future: java.util.concurrent.CompletableFuture<Any?>?
+    )
+
+    private val queue = java.util.concurrent.PriorityBlockingQueue<Task>(
+        32,
+        compareBy<Task> { it.priority.ordinal }.thenBy { it.seq }
+    )
+    private val seqCounter = java.util.concurrent.atomic.AtomicLong(0)
+
+    @Volatile
+    private var worker: Thread? = null
+
+    private fun ensureWorker() {
+        if (worker != null) return
+        synchronized(this) {
+            if (worker != null) return
+            worker = Thread({
+                while (true) {
+                    val task = try {
+                        queue.take()
+                    } catch (e: InterruptedException) {
+                        continue
+                    }
+                    try {
+                        val result = synchronized(PdfiumLock) {
+                            if (task.isStale?.invoke() == true) {
+                                task.staleValue
+                            } else {
+                                task.block()
+                            }
+                        }
+                        task.future?.complete(result)
+                    } catch (t: Throwable) {
+                        // Async submits have no caller to report
+                        // to; their blocks runCatching internally.
+                        task.future?.completeExceptionally(t)
+                    }
+                }
+            }, "novelfa-pdfium").apply {
+                isDaemon = true
+                start()
+            }
+        }
+    }
+
+    /** Runs [block] serialized at [priority], blocking the caller. */
+    fun <T> run(priority: PdfiumPriority, block: () -> T): T =
+        runCancellable(priority, null, null, block)
+
+    /**
+     * Like [run], but when [isStale] is true by the time the task
+     * reaches the head of the queue, [block] never runs and
+     * [staleValue] is returned instead.
+     */
+    @Suppress("UNCHECKED_CAST")
+    fun <T> runCancellable(
+        priority: PdfiumPriority,
+        isStale: (() -> Boolean)?,
+        staleValue: T?,
+        block: () -> T
+    ): T {
+        // Re-entry from inside a running task: run inline under
+        // the (reentrant) monitor instead of deadlocking the
+        // worker on its own queue.
+        if (Thread.currentThread() === worker) {
+            return synchronized(PdfiumLock) {
+                if (isStale?.invoke() == true) {
+                    @Suppress("UNCHECKED_CAST")
+                    staleValue as T
+                } else {
+                    block()
+                }
+            }
+        }
+        ensureWorker()
+        val future = java.util.concurrent.CompletableFuture<Any?>()
+        queue.put(
+            Task(
+                priority, seqCounter.incrementAndGet(),
+                isStale, staleValue, block, future
+            )
+        )
+        return try {
+            // Double cast: T may itself be nullable, and a
+            // plain `as T` widens to T? for unconstrained T.
+            (future.get() as T?) as T
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw e
+        } catch (e: java.util.concurrent.ExecutionException) {
+            throw e.cause ?: e
+        }
+    }
+
+    /**
+     * Enqueues [block] at [priority] and returns immediately.
+     * The ticket's queue position is taken NOW, on the caller's
+     * thread, so work submitted later cannot overtake it.
+     */
+    fun submit(priority: PdfiumPriority, block: () -> Unit) {
+        if (Thread.currentThread() === worker) {
+            synchronized(PdfiumLock) { block() }
+            return
+        }
+        ensureWorker()
+        queue.put(
+            Task(
+                priority, seqCounter.incrementAndGet(),
+                null, null, block, null
+            )
+        )
+    }
+}
+
 /**
  * Kotlin side of the PDFium text bridge (src/main/cpp/pdftext.cpp).
  *

@@ -5,7 +5,9 @@ import com.novelfa.reader.domain.CharacterTheme
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -20,7 +22,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
@@ -48,7 +53,14 @@ fun ParticleLayer(
     modifier: Modifier = Modifier,
     theme: CharacterTheme? = null,
     light: Boolean = false,
-    lowEnd: Boolean = false
+    lowEnd: Boolean = false,
+    /**
+     * False while the layer is covered by opaque content (the
+     * text reader's WebView document): the 30fps ticker and the
+     * fullscreen Canvas both stop instead of drawing particles
+     * nobody can see. Visuals are identical when visible again.
+     */
+    visible: Boolean = true
 ) {
     if (!enabled || type.isBlank()) return
     // Upstream ThemeParticles.cs: the «سوبارو · غرور» (reif) theme burns
@@ -78,17 +90,46 @@ fun ParticleLayer(
         val count = if (lowEnd) maxOf(4, p.count / 2) else p.count
         List(count) { ParticleSeed(it, p) }
     }
+    // Butterfly emblem bounds are constant per emblem; reading
+    // them per particle per frame was pure churn.
+    val emblemBounds = remember(emblem) { emblem?.getBounds() }
+    // Shadow Slave main colours depend only on seed index/type/
+    // palette — precompute once instead of lerp()-ing per
+    // particle per frame.
+    val mainColors = remember(type, b1, b2, b3, seeds) {
+        seeds.map { shadowSlaveMainColor(type, it.colorIdx, b1, b2, b3) }
+    }
+    // Pause off-screen/backgrounded: a covered or backgrounded
+    // layer must not keep a 30fps fullscreen draw alive.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var resumed by remember { mutableStateOf(true) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, _ ->
+            resumed = lifecycleOwner.lifecycle.currentState
+                .isAtLeast(Lifecycle.State.RESUMED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        resumed = lifecycleOwner.lifecycle.currentState
+            .isAtLeast(Lifecycle.State.RESUMED)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var tick by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(type) {
+    LaunchedEffect(type, visible, resumed) {
+        if (!visible || !resumed) return@LaunchedEffect
         while (true) {
             tick++
             delay(33)
         }
     }
+    if (!visible) return
     Canvas(modifier = modifier.fillMaxSize()) {
         val t = tick * 0.033f
-        for (s in seeds) {
-            drawSeed(s, p, t, emblem, glyphs, b1, b2, b3, peak, type, inferno)
+        for (idx in seeds.indices) {
+            val s = seeds[idx]
+            drawSeed(
+                s, p, t, emblem, glyphs, b1, b2, b3, peak, type, inferno,
+                emblemBounds, mainColors.getOrNull(idx)
+            )
         }
         if (inferno) {
             // Heat glow along the bottom (upstream AddInferno): a
@@ -245,7 +286,9 @@ private fun DrawScope.drawSeed(
     b3: Color,
     peak: Float,
     type: String,
-    inferno: Boolean = false
+    inferno: Boolean = false,
+    emblemBounds: androidx.compose.ui.geometry.Rect? = null,
+    mainColor: Color? = null
 ) {
     val w = size.width
     val h = size.height
@@ -270,7 +313,7 @@ private fun DrawScope.drawSeed(
     when {
         // Butterflies: the character emblem with a wing flap (ScaleX 1 -> 0.3).
         type == "butterflies" && emblem != null -> {
-            val bounds = emblem.getBounds()
+            val bounds = emblemBounds ?: emblem.getBounds()
             val bw = bounds.width.takeIf { it > 0f } ?: 100f
             val k = s.size / bw
             // Wing flap: WPF Anim(1, 0.3, flapDur) AutoReverse — one
@@ -295,7 +338,7 @@ private fun DrawScope.drawSeed(
                 s.spinDir * 360f * (((t + s.t0) / s.spinDur) % 1f)
             } else 0f
             if (type in SHADOW_SLAVE_KINDS) {
-                drawShadowSlaveParticle(s, p, t, glyph, x, y, sizePx, rot, alpha, b1, b2, b3, type)
+                drawShadowSlaveParticle(s, p, t, glyph, x, y, sizePx, rot, alpha, b1, b2, b3, type, mainColor)
             } else withTransform({
                 translate(x, y)
                 rotate(rot, Offset.Zero)
@@ -347,6 +390,42 @@ private fun DrawScope.drawSeed(
 }
 
 /**
+ * Design colour ratios (preview CFG cols), from palette colours.
+ * Pure in (type, index, palette), so the composable precomputes
+ * one per seed instead of lerp()-ing per particle per frame.
+ */
+private fun shadowSlaveMainColor(
+    type: String, i: Int, b1: Color, b2: Color, b3: Color
+): Color = when (type) {
+    // gold 62% / pale gold
+    "threads" -> if (i % 5 < 3) b1 else lerp(b1, Color.White, 0.55f)
+    // silver 62% / white
+    "shards" -> if (i % 5 < 3) b1 else b3
+    // violet 62% / pale violet
+    "souls" -> if (i % 5 < 3) b1 else lerp(b1, Color.White, 0.5f)
+    // silver-white flame (226,234,243 in the preview)
+    "whiteflames" -> lerp(b1, Color.White, 0.72f)
+    // blue 55% / pale gold 30% / pale blue 15%
+    "memoryshards" -> when {
+        i % 20 < 11 -> b1
+        i % 20 < 17 -> Color(0xFFD8C58A)
+        else -> lerp(b1, Color.White, 0.55f)
+    }
+    // bronze 55% / light bronze 30% / pale 15%
+    "warsparks" -> when {
+        i % 20 < 11 -> b1
+        i % 20 < 17 -> lerp(b1, Color.White, 0.38f)
+        else -> lerp(b1, Color.White, 0.65f)
+    }
+    // emerald 55% / light emerald 30% / pale 15%
+    else -> when {
+        i % 20 < 11 -> b1
+        i % 20 < 17 -> lerp(b1, Color.White, 0.42f)
+        else -> lerp(b1, Color.White, 0.68f)
+    }
+}
+
+/**
  * Shadow Slave particles, drawn procedurally from Aster's approved
  * preview generators (glyphs.py / cohort_particles.py /
  * cohort_particles_shards.py / nephis_particles3.py), NOT as a
@@ -362,42 +441,15 @@ private fun DrawScope.drawSeed(
 private fun DrawScope.drawShadowSlaveParticle(
     s: ParticleSeed, p: KindParams, t: Float, glyph: Path,
     x: Float, y: Float, sizePx: Float, rot: Float, alpha: Float,
-    b1: Color, b2: Color, b3: Color, type: String
+    b1: Color, b2: Color, b3: Color, type: String,
+    mainColor: Color? = null
 ) {
     val depth = ((s.size - p.sizeMin) / (p.sizeMax - p.sizeMin).coerceAtLeast(1f))
         .coerceIn(0f, 1f)
     val a = alpha * (0.45f + 0.55f * depth)
     if (a <= 0.01f) return
     val i = s.colorIdx
-    // Design colour ratios (preview CFG cols), from palette colours.
-    val main = when (type) {
-        // gold 62% / pale gold
-        "threads" -> if (i % 5 < 3) b1 else lerp(b1, Color.White, 0.55f)
-        // silver 62% / white
-        "shards" -> if (i % 5 < 3) b1 else b3
-        // violet 62% / pale violet
-        "souls" -> if (i % 5 < 3) b1 else lerp(b1, Color.White, 0.5f)
-        // silver-white flame (226,234,243 in the preview)
-        "whiteflames" -> lerp(b1, Color.White, 0.72f)
-        // blue 55% / pale gold 30% / pale blue 15%
-        "memoryshards" -> when {
-            i % 20 < 11 -> b1
-            i % 20 < 17 -> Color(0xFFD8C58A)
-            else -> lerp(b1, Color.White, 0.55f)
-        }
-        // bronze 55% / light bronze 30% / pale 15%
-        "warsparks" -> when {
-            i % 20 < 11 -> b1
-            i % 20 < 17 -> lerp(b1, Color.White, 0.38f)
-            else -> lerp(b1, Color.White, 0.65f)
-        }
-        // emerald 55% / light emerald 30% / pale 15%
-        else -> when {
-            i % 20 < 11 -> b1
-            i % 20 < 17 -> lerp(b1, Color.White, 0.42f)
-            else -> lerp(b1, Color.White, 0.68f)
-        }
-    }
+    val main = mainColor ?: shadowSlaveMainColor(type, i, b1, b2, b3)
     // Motion: shards/warsparks spin (preview spin 20-70 deg/s);
     // the rest sway, they never tumble.
     val ang = when (type) {
@@ -434,6 +486,19 @@ private fun DrawScope.drawShadowSlaveParticle(
     }
 }
 
+/**
+ * Reusable draw scratch for [drawShadowSlaveShape]: one Path and
+ * one point buffer, reset per shape. Canvas drawing is
+ * main-thread only and every shape is drawn immediately, so
+ * sharing them cannot interleave. This replaces a fresh Path +
+ * List<Pair<Float, Float>> per shape per trail ghost (4x) per
+ * particle per frame — the Shadow Slave kinds' allocation churn.
+ * 128 floats = 64 points; the largest shape (white-flame tongue)
+ * needs 50.
+ */
+private val shadowScratchPath = Path()
+private val shadowScratchPts = FloatArray(128)
+
 /** One Shadow Slave particle shape in preview design units. */
 private fun DrawScope.drawShadowSlaveShape(
     type: String, s: ParticleSeed, t: Float,
@@ -442,19 +507,29 @@ private fun DrawScope.drawShadowSlaveShape(
 ) {
     if (a <= 0.004f) return
     val c = cos(ang); val sn = sin(ang)
-    fun pt(px: Float, py: Float) =
-        Offset(cx + (px * c - py * sn) * u, cy + (px * sn + py * c) * u)
-    fun poly(pts: List<Pair<Float, Float>>, color: Color) {
-        val path = Path()
-        pts.forEachIndexed { idx, (px, py) ->
-            val o = pt(px, py)
-            if (idx == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y)
+    fun pxX(px: Float, py: Float) = cx + (px * c - py * sn) * u
+    fun pxY(px: Float, py: Float) = cy + (px * sn + py * c) * u
+    fun pt(px: Float, py: Float) = Offset(pxX(px, py), pxY(px, py))
+    // Polygon from the scratch buffer: [count] points as x,y pairs
+    // in design units. Drawn immediately; buffer is then reusable.
+    fun polyBuf(count: Int, color: Color) {
+        val path = shadowScratchPath
+        path.reset()
+        for (i in 0 until count) {
+            val ox = pxX(shadowScratchPts[i * 2], shadowScratchPts[i * 2 + 1])
+            val oy = pxY(shadowScratchPts[i * 2], shadowScratchPts[i * 2 + 1])
+            if (i == 0) path.moveTo(ox, oy) else path.lineTo(ox, oy)
         }
         path.close()
         drawPath(path, color)
     }
-    fun line(p1: Pair<Float, Float>, p2: Pair<Float, Float>, color: Color, w: Float) {
-        drawLine(color, pt(p1.first, p1.second), pt(p2.first, p2.second),
+    // Polygon from literal design-unit coordinates (x,y pairs).
+    fun poly(color: Color, vararg pts: Float) {
+        pts.copyInto(shadowScratchPts)
+        polyBuf(pts.size / 2, color)
+    }
+    fun line(x1: Float, y1: Float, x2: Float, y2: Float, color: Color, w: Float) {
+        drawLine(color, pt(x1, y1), pt(x2, y2),
             strokeWidth = maxOf(1f, w * u), cap = StrokeCap.Round)
     }
     fun halo(r: Float, alphaMul: Float) {
@@ -466,58 +541,59 @@ private fun DrawScope.drawShadowSlaveShape(
             // glyphs.thread: tapering S-curve stroke, bead head,
             // white core, four-point spark at the head. No halo
             // disc, no filled ribbon.
-            val pts = (0..20).map { i ->
+            fun threadX(i: Int): Float {
                 val tt = i / 20f
-                (sin(tt * PI.toFloat() * 1.35f) * 11f * (1f - tt * 0.35f)) to
-                    (-24f + tt * 48f)
+                return sin(tt * PI.toFloat() * 1.35f) * 11f * (1f - tt * 0.35f)
             }
-            for (i in 0 until pts.size - 1) {
-                line(pts[i], pts[i + 1], col.copy(alpha = a),
-                    3.4f - 2.4f * i / pts.size)
+            fun threadY(i: Int) = -24f + (i / 20f) * 48f
+            for (i in 0 until 20) {
+                line(threadX(i), threadY(i), threadX(i + 1), threadY(i + 1),
+                    col.copy(alpha = a), 3.4f - 2.4f * i / 21f)
             }
-            val head = pt(pts[0].first, pts[0].second)
+            val head = pt(threadX(0), threadY(0))
             drawCircle(col.copy(alpha = a * 26f / 255f), 9f * u, head)
             drawCircle(col.copy(alpha = a * 44f / 255f), 6f * u, head)
             drawCircle(col.copy(alpha = a), 3.6f * u, head)
             drawCircle(Color(0xFFFFF6DC).copy(alpha = a), 1.6f * u, head)
-            val spark = listOf(
-                0f to -7f, 1.5f to -1.5f, 7f to 0f, 1.5f to 1.5f,
-                0f to 7f, -1.5f to 1.5f, -7f to 0f, -1.5f to -1.5f
-            ).map { (px, py) -> (pts[0].first + px) to (pts[0].second + py) }
-            poly(spark, Color(0xFFFFF6DC).copy(alpha = a * 0.85f))
+            val hx = threadX(0); val hy = threadY(0)
+            poly(Color(0xFFFFF6DC).copy(alpha = a * 0.85f),
+                hx, hy - 7f, hx + 1.5f, hy - 1.5f, hx + 7f, hy,
+                hx + 1.5f, hy + 1.5f, hx, hy + 7f, hx - 1.5f, hy + 1.5f,
+                hx - 7f, hy, hx - 1.5f, hy - 1.5f)
         }
         "shards" -> {
             // glyphs.shard: three facets (dark .45 / mid .75 /
             // bright top), centre edge line. No halo, no core dot.
             fun tone(f: Float) = Color(
                 col.red * f, col.green * f, col.blue * f, a)
-            poly(listOf(0f to -20f, 8f to -6f, 4f to 16f, 0f to 21f, -3f to 4f),
-                tone(0.75f))
-            poly(listOf(0f to -20f, -3f to 4f, 0f to 21f, -8f to 9f, -7f to -7f),
-                tone(0.45f))
-            poly(listOf(0f to -20f, 8f to -6f, 1f to -2f),
-                Color.White.copy(alpha = a * 0.9f))
-            line(0f to -20f, 0f to 21f, Color.White.copy(alpha = a * 0.65f), 1.2f)
+            poly(tone(0.75f), 0f, -20f, 8f, -6f, 4f, 16f, 0f, 21f, -3f, 4f)
+            poly(tone(0.45f), 0f, -20f, -3f, 4f, 0f, 21f, -8f, 9f, -7f, -7f)
+            poly(Color.White.copy(alpha = a * 0.9f), 0f, -20f, 8f, -6f, 1f, -2f)
+            line(0f, -20f, 0f, 21f, Color.White.copy(alpha = a * 0.65f), 1.2f)
         }
         "souls" -> {
             // glyphs.soul: halo, outer wisp, inner flame .62,
             // white innermost .34, two dark eyes.
             halo(17f, 20f / 255f); halo(12f, 34f / 255f)
-            fun flame(scale: Float, dy: Float): List<Pair<Float, Float>> =
-                (0..36).map { i ->
+            fun flame(scale: Float, dy: Float, color: Color) {
+                for (i in 0..36) {
                     val aa2 = i / 36f * 2f * PI.toFloat()
                     val sa = sin(aa2)
                     val r = if (sa > 0) 10.5f * (1f - 0.55f * sa)
                         else 10.5f * (1f + 0.05f * sa)
                     val up = maxOf(0f, sa)
-                    ((cos(aa2) * r * 0.66f + 3.2f * up * up) * scale) to
-                        ((-sa * r * 1.62f - 7f * up * up) * scale + dy)
+                    shadowScratchPts[i * 2] =
+                        (cos(aa2) * r * 0.66f + 3.2f * up * up) * scale
+                    shadowScratchPts[i * 2 + 1] =
+                        (-sa * r * 1.62f - 7f * up * up) * scale + dy
                 }
-            poly(flame(1f, 0f), col.copy(alpha = a))
-            poly(flame(0.62f, 5.5f),
-                lerp(col, Color.White, 0.65f).copy(alpha = a * 0.75f))
-            poly(flame(0.34f, 9.5f), Color.White.copy(alpha = a))
-            for (ex in listOf(-2.2f, 2.2f)) {
+                polyBuf(37, color)
+            }
+            flame(1f, 0f, col.copy(alpha = a))
+            flame(0.62f, 5.5f, lerp(col, Color.White, 0.65f).copy(alpha = a * 0.75f))
+            flame(0.34f, 9.5f, Color.White.copy(alpha = a))
+            for (exi in 0..1) {
+                val ex = if (exi == 0) -2.2f else 2.2f
                 val o = pt(ex, 1.6f)
                 drawOval(Color(0xFF140E28).copy(alpha = a),
                     topLeft = Offset(o.x - 0.95f * u, o.y - 1.45f * u),
@@ -530,46 +606,50 @@ private fun DrawScope.drawShadowSlaveShape(
             // of seeds are the small four-point ember instead.
             if (s.colorIdx % 10 < 3) {
                 halo(7f, 30f / 255f); halo(4f, 60f / 255f)
-                poly(listOf(
-                    0f to -6f, 1.4f to -1.4f, 6f to 0f, 1.4f to 1.4f,
-                    0f to 6f, -1.4f to 1.4f, -6f to 0f, -1.4f to -1.4f
-                ), Color.White.copy(alpha = a))
+                poly(Color.White.copy(alpha = a),
+                    0f, -6f, 1.4f, -1.4f, 6f, 0f, 1.4f, 1.4f,
+                    0f, 6f, -1.4f, 1.4f, -6f, 0f, -1.4f, -1.4f)
             } else {
                 val lean = sin(t * 1.7f + s.swayPhase) * 0.9f
                 halo(17f, 14f / 255f); halo(12f, 26f / 255f); halo(8f, 40f / 255f)
-                fun tongue(scale: Float, dy: Float, leanMul: Float) =
-                    buildList {
-                        for (i in 0..24) {
-                            val tt = i / 24f
-                            val w = sin(tt * PI.toFloat()) * 8.2f * (1f - tt * 0.5f) +
-                                sin(tt * PI.toFloat() * 2.2f) * 1.6f * (1f - tt)
-                            add((w * scale + lean * leanMul * tt * tt * 8f) to
-                                (13f * scale - tt * 42f * scale + dy))
-                        }
-                        for (i in 24 downTo 0) {
-                            val tt = i / 24f
-                            val w = sin(tt * PI.toFloat()) * 8.2f * (1f - tt * 0.5f) -
-                                sin(tt * PI.toFloat() * 2.2f) * 1.6f * (1f - tt)
-                            add((-w * scale + lean * leanMul * tt * tt * 8f) to
-                                (13f * scale - tt * 42f * scale + dy))
-                        }
+                fun tongue(scale: Float, dy: Float, leanMul: Float, color: Color) {
+                    var n = 0
+                    for (i in 0..24) {
+                        val tt = i / 24f
+                        val w = sin(tt * PI.toFloat()) * 8.2f * (1f - tt * 0.5f) +
+                            sin(tt * PI.toFloat() * 2.2f) * 1.6f * (1f - tt)
+                        shadowScratchPts[n++] = w * scale + lean * leanMul * tt * tt * 8f
+                        shadowScratchPts[n++] = 13f * scale - tt * 42f * scale + dy
                     }
-                fun side(sideSign: Float) = buildList {
+                    for (i in 24 downTo 0) {
+                        val tt = i / 24f
+                        val w = sin(tt * PI.toFloat()) * 8.2f * (1f - tt * 0.5f) -
+                            sin(tt * PI.toFloat() * 2.2f) * 1.6f * (1f - tt)
+                        shadowScratchPts[n++] = -w * scale + lean * leanMul * tt * tt * 8f
+                        shadowScratchPts[n++] = 13f * scale - tt * 42f * scale + dy
+                    }
+                    polyBuf(n / 2, color)
+                }
+                fun side(sideSign: Float, color: Color) {
+                    var n = 0
                     for (i in 0..14) {
                         val tt = i / 14f
-                        add((sideSign * (5f + sin(tt * PI.toFloat()) * 3.4f) +
-                            lean * tt * 4f) to (11f - tt * 24f))
+                        shadowScratchPts[n++] =
+                            sideSign * (5f + sin(tt * PI.toFloat()) * 3.4f) + lean * tt * 4f
+                        shadowScratchPts[n++] = 11f - tt * 24f
                     }
                     for (i in 14 downTo 0) {
                         val tt = i / 14f
-                        add((sideSign * (5f - sin(tt * PI.toFloat()) * 3.4f) +
-                            lean * tt * 4f) to (11f - tt * 24f))
+                        shadowScratchPts[n++] =
+                            sideSign * (5f - sin(tt * PI.toFloat()) * 3.4f) + lean * tt * 4f
+                        shadowScratchPts[n++] = 11f - tt * 24f
                     }
+                    polyBuf(n / 2, color)
                 }
-                poly(side(-1f), col.copy(alpha = a * 0.7f))
-                poly(side(1f), col.copy(alpha = a * 0.7f))
-                poly(tongue(1f, 0f, 1f), col.copy(alpha = a))
-                poly(tongue(0.6f, 6f, 0.7f), Color.White.copy(alpha = a * 0.9f))
+                side(-1f, col.copy(alpha = a * 0.7f))
+                side(1f, col.copy(alpha = a * 0.7f))
+                tongue(1f, 0f, 1f, col.copy(alpha = a))
+                tongue(0.6f, 6f, 0.7f, Color.White.copy(alpha = a * 0.9f))
                 val o = pt(0f, 6.5f)
                 drawOval(Color.White.copy(alpha = a),
                     topLeft = Offset(o.x - 1.9f * u, o.y - 3.5f * u),
@@ -580,25 +660,21 @@ private fun DrawScope.drawShadowSlaveShape(
             // cohort fate(): halo, left facet .62 / right full,
             // white centre + cross lines, dark rune strokes.
             halo(16f, 22f / 255f); halo(11f, 44f / 255f)
-            poly(listOf(0f to -24f, -8f to -4f, -5f to 18f, 0f to 24f),
-                col.copy(alpha = a * 0.62f))
-            poly(listOf(0f to -24f, 8f to -4f, 5f to 18f, 0f to 24f),
-                col.copy(alpha = a))
-            line(0f to -24f, 0f to 24f, Color.White.copy(alpha = a * 0.85f), 1.5f)
-            line(-8f to -4f, 8f to -4f, Color.White.copy(alpha = a * 0.5f), 1.2f)
+            poly(col.copy(alpha = a * 0.62f), 0f, -24f, -8f, -4f, -5f, 18f, 0f, 24f)
+            poly(col.copy(alpha = a), 0f, -24f, 8f, -4f, 5f, 18f, 0f, 24f)
+            line(0f, -24f, 0f, 24f, Color.White.copy(alpha = a * 0.85f), 1.5f)
+            line(-8f, -4f, 8f, -4f, Color.White.copy(alpha = a * 0.5f), 1.2f)
             val rune = Color(0xFF080E1A).copy(alpha = a * 0.9f)
-            line(0f to -13f, 0f to 9f, rune, 1.8f)
-            line(-3.4f to -6f, 3.4f to -6f, rune, 1.5f)
-            line(-3f to 2f, 3f to 2f, rune, 1.5f)
+            line(0f, -13f, 0f, 9f, rune, 1.8f)
+            line(-3.4f, -6f, 3.4f, -6f, rune, 1.5f)
+            line(-3f, 2f, 3f, 2f, rune, 1.5f)
         }
         "warsparks" -> {
             // cohort spark(): halo, elongated spark silhouette,
             // pale core ellipse. No four-point star overlay.
             halo(9f, 26f / 255f); halo(5.5f, 52f / 255f)
-            poly(listOf(
-                0f to -13f, 2.6f to -3f, 1.4f to 11f, 0f to 14f,
-                -1.8f to 6f, -3f to -4f
-            ), col.copy(alpha = a))
+            poly(col.copy(alpha = a),
+                0f, -13f, 2.6f, -3f, 1.4f, 11f, 0f, 14f, -1.8f, 6f, -3f, -4f)
             val o = pt(0f, 0.5f)
             drawOval(Color(0xFFFFF4D6).copy(alpha = a),
                 topLeft = Offset(o.x - 2f * u, o.y - 2.5f * u),
@@ -609,25 +685,25 @@ private fun DrawScope.drawShadowSlaveShape(
             // narrow asymmetric vane, white shaft with quill tail
             // below the body, three pairs of dark barbs. No halo,
             // no white inner copy.
-            val pts = buildList {
-                for (i in 0..16) {
-                    val tt = i / 16f
-                    add((sin(tt * PI.toFloat()) * 7.5f * (1f - tt * 0.4f)) to
-                        (-22f + tt * 44f))
-                }
-                for (i in 16 downTo 0) {
-                    val tt = i / 16f
-                    add((-sin(tt * PI.toFloat()) * 6.5f * (1f - tt * 0.4f)) to
-                        (-22f + tt * 44f))
-                }
+            var n = 0
+            for (i in 0..16) {
+                val tt = i / 16f
+                shadowScratchPts[n++] = sin(tt * PI.toFloat()) * 7.5f * (1f - tt * 0.4f)
+                shadowScratchPts[n++] = -22f + tt * 44f
             }
-            poly(pts, col.copy(alpha = a))
-            line(0f to -22f, 0f to 26f, Color.White.copy(alpha = a * 0.75f), 1.4f)
+            for (i in 16 downTo 0) {
+                val tt = i / 16f
+                shadowScratchPts[n++] = -sin(tt * PI.toFloat()) * 6.5f * (1f - tt * 0.4f)
+                shadowScratchPts[n++] = -22f + tt * 44f
+            }
+            polyBuf(n / 2, col.copy(alpha = a))
+            line(0f, -22f, 0f, 26f, Color.White.copy(alpha = a * 0.75f), 1.4f)
             val barb = Color(0xFF061210).copy(alpha = a * 0.55f)
-            for (tt in listOf(0.25f, 0.45f, 0.65f)) {
+            for (tti in 0..2) {
+                val tt = 0.25f + tti * 0.2f
                 val yy = -22f + tt * 44f
-                line(0f to yy, 5.5f to yy - 6f, barb, 1.1f)
-                line(0f to yy, -5f to yy - 6f, barb, 1.1f)
+                line(0f, yy, 5.5f, yy - 6f, barb, 1.1f)
+                line(0f, yy, -5f, yy - 6f, barb, 1.1f)
             }
         }
     }
