@@ -2,6 +2,7 @@ package com.novelfa.reader.theme
 
 import com.novelfa.reader.domain.CharacterThemes
 import com.novelfa.reader.domain.ThemePalette
+import com.novelfa.reader.domain.XpRank
 import com.novelfa.reader.reader.ReaderViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -143,6 +144,29 @@ class ThemesTest {
             CharacterThemes.All.map { it.id }.toSet(),
             all.flatMap { it.second }.map { it.id }.toSet()
         )
+    }
+
+    @Test
+    fun starGate_everyThemeUniqueStep() {
+        // Aster 2026-12-17: one theme per step, never two.
+        val steps = CharacterThemes.All.map { it.stepTitle to it.stepStar }
+        assertEquals(18, steps.size)
+        assertEquals(steps.size, steps.toSet().size)
+        assertTrue(steps.all { (t, st) -> t in 0..11 && st in 1..5 })
+        // Free default at step 0; secret themes late and unique.
+        assertEquals(0 to 1, CharacterThemes.find("subaru")!!.let {
+            it.stepTitle to it.stepStar
+        })
+        assertEquals(11 to 5, CharacterThemes.find("throne")!!.let {
+            it.stepTitle to it.stepStar
+        })
+        // Thresholds strictly increase with step index.
+        val byStep = CharacterThemes.All.sortedBy { it.stepIndex }
+        val needs = byStep.map { XpRank.xpForStep(it.stepTitle, it.stepStar) }
+        assertEquals(needs.sorted(), needs)
+        assertEquals(needs.size, needs.toSet().size)
+        assertEquals(0, needs.first())
+        assertEquals(35_000, needs.last())
     }
 
     @Test

@@ -642,6 +642,8 @@ internal fun comicTapAction(
         else -> fracX
     }
     val action = when (layout) {
+        // Disabled: every tap is a menu tap (bars), never a page turn.
+        "none" -> 0
         "edge" -> when {
             axis < 0.15f -> -1
             axis > 0.85f -> 1
@@ -5367,8 +5369,11 @@ DropdownMenuItem(
                         }
                     }
                 }
-                // PDF: no comic tap-zone navigation settings.
-                if (!isPdf) {
+                // Touch & navigation applies to PDF too: the tap
+                // behavior below was never gated off for PDF, so
+                // hiding its controls (2026-12-16 simplification)
+                // left PDF taps navigating with no way to change
+                // or disable them. Restored 2026-12-17.
                 sectionHeader(
                     AppIconKind.Reading,
                     R.string.comic_section_touch_nav,
@@ -5414,6 +5419,14 @@ DropdownMenuItem(
                             ) {
                                 scope.launch {
                                     prefs.setComicTapZoneLayout("rightleft")
+                                }
+                            },
+                            Triple(
+                                stringResource(R.string.comic_tap_zone_none),
+                                tapZoneLayout == "none"
+                            ) {
+                                scope.launch {
+                                    prefs.setComicTapZoneLayout("none")
                                 }
                             }
                         )
@@ -5480,7 +5493,6 @@ DropdownMenuItem(
                     navigatePan
                 ) { checked ->
                     scope.launch { prefs.setComicNavigatePan(checked) }
-                }
                 }
                 sectionHeader(AppIconKind.Fullscreen, R.string.comic_section_zoom)
                 mihonSwitch(

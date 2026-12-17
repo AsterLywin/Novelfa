@@ -377,9 +377,8 @@
     <string name="ranks_eternity">نشان‌های ابدیت</string>
     <string name="ranks_xp_required">%1$d XP لازم است</string>
     <string name="ranks_from_xp">از %1$d XP</string>
-    <string name="theme_unlock_either">با هرکدام از این دو راه باز می‌شود:</string>
-    <string name="theme_unlock_books">%1$d از %2$d کتاب تمام‌شده (رتبه‌ی «%3$s»)</string>
-    <string name="theme_unlock_xp">%1$d از %2$d XP (عنوان «%3$s»)</string>
+    <string name="theme_unlock_star">%1$d از %2$d XP — با رسیدن به عنوان «%3$s» و %4$d ستاره باز می‌شود</string>
+    <string name="theme_locked_step">با عنوان «%1$s» و ★%2$d باز می‌شود</string>
     <string name="theme_unlocked_secret">باز شد · با یک راز ✦</string>
     <string name="font_size_min">کمترین سایز فونت مجاز %1$d است</string>
     <string name="font_size_max">بیشترین سایز فونت مجاز %1$d است</string>
@@ -472,6 +471,7 @@
     <string name="comic_tap_zone_lshape">L شکل</string>
     <string name="comic_tap_zone_edge">لبه</string>
     <string name="comic_tap_zone_rightleft">راست / چپ</string>
+    <string name="comic_tap_zone_none">غیرفعال</string>
     <string name="comic_invert_tap_zones">برعکس کردن ناحیه‌های لمس</string>
     <string name="comic_invert_tap_zones_desc">جای قبلی و بعدی عوض می‌شود — نمودار بالا برعکس می‌شود</string>
     <string name="comic_long_tap">لمس طولانی</string>

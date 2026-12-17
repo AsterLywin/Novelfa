@@ -62,6 +62,8 @@ data class BackupPreview(
     /** Per-day reading seconds ("date:sec,...", "" = old backup). */
     val readingHistory: String = "",
     val secretThemes: List<String>,
+    /** Grandfathered pre-star-gate theme ids (empty = old backup). */
+    val grandfatheredThemes: List<String> = emptyList(),
     val avatar: File?,
     val fonts: List<BackupFont>,
     /** Reading records carried by a format-v2 backup (empty for v1). */
@@ -561,6 +563,12 @@ class BackupService(
         val maxRank = rankService.maxRank
         val secrets = rankPrefs.getString(RankService.SECRET_KEY, "")
             .split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        // Star gate: grandfathered unlocks travel with the backup
+        // (additive field, not integrity-covered — same pattern as
+        // totalXp/xpLedger; old readers ignore it). Migrate first
+        // so a not-yet-migrated user exports their full old set.
+        rankService.ensureGrandfathered()
+        val grandfathered = rankService.grandfatheredIds().sorted()
         val libraryFinished = dao.allBooks().first().count { !it.isPrivate && isCompleted(it) }
         val finishedBooks = maxOf(libraryFinished, prefs.getFinishedBooksRestored())
         // XP travels with the backup (max-merge on restore, never summed:
@@ -615,6 +623,7 @@ class BackupService(
                     .put("totalXp", totalXp)
                     .put("xpLedger", xpLedger)
                     .put("secretThemes", JSONArray(secrets))
+                    .put("grandfatheredThemes", JSONArray(grandfathered))
                     .put("readingHistory", com.novelfa.reader.domain.ReadingStats.serialize(prefs.readingHistory.first()))
             )
             .put(
@@ -839,6 +848,17 @@ class BackupService(
                 }
                 secrets += id
             }
+            // Additive star-gate field: absent/malformed in an old
+            // or foreign backup just means no grandfathered set —
+            // never a corrupt-backup failure.
+            val grandfathered = mutableListOf<String>()
+            val grandfatheredArr = profile.optJSONArray("grandfatheredThemes")
+            if (grandfatheredArr != null) {
+                for (i in 0 until grandfatheredArr.length()) {
+                    val id = grandfatheredArr.optString(i, "")
+                    if (SECRET_ID.matches(id)) grandfathered += id
+                }
+            }
 
             // --- declared payload set ---
             data class Declared(val zipPath: String, val sha: String, val bytes: Long, val isFont: Boolean, val cap: Long)
@@ -1018,6 +1038,7 @@ class BackupService(
                         xpLedger = xpLedger,
                         readingHistory = readingHistory,
                         secretThemes = secrets,
+                        grandfatheredThemes = grandfathered,
                         avatar = avatarFile,
                         fonts = fonts,
                         records = records,
@@ -1206,6 +1227,7 @@ class BackupService(
             val finishedBefore = dao.allBooks().first()
                 .count { !it.isPrivate && isCompleted(it) }
             preview.secretThemes.forEach { service.secretUnlock(it) }
+            service.addGrandfathered(preview.grandfatheredThemes)
             // Phase 2 (ADR-4 / DB-01): privateKeys were computed
             // before any mutation (top of this function) and are
             // reused by the records/ledger merges below, so both
@@ -1369,6 +1391,10 @@ class BackupService(
                 XpRank.oldRankToMinXp(targetRank)
             )
             if (totalAfter != recomputed) xpStore.totalXp = totalAfter
+            // Star gate: whatever the restored evidence re-earns
+            // under the old gates is grandfathered, so a restore
+            // can never relock a theme the backup's owner had.
+            service.grandfatherLegacyUnlocks()
             if (totalAfter != totalBefore || targetRank != rankBefore) {
                 DiagLog.w(
                     "NovelfaBackup",

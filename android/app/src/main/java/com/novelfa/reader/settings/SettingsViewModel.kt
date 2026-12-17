@@ -180,24 +180,12 @@ class SettingsViewModel(
         val service = rankService()
         val legacyIndex = service.rankIndexFor(finished)
         val isEnglish = prefs.lang.first().startsWith("en")
-        // The "next" theme must be unlockable by the rank/XP gates:
-        // a secret-only theme (reif, xpTitle = requiredRank = 99)
-        // is not a next step, and indexing Titles/Ranks with its
-        // gates throws IndexOutOfBoundsException — Titles has 12
-        // entries, Ranks 7. That crash fired in RankSection's
-        // LaunchedEffect when settings was scrolled to the bottom
-        // (the section composes lazily), from the Ali port that
-        // added reif; before it every theme's gates were in range.
-        // The rendering lines below (Titles[nextTheme.xpTitle],
-        // Ranks[nextTheme.requiredRank]) are safe by construction
-        // once the candidates are filtered here.
+        // Star gate: the "next" theme is the locked, non-secret
+        // theme with the lowest step threshold. Secret-only themes
+        // stay hidden, so they are never the advertised next step.
         val nextLocked = CharacterThemes.All
-            .filter { theme ->
-                !service.isUnlocked(theme) &&
-                    theme.xpTitle < XpRank.Titles.size &&
-                    theme.requiredRank < RankService.Ranks.size
-            }
-            .minByOrNull { XpRank.Titles[it.xpTitle].minXp }
+            .filter { theme -> !theme.secretOnly && !service.isUnlocked(theme) }
+            .minByOrNull { XpRank.xpForStep(it.stepTitle, it.stepStar) }
         return XpProgressSummary(
             totalXp = level.xp,
             level = level,
@@ -209,21 +197,17 @@ class SettingsViewModel(
     }
 
     /**
-     * Unlock conditions for one character theme, in both gates: the legacy
-     * finished-books rank and the XP title. A locked theme is locked in
-     * both gates (plus no secret), so both progress bars are meaningful.
+     * Unlock condition for one character theme under the star gate:
+     * its unique (title, star) step and the XP that step needs.
      */
     suspend fun themeUnlockInfo(theme: CharacterTheme, isEnglish: Boolean): ThemeUnlockInfo {
         val progress = xpProgress()
-        val legacy = RankService.Ranks.getOrNull(theme.requiredRank)
-        val title = XpRank.Titles.getOrNull(theme.xpTitle)
+        val title = XpRank.Titles.getOrNull(theme.stepTitle)
         return ThemeUnlockInfo(
-            legacyDone = progress.finishedBooks,
-            legacyNeed = legacy?.minBooks ?: 0,
-            legacyRankName = legacy?.displayName(isEnglish) ?: "",
             xpNow = progress.totalXp,
-            xpNeed = title?.minXp ?: 0,
-            xpTitleName = title?.displayName(isEnglish) ?: ""
+            xpNeed = XpRank.xpForStep(theme.stepTitle, theme.stepStar),
+            xpTitleName = title?.displayName(isEnglish) ?: "",
+            xpStars = theme.stepStar
         )
     }
 

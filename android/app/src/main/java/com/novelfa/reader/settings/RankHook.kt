@@ -62,16 +62,16 @@ object RankHook {
         val service = RankService(rankPrefs)
         val newRank = service.rankIndexFor(done)
         val oldMax = service.maxRank
-        if (newRank <= oldMax) return null
-        service.maxRank = newRank
-        // First-ever record landing on rank 0 unlocks nothing worth announcing.
-        if (oldMax < 0 && newRank == 0) return null
-        val fromRank = maxOf(0, oldMax) + if (oldMax < 0) 0 else 1
-        val fresh = CharacterThemes.All.filter {
-            it.requiredRank in fromRank..newRank && it.requiredRank > 0
-        }
-        if (fresh.isEmpty()) return null
-        return RankUp(newRank, fresh)
+        if (newRank > oldMax) service.maxRank = newRank
+        // Star gate (2026-12-17): the legacy finished-books rank no
+        // longer unlocks themes — it is kept for stats/display. This
+        // is the safe point for the one-time grandfather migration:
+        // prefs are loaded and maxRank already reflects finished
+        // books, so every old-gate unlock is captured before the
+        // star distribution takes over. No RankUp celebration: theme
+        // unlocks now celebrate through the XP star steps.
+        service.ensureGrandfathered()
+        return null
     }
 
     // ---- XP rank system (see Novelfa-XP-Rank-System.md) ----
@@ -311,6 +311,8 @@ object RankHook {
     ): XpLevel {
         migrateXpIfNeeded(repo, rankPrefs, floor)
         recomputeXpIfNeeded(repo, rankPrefs, prefs)
+        // XP total is final here: safe grandfather-migration point.
+        RankService(rankPrefs).ensureGrandfathered()
         return XpRank.levelFor(XpStore(rankPrefs).totalXp)
     }
 
@@ -336,10 +338,17 @@ object RankHook {
         val toLevel = XpRank.levelFor(store.totalXp)
         val fromLevel = XpRank.levelFor(store.celebratedXp)
         if (toLevel.celebrationKey() == fromLevel.celebrationKey()) return null
+        // Star gate: a theme is fresh when its unique step's XP
+        // threshold was crossed since the last celebration (and it
+        // was not already yours via secret/grandfather).
+        val service = RankService(rankPrefs)
+        service.ensureGrandfathered()
         val fresh = CharacterThemes.All.filter {
-            it.xpTitle > fromLevel.titleIndex &&
-                it.xpTitle <= toLevel.titleIndex
-        }
+            val need = XpRank.xpForStep(it.stepTitle, it.stepStar)
+            need > store.celebratedXp && need <= store.totalXp &&
+                !service.isSecretUnlocked(it.id) &&
+                !service.isGrandfathered(it.id)
+        }.sortedBy { it.stepIndex }
         return XpRankUp(
             fromLevel = fromLevel,
             toLevel = toLevel,

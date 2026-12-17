@@ -45,6 +45,15 @@ interface RankPrefs {
      * DataStore preload.
      */
     suspend fun awaitLoaded() {}
+
+    /**
+     * Whether the initial preload has finished. The star-gate
+     * grandfather migration must not run (and latch its flag) on an
+     * unloaded cache reading defaults — it would grandfather
+     * nothing and relock earned themes. In-memory implementations
+     * are loaded by construction.
+     */
+    val isLoaded: Boolean get() = true
 }
 
 class RankService(private val prefs: RankPrefs) {
@@ -52,6 +61,8 @@ class RankService(private val prefs: RankPrefs) {
     companion object {
         const val MAX_RANK_KEY = "MaxRank"
         const val SECRET_KEY = "SecretThemes"
+        const val GRANDFATHER_KEY = "GrandfatheredThemes"
+        const val STAR_GATE_KEY = "StarGateMigrated"
 
         val Ranks: List<RankInfo> = listOf(
             RankInfo(0, "تازه‌وارد", "Newcomer", 0),
@@ -104,15 +115,79 @@ class RankService(private val prefs: RankPrefs) {
         return XpRank.levelFor(xp).titleIndex >= requiredTitle
     }
 
+    /** Pre-star-gate unlock rule (legacy rank OR XP title OR secret). */
+    private fun wasUnlockedBeforeStarGate(theme: CharacterTheme): Boolean =
+        isRankUnlocked(theme.requiredRank) ||
+            isXpUnlocked(theme.xpTitle) || isSecretUnlocked(theme.id)
+
+    val starGateMigrated: Boolean
+        get() = prefs.getString(STAR_GATE_KEY, "0") == "1"
+
+    fun grandfatheredIds(): Set<String> =
+        prefs.getString(GRANDFATHER_KEY, "")
+            .split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+
+    fun isGrandfathered(themeId: String?): Boolean =
+        !themeId.isNullOrEmpty() && themeId in grandfatheredIds()
+
     /**
-     * Theme unlocked by legacy rank, XP title, or by its own secret.
-     * The two rank gates are independent (legacy 0..6 vs XP title 0..11),
-     * so re-spreading themes across XP titles can never relock a theme
-     * a legacy user already earned.
+     * One-time star-gate migration (2026-12-17): every theme the
+     * old gates had already unlocked is persisted in the
+     * grandfathered set, so the new distribution can never relock
+     * it. Runs only on a loaded prefs cache; until it has run,
+     * [isUnlocked] keeps answering with the old rule. Callers that
+     * awaitLoaded() first (RankHook refresh/migration, backup
+     * export/restore) trigger it at a point where maxRank/totalXp
+     * already reflect the user's real progress.
      */
-    fun isUnlocked(theme: CharacterTheme?): Boolean =
-        theme != null && (isRankUnlocked(theme.requiredRank) ||
-            isXpUnlocked(theme.xpTitle) || isSecretUnlocked(theme.id))
+    fun ensureGrandfathered() {
+        if (starGateMigrated || !prefs.isLoaded) return
+        grandfatherLegacyUnlocks()
+    }
+
+    /**
+     * Merge every currently old-gate-unlocked theme into the
+     * grandfathered set and latch the migration flag. Also used
+     * after a backup restore, where the restored evidence
+     * (finished records / ledger) re-earns old-gate unlocks that
+     * must survive the star gate the same way.
+     */
+    fun grandfatherLegacyUnlocks() {
+        val merged = grandfatheredIds() +
+            CharacterThemes.All.filter { wasUnlockedBeforeStarGate(it) }
+                .map { it.id }
+        prefs.setString(GRANDFATHER_KEY, merged.sorted().joinToString(","))
+        prefs.setString(STAR_GATE_KEY, "1")
+    }
+
+    /** Union grandfathered ids carried by a backup (valid themes only). */
+    fun addGrandfathered(ids: Collection<String>) {
+        val valid = ids.filter { CharacterThemes.find(it) != null }
+        if (valid.isEmpty()) return
+        val merged = grandfatheredIds() + valid
+        prefs.setString(GRANDFATHER_KEY, merged.sorted().joinToString(","))
+        prefs.setString(STAR_GATE_KEY, "1")
+    }
+
+    /** Star-step unlock: total XP reached the theme's unique step. */
+    fun isStarUnlocked(theme: CharacterTheme): Boolean {
+        val xp = runCatching { XpStore(prefs).totalXp }.getOrDefault(0)
+        return xp >= XpRank.xpForStep(theme.stepTitle, theme.stepStar)
+    }
+
+    /**
+     * Theme unlocked by its star step, its secret code, or the
+     * grandfathered set. The legacy finished-books rank no longer
+     * unlocks anything (it stays for stats/display); before the
+     * one-time grandfather migration has run, the old rule answers
+     * so nothing flickers locked on the first frames after update.
+     */
+    fun isUnlocked(theme: CharacterTheme?): Boolean {
+        if (theme == null) return false
+        if (!starGateMigrated) return wasUnlockedBeforeStarGate(theme)
+        return isGrandfathered(theme.id) ||
+            isSecretUnlocked(theme.id) || isStarUnlocked(theme)
+    }
 
     fun isSecretUnlocked(themeId: String?): Boolean {
         if (themeId.isNullOrEmpty()) return false

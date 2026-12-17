@@ -29,6 +29,10 @@ class PrefsStore(private val context: Context) {
         // Task 7 additive keys (RankService prefs "MaxRank"/"SecretThemes").
         val MAX_RANK = stringPreferencesKey("MaxRank")
         val SECRET_THEMES = stringPreferencesKey("SecretThemes")
+        // Star-gate theme distribution (2026-12-17): grandfathered
+        // pre-star-gate unlocks + one-time migration flag.
+        val GRANDFATHERED_THEMES = stringPreferencesKey("GrandfatheredThemes")
+        val STAR_GATE_MIGRATED = stringPreferencesKey("StarGateMigrated")
         // XP rank system additive keys (XpStore, same cache pattern).
         val TOTAL_XP = stringPreferencesKey("TotalXp")
         val XP_LEDGER = stringPreferencesKey("XpLedger")

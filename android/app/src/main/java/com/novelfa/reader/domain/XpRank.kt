@@ -214,6 +214,24 @@ object XpRank {
         )
     }
 
+    /**
+     * Total XP at which star step (title, star) is reached
+     * (star-gate theme distribution, 2026-12-17). Entering a title
+     * is star 1; each further 20% of the span to the next title is
+     * +1 star — the same rule [levelFor] uses, so the threshold is
+     * exact. The last title's span is one eternity-mark step
+     * (10,000 XP), spreading its 5 stars past the cap.
+     */
+    fun xpForStep(titleIndex: Int, star: Int): Int {
+        val title = Titles[titleIndex.coerceIn(0, Titles.size - 1)]
+        val span = if (title.index < Titles.size - 1) {
+            Titles[title.index + 1].minXp - title.minXp
+        } else {
+            MARK_STEP_XP
+        }
+        return title.minXp + (star.coerceIn(1, 5) - 1) * span / 5
+    }
+
     /** XP for one unit from its word count. */
     fun xpForUnit(words: Int): Int = max(1, (max(0, words) + 1000) / 2000)
 

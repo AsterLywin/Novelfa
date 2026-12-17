@@ -95,12 +95,19 @@ class PrefsStoreRankPrefs(
     private val cache: ConcurrentHashMap<String, String> get() = sharedCache
     private val loaded = CompletableDeferred<Unit>()
 
+    @Volatile
+    private var preloadDone = false
+
+    override val isLoaded: Boolean get() = preloadDone
+
     init {
         scope.launch {
             try {
                 val fresh = mapOf(
                     RankService.MAX_RANK_KEY to store.getString(PrefsStore.MAX_RANK, "-1"),
                     RankService.SECRET_KEY to store.getString(PrefsStore.SECRET_THEMES, ""),
+                    RankService.GRANDFATHER_KEY to store.getString(PrefsStore.GRANDFATHERED_THEMES, ""),
+                    RankService.STAR_GATE_KEY to store.getString(PrefsStore.STAR_GATE_MIGRATED, "0"),
                     XpStore.TOTAL_XP_KEY to store.getString(PrefsStore.TOTAL_XP, "0"),
                     XpStore.LEDGER_KEY to store.getString(PrefsStore.XP_LEDGER, ""),
                     XpStore.PENDING_KEY to store.getString(PrefsStore.XP_PENDING, ""),
@@ -113,6 +120,7 @@ class PrefsStoreRankPrefs(
             } finally {
                 // Always release waiters: a failed preload (e.g. corrupted
                 // DataStore) must not hang awaitLoaded() forever.
+                preloadDone = true
                 loaded.complete(Unit)
             }
         }
@@ -160,6 +168,18 @@ class PrefsStoreRankPrefs(
                     store.setString(PrefsStore.SECRET_THEMES, merged)
                     cache[key] = merged
                 }
+                RankService.GRANDFATHER_KEY -> {
+                    // Union like secrets: grandfathered unlocks are
+                    // append-only, a stale-cache write must not wipe
+                    // the stored set and relock earned themes.
+                    val merged = unionSecretCsv(
+                        store.getString(PrefsStore.GRANDFATHERED_THEMES, ""), value
+                    )
+                    store.setString(PrefsStore.GRANDFATHERED_THEMES, merged)
+                    cache[key] = merged
+                }
+                RankService.STAR_GATE_KEY ->
+                    store.setString(PrefsStore.STAR_GATE_MIGRATED, value)
                 XpStore.TOTAL_XP_KEY -> store.setString(PrefsStore.TOTAL_XP, value)
                 XpStore.LEDGER_KEY -> store.setString(PrefsStore.XP_LEDGER, value)
                 XpStore.PENDING_KEY -> store.setString(PrefsStore.XP_PENDING, value)

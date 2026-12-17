@@ -57,17 +57,15 @@ import com.novelfa.reader.R
 import com.novelfa.reader.domain.localizedDigits
 
 /**
- * Unlock conditions for one character theme, in both independent gates:
- * the legacy finished-books rank and the XP title. The caller (settings)
- * fills the localized rank/title names and the current counts.
+ * Unlock condition for one character theme under the star gate:
+ * its unique (title, star) step. The caller (settings) fills the
+ * localized title name and the current XP.
  */
 data class ThemeUnlockInfo(
-    val legacyDone: Int,
-    val legacyNeed: Int,
-    val legacyRankName: String,
     val xpNow: Int,
     val xpNeed: Int,
-    val xpTitleName: String
+    val xpTitleName: String,
+    val xpStars: Int
 )
 
 /**
@@ -392,31 +390,9 @@ private fun ThemeUnlockDialog(
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = stringResource(R.string.theme_unlock_either),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
                     text = stringResource(
-                        R.string.theme_unlock_books,
-                        info.legacyDone, info.legacyNeed, info.legacyRankName
-                    ),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                LinearProgressIndicator(
-                    progress = {
-                        if (info.legacyNeed > 0) {
-                            (info.legacyDone.toFloat() / info.legacyNeed.toFloat()).coerceIn(0f, 1f)
-                        } else 1f
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = stringResource(
-                        R.string.theme_unlock_xp,
-                        info.xpNow, info.xpNeed, info.xpTitleName
+                        R.string.theme_unlock_star,
+                        info.xpNow, info.xpNeed, info.xpTitleName, info.xpStars
                     ),
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -536,6 +512,23 @@ private fun CharacterRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (locked && theme != null) {
+                // Star gate: a locked row names its exact step —
+                // title + stars — so the goal is always visible.
+                Text(
+                    text = stringResource(
+                        R.string.theme_locked_step,
+                        com.novelfa.reader.domain.XpRank.Titles[theme.stepTitle]
+                            .displayName(
+                                androidx.compose.ui.platform.LocalConfiguration.current
+                                    .locales[0].language.startsWith("en")
+                            ),
+                        theme.stepStar
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
             if (secretMark) {
                 Text(
                     text = stringResource(R.string.theme_unlocked_secret),

@@ -558,8 +558,8 @@ private fun CharacterSection(viewModel: SettingsViewModel) {
             // secret; Android does not.)
             showSecretMark = { t ->
                 rank.isSecretUnlocked(t.id) &&
-                    !rank.isRankUnlocked(t.requiredRank) &&
-                    !rank.isXpUnlocked(t.xpTitle)
+                    !rank.isStarUnlocked(t) &&
+                    !rank.isGrandfathered(t.id)
             }
         )
     }
@@ -1333,8 +1333,7 @@ private fun RankSection(viewModel: SettingsViewModel) {
             )
             val nextTheme = s.nextLockedTheme
             if (nextTheme != null) {
-                val xpTitle = XpRank.Titles[nextTheme.xpTitle]
-                val legacyRank = RankService.Ranks[nextTheme.requiredRank]
+                val xpTitle = XpRank.Titles[nextTheme.stepTitle]
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = stringResource(R.string.xp_next_theme, nextTheme.displayName(isEnglishUi)),
@@ -1343,18 +1342,11 @@ private fun RankSection(viewModel: SettingsViewModel) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = stringResource(
-                        R.string.theme_unlock_xp,
-                        s.totalXp, xpTitle.minXp, xpTitle.displayName(isEnglishUi)
-                    ).localizedDigits(rememberPersianUi()),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = stringResource(
-                        R.string.theme_unlock_books,
-                        s.finishedBooks, legacyRank.minBooks,
-                        legacyRank.displayName(isEnglishUi)
+                        R.string.theme_unlock_star,
+                        s.totalXp,
+                        XpRank.xpForStep(nextTheme.stepTitle, nextTheme.stepStar),
+                        xpTitle.displayName(isEnglishUi),
+                        nextTheme.stepStar
                     ).localizedDigits(rememberPersianUi()),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

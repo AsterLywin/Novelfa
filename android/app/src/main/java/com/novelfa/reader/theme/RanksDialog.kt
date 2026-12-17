@@ -105,12 +105,12 @@ private fun RankTitleRow(title: XpTitle, level: XpLevel, isEnglishUi: Boolean) {
         isCurrent -> level.starFill
         else -> 0f
     }
-    // Windows parity (RanksWindow.MakeRow): each rank lists the
-    // character themes it unlocks. Same rule as Windows: the
-    // theme's XP title must equal this rank, and rank 0 lists
-    // none (its themes, if any, need no rank to unlock).
+    // Star gate: each title lists the themes whose unique step
+    // sits in it, with their star; title 0 lists none (its theme
+    // needs no XP). Secret-only themes stay hidden here too.
     val unlockedThemes = if (title.index > 0) {
-        CharacterThemes.All.filter { it.xpTitle == title.index }
+        CharacterThemes.All.filter { it.stepTitle == title.index && !it.secretOnly }
+            .sortedBy { it.stepStar }
     } else {
         emptyList()
     }
@@ -171,7 +171,7 @@ private fun RankTitleRow(title: XpTitle, level: XpLevel, isEnglishUi: Boolean) {
                         R.string.ranks_unlocks_themes,
                         unlockedThemes.joinToString(
                             if (isEnglishUi) ", " else "، "
-                        ) { it.displayName(isEnglishUi) }
+                        ) { "${it.displayName(isEnglishUi)} ★${it.stepStar}" }
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
