@@ -31,6 +31,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.util.Log
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -116,6 +118,16 @@ fun CharacterSheet(
             categories.filter { (_, themes) -> themes.any { it.id == activeId } }
                 .map { it.first }.toSet()
         )
+    }
+    // Pre-warm emblem paths off the main thread as soon as the
+    // picker opens: first-expanding a category (Shadow Slave above
+    // all: 177 KB of emblem data) used to parse its emblems on the
+    // main thread mid expand-animation, so the first tap lagged /
+    // seemed not to open and later taps were fine (cache warm).
+    LaunchedEffect(categories) {
+        withContext(Dispatchers.Default) {
+            prewarmEmblems(categories.flatMap { it.second })
+        }
     }
     var showParticlesNotice by remember { mutableStateOf(false) }
     var infoTheme by remember { mutableStateOf<Pair<CharacterTheme, ThemeUnlockInfo>?>(null) }
@@ -436,36 +448,41 @@ private fun CharacterRow(
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        val accentColor = remember(accent) { hexToColor(accent) }
+        val nightColor = remember(nightBg) { hexToColor(nightBg) }
+        val dayColor = remember(dayBg) { hexToColor(dayBg) }
+        val emblemBrush = remember(theme?.id) {
+            theme?.let {
+                Brush.linearGradient(
+                    colors = listOf(hexToColor(it.dark.accent), hexToColor(it.dark.grad1))
+                )
+            }
+        }
         Box(
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(hexToColor(accent)),
+                .background(accentColor),
             contentAlignment = Alignment.Center
         ) {
             val emblem = remember(theme?.id) { theme?.emblemPath }
-            if (emblem != null) {
+            if (emblem != null && emblemBrush != null) {
                 Canvas(modifier = Modifier.size(28.dp)) {
                     // Scale the 100x100 emblem to fit
                     val scale = size.minDimension / 100f
                     withTransform({ scale(scale, scale, androidx.compose.ui.geometry.Offset.Zero) }) {
                         drawPath(
                             path = emblem,
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    hexToColor(theme!!.dark.accent),
-                                    hexToColor(theme.dark.grad1)
-                                )
-                            ),
+                            brush = emblemBrush,
                             alpha = 0.9f
                         )
                     }
                 }
             } else if (letter == "✦") {
                 // The no-theme row's mark: the Windows sparkle, drawn.
-                AppIcon(AppIconKind.Sparkle, tint = hexToColor(nightBg), size = 20.dp)
+                AppIcon(AppIconKind.Sparkle, tint = nightColor, size = 20.dp)
             } else {
-                Text(text = letter, color = hexToColor(nightBg))
+                Text(text = letter, color = nightColor)
             }
         }
         Spacer(modifier = Modifier.width(12.dp))
@@ -543,14 +560,14 @@ private fun CharacterRow(
             modifier = Modifier
                 .size(20.dp)
                 .clip(CircleShape)
-                .background(hexToColor(nightBg))
+                .background(nightColor)
         )
         Spacer(modifier = Modifier.width(4.dp))
         Box(
             modifier = Modifier
                 .size(20.dp)
                 .clip(CircleShape)
-                .background(hexToColor(dayBg))
+                .background(dayColor)
         )
     }
 }
