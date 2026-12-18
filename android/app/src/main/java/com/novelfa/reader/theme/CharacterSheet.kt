@@ -232,6 +232,8 @@ fun CharacterSheet(
                                                     R.string.theme_category_rezero
                                                 "shadowslave" ->
                                                     R.string.theme_category_shadowslave
+                                                "monogatari" ->
+                                                    R.string.theme_category_monogatari
                                                 else ->
                                                     R.string.theme_category_other
                                             }

@@ -211,7 +211,7 @@ fun NavGraph(
             // navigation, unlike the previous remember construction.
             val viewModel: LibraryViewModel = viewModel(
                 factory = LibraryViewModelFactory(
-                    RoomBookRepository(db.bookDao()),
+                    RoomBookRepository(db.bookDao(), context.applicationContext),
                     Importer(context, db, prefs),
                     PinManager(PrefsStorePinPrefs(prefs)),
                     cacheDir = context.cacheDir,
@@ -232,7 +232,7 @@ fun NavGraph(
             val prefs = remember { PrefsStore(context.applicationContext) } // applicationContext: the DataStore delegate is process-wide; an Activity context would leak on recreation
             val viewModel: LibraryViewModel = viewModel(
                 factory = LibraryViewModelFactory(
-                    RoomBookRepository(db.bookDao()),
+                    RoomBookRepository(db.bookDao(), context.applicationContext),
                     Importer(context, db, prefs),
                     PinManager(PrefsStorePinPrefs(prefs)),
                     cacheDir = context.cacheDir,
@@ -260,7 +260,7 @@ fun NavGraph(
             // other format uses ReaderScreen.
             PdfReaderRoute(
                 bookId = bookId,
-                repo = RoomBookRepository(db.bookDao()),
+                repo = RoomBookRepository(db.bookDao(), context.applicationContext),
                 // A reader close must always land somewhere valid.
                 // popBackStack() silently returns false when there
                 // is nothing to pop to (e.g. the reader is the only
@@ -279,7 +279,10 @@ fun NavGraph(
                         }
                     }
                 },
-                support = supportTracker
+                support = supportTracker,
+                // Bundle inner file: pushed on top of the bundle
+                // list, so back from the reader returns to it.
+                onOpenChild = { childId -> navController.navigate("reader/$childId") }
             )
         }
         composable(Routes.SETTINGS) {
@@ -290,7 +293,7 @@ fun NavGraph(
                 factory = SettingsViewModelFactory(
                     prefs = prefs,
                     pinManager = PinManager(PrefsStorePinPrefs(prefs)),
-                    repo = RoomBookRepository(db.bookDao()),
+                    repo = RoomBookRepository(db.bookDao(), context.applicationContext),
                     rankPrefs = PrefsStoreRankPrefs(prefs),
                     support = SupportTracker(PrefsStoreSupportPrefs(prefs))
                 )

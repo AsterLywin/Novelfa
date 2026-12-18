@@ -10,6 +10,7 @@
     <string name="no_character_theme">بدون تم شخصیت</string>
     <string name="theme_category_rezero">ری:زیرو</string>
     <string name="theme_category_shadowslave">برده‌ی سایه</string>
+    <string name="theme_category_monogatari">مونوگاتاری</string>
     <string name="theme_category_other">سایر</string>
     <string name="locked">قفل</string>
     <string name="rename_collection">تغییر نام مجموعه</string>
@@ -688,4 +689,14 @@
     <string name="reader_font_size">سایز فونت</string>
     <string name="reader_page_margin">حاشیه‌ی صفحه</string>
     <string name="reader_fullscreen">تمام‌صفحه</string>
+    <string name="bundle_badge">بسته</string>
+    <string name="bundle_badge_count">بسته · %1$d فایل</string>
+    <string name="bundle_files_count">%1$d فایل</string>
+    <string name="bundle_file_meta">%1$s · %2$s</string>
+    <string name="bundle_size_unknown">حجم نامشخص</string>
+    <string name="bundle_file_unreadable">این فایل باز نمی‌شود (خراب یا پشتیبانی‌نشده)</string>
+    <string name="bundle_open_error">این بسته باز نشد. شاید فایل آرشیو خراب باشد.</string>
+    <string name="bundle_list_partial">بعضی فایل‌های این آرشیو نمایش داده نمی‌شوند.</string>
+    <string name="bundle_format_fb2">FB2</string>
+    <string name="bundle_format_rtf">RTF</string>
 </resources>

@@ -17,6 +17,7 @@ import com.novelfa.reader.parser.BookFormat
 import com.novelfa.reader.parser.CacheStamp
 import com.novelfa.reader.parser.PdfParser
 import com.novelfa.reader.parser.CbzBook
+import com.novelfa.reader.parser.DocumentBundle
 import com.novelfa.reader.parser.Fb2Parser
 import com.novelfa.reader.parser.NestedArchive
 import com.novelfa.reader.parser.engine.CbzEngine
@@ -308,6 +309,13 @@ class Importer(
             File(context.filesDir, "epub_open" + File.separatorChar + bookId)
                 .takeIf { it.isDirectory }?.deleteRecursively()
         }
+        // Bundle: extracted inner copies belong to the old
+        // archive revision; the manifest re-lists on next open
+        // and CRC-keyed identities keep changed entries fresh.
+        runCatching {
+            BundleStore.extractedDir(context, bookId)
+                .takeIf { it.isDirectory }?.deleteRecursively()
+        }
         if (oldSource != null && oldSource != uri.toString()) {
             // Checked release: another row may share the old Uri.
             releaseInPlacePermission(oldSource)
@@ -395,6 +403,12 @@ class Importer(
         val dao = db.bookDao()
         val book = dao.getById(bookId) ?: return@withContext false
         if (book.isPrivate) return@withContext false
+        // A bundle's progress lives per inner file in the
+        // manifest, which records do not carry: applying a
+        // single-book record would invent an aggregate the
+        // inner files never earned. Bundles start fresh on
+        // re-import (documented limitation).
+        if (book.bundleCount > 0) return@withContext false
         val file = File(book.filePath)
         // The import hash is consulted BEFORE the file check: a
         // `content://` in-place book has no working copy yet (it is
@@ -428,6 +442,7 @@ class Importer(
     suspend fun captureReadingRecord(bookId: String) = withContext(Dispatchers.IO) {
         val book = db.bookDao().getById(bookId) ?: return@withContext
         if (book.isPrivate) return@withContext
+        if (book.bundleCount > 0) return@withContext
         val file = File(book.filePath)
         val record = when {
             file.isFile -> readingRecordFor(book, sha256OfFile(file), readEpubIdentifier(file))
@@ -497,6 +512,54 @@ class Importer(
     suspend fun clearBookExtras(bookId: String) = withContext(Dispatchers.IO) {
         runCatching { ReaderExtrasStore(context).clearBook(bookId) }
             .onFailure { DiagLog.w("NovelfaImporter", "clearBookExtras failed for $bookId", it) }
+        // Document bundle: every inner file's extras (bookmarks,
+        // highlights, quotes, positions — keyed by the virtual
+        // child ids), the manifest, the extracted inner copies
+        // and each child's converted-chapter cache die with the
+        // bundle. Delete bundle = delete all, nothing orphaned.
+        runCatching {
+            val store = BundleStore(context)
+            val children = store.state(bookId)
+            if (children.isNotEmpty()) {
+                val extras = ReaderExtrasStore(context)
+                for (child in children) {
+                    val childId = bundleChildId(bookId, child.entry)
+                    extras.clearBook(childId)
+                    runCatching { prefs?.removeReaderTheme(childId) }
+                    runCatching {
+                        File(context.filesDir, "epub_open" + File.separatorChar + childId)
+                            .takeIf { it.isDirectory }?.deleteRecursively()
+                    }
+                }
+                store.clear(bookId)
+                runCatching {
+                    BundleStore.extractedDir(context, bookId)
+                        .takeIf { it.isDirectory }?.deleteRecursively()
+                }
+            }
+        }.onFailure {
+            DiagLog.w("NovelfaImporter", "clear bundle extras failed for $bookId", it)
+        }
+    }
+
+    /**
+     * Bundle progress reset: every inner file back to unread
+     * (manifest progress + each child's in-section position);
+     * bookmarks/highlights survive, exactly as a normal book's
+     * reset. The bundle row's aggregate is reset by the caller
+     * through the normal reset path.
+     */
+    suspend fun clearBundleProgress(bookId: String) = withContext(Dispatchers.IO) {
+        runCatching {
+            val store = BundleStore(context)
+            val children = store.resetProgress(bookId)
+            val extras = ReaderExtrasStore(context)
+            for (child in children) {
+                extras.clearSectionPosition(bundleChildId(bookId, child.entry))
+            }
+        }.onFailure {
+            DiagLog.w("NovelfaImporter", "clearBundleProgress failed for $bookId", it)
+        }
     }
 
     /** Progress reset only: clears the vertical in-section position, nothing else. */
@@ -822,6 +885,10 @@ class Importer(
             // at import — its first open extracts the chosen book
             // inside and parses it through that book's engine.
             var zipIsBook = false
+            // Document bundle (ZIP with >= 2 documents): inner
+            // count for the row + the manifest listing to store
+            // once the row exists. Null/0 for every other shape.
+            var bundleListing: com.novelfa.reader.parser.BundleListing? = null
             val parsed = if (format == BookFormat.EPUB) {
                 // Engine metadata only: title + spine count + one
                 // cover entry, straight out of the ZIP. The old path
@@ -1092,7 +1159,35 @@ class Importer(
                     is ZipKind.SingleNestedRar -> imageBookPages = meta.chapterCount
                     else -> zipIsBook = true
                 }
-                ParsedBook(title = meta.title, chapters = emptyList(), coverFile = meta.coverFile)
+                // Document bundle: two or more documents import
+                // as ONE bundle item (Ali ArchiveBundle), even
+                // with loose images riding along; one document
+                // stays the single-book open it always was, and
+                // an image-only archive stays a comic. Listing
+                // reads the central directory only — no document
+                // is extracted at import.
+                val listing = runCatching {
+                    DocumentBundle.list(
+                        destFile, File(context.cacheDir, "nested-archives")
+                    )
+                }.getOrNull()
+                if (listing != null && listing.isBundle) {
+                    bundleListing = listing
+                    zipIsBook = true
+                    imageBookPages = null
+                }
+                ParsedBook(
+                    // A bundle is titled by its archive, never by
+                    // one inner file.
+                    title = if (bundleListing != null) {
+                        File(displayName).nameWithoutExtension
+                            .takeIf { it.isNotBlank() } ?: displayName
+                    } else {
+                        meta.title
+                    },
+                    chapters = emptyList(),
+                    coverFile = if (bundleListing != null) null else meta.coverFile
+                )
             } else if (format == BookFormat.DOCX) {
                 // Engine metadata only: title from core.xml and a
                 // section estimate from a single scan of
@@ -1236,8 +1331,14 @@ class Importer(
                     // fill it later (deferred hash job / first
                     // open), so null here means "not yet known".
                     contentHash = copyHash,
-                    totalChapters = imageBookPages ?: recordChapters
+                    // A bundle's chapter fields count FILES:
+                    // total = inner documents, last = finished
+                    // inner files (maintained by the repository
+                    // as children save progress).
+                    totalChapters = bundleListing?.entries?.size
+                        ?: imageBookPages ?: recordChapters
                         ?: metadataChapterCount ?: parsed.chapters.size,
+                    bundleCount = bundleListing?.entries?.size ?: 0,
                     dateAdded = Instant.now().toString(),
                     originalFileName = displayName,
                     sourceUri = inPlaceFile?.let { sourceUri.toString() },
@@ -1245,6 +1346,16 @@ class Importer(
                 )
             db.bookDao().insert(entity)
             insertedRow = entity
+            // Bundle manifest: stored only once the row exists
+            // (a rolled-back import must not orphan it).
+            // Best-effort — the bundle screen re-lists the
+            // archive on open and rebuilds it either way.
+            bundleListing?.let { listing ->
+                runCatching { BundleStore(context).saveListing(id, listing) }
+                    .onFailure {
+                        DiagLog.w("NovelfaImporter", "bundle manifest save failed for $id", it)
+                    }
+            }
             if (fastImport && coverPath == null) {
                 // Deferred generated cover (see backgroundScope): the
                 // book is already in the library, so this job only
@@ -1559,6 +1670,34 @@ class Importer(
         val recordChapters = if (format == BookFormat.PDF && syncHash != null) {
             recordStore.find(syncHash, null)?.totalChapters?.takeIf { it > 0 }
         } else null
+        // Document bundle, register-only shape: the archive
+        // tail + central directory answer the top-level
+        // document count without a copy, so the library badge
+        // is right from import. A bundle whose documents hide
+        // only inside a nested ZIP is recognised (and the row
+        // upgraded) on first open instead. Best-effort: a
+        // listing failure never fails the import.
+        val inPlaceBundleCount = if (format == BookFormat.ZIP) {
+            runCatching {
+                SeekableZip.openFromUri(context, sourceUri)?.use { seekable ->
+                    val names = seekable.entries
+                        .filter { !it.isDirectory }
+                        .map { it.name }
+                        .filter { !it.startsWith("__MACOSX/") }
+                        .filter { !it.substringAfterLast('/').startsWith(".") }
+                    val docs = names.count {
+                        DocumentBundle.documentFormatFor(it) != null &&
+                            DocumentBundle.isSafeEntryName(it)
+                    }
+                    val images = names.count { CbzBook.isImageEntry(it) }
+                    // Same mixed rule as DocumentBundle.list:
+                    // images with no document are a comic.
+                    if (docs >= 2 || (docs >= 1 && images == 0)) docs else 0
+                } ?: 0
+            }.getOrDefault(0).takeIf { it >= 2 } ?: 0
+        } else {
+            0
+        }
         val workingPath = InPlaceSource.workingFile(context.cacheDir, id, format.extension).absolutePath
         val bookTitle = File(displayName).nameWithoutExtension
             .takeIf { it.isNotBlank() } ?: displayName
@@ -1611,7 +1750,12 @@ class Importer(
                 title = bookTitle,
                 filePath = workingPath,
                 coverPath = syncCoverPath,
-                totalChapters = recordChapters ?: 0,
+                totalChapters = if (inPlaceBundleCount > 0) {
+                    inPlaceBundleCount
+                } else {
+                    recordChapters ?: 0
+                },
+                bundleCount = inPlaceBundleCount,
                 dateAdded = Instant.now().toString(),
                 originalFileName = displayName,
                 sourceUri = sourceUri.toString(),

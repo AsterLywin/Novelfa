@@ -10,6 +10,7 @@
     <string name="no_character_theme">No character theme</string>
     <string name="theme_category_rezero">Re:Zero</string>
     <string name="theme_category_shadowslave">Shadow Slave</string>
+    <string name="theme_category_monogatari">Monogatari</string>
     <string name="theme_category_other">Other</string>
     <string name="locked">Locked</string>
     <string name="rename_collection">Rename collection</string>
@@ -688,4 +689,14 @@
     <string name="reader_font_size">Font size</string>
     <string name="reader_page_margin">Page margins</string>
     <string name="reader_fullscreen">Fullscreen</string>
+    <string name="bundle_badge">Bundle</string>
+    <string name="bundle_badge_count">Bundle · %1$d files</string>
+    <string name="bundle_files_count">%1$d files</string>
+    <string name="bundle_file_meta">%1$s · %2$s</string>
+    <string name="bundle_size_unknown">Unknown size</string>
+    <string name="bundle_file_unreadable">This file cannot be opened (damaged or unsupported)</string>
+    <string name="bundle_open_error">This bundle could not be opened. The archive may be damaged.</string>
+    <string name="bundle_list_partial">Some files in this archive are not shown.</string>
+    <string name="bundle_format_fb2">FB2</string>
+    <string name="bundle_format_rtf">RTF</string>
 </resources>

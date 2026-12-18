@@ -366,6 +366,395 @@ object CharacterThemes {
             emblemData = "M38.8,4.3 L38.5,4.9 L38.5,5.5 L38.5,6.3 L38.7,7.1 L39.1,8.3 L40.0,9.6 L41.8,11.7 L43.6,13.5 L46.2,15.8 L46.1,15.9 L43.1,14.1 L41.5,12.9 L40.1,11.8 L39.2,11.0 L38.4,9.9 L38.0,9.3 L37.8,8.7 L37.7,8.5 L37.5,8.4 L37.4,8.0 L37.3,6.8 L37.3,6.2 L37.6,5.5 L37.9,5.0 L38.6,4.3 Z M37.8,10.0 L38.4,10.9 L39.0,11.5 L39.9,12.3 L40.4,12.8 L40.7,13.3 L40.8,13.7 L41.0,14.3 L41.0,14.8 L40.9,15.5 L40.8,15.9 L40.6,16.5 L40.3,16.9 L39.8,17.4 L39.7,17.7 L39.7,17.7 L39.9,17.7 L40.2,17.3 L40.3,17.3 L40.3,17.6 L36.9,23.5 L28.4,38.1 L24.8,44.1 L24.2,44.9 L23.9,45.1 L23.6,44.9 L23.6,44.7 L23.8,44.2 L27.2,38.4 L35.7,24.1 L39.2,18.3 L39.5,18.0 L39.6,17.8 L39.5,17.8 L39.6,17.4 L40.0,16.6 L40.1,15.9 L40.1,15.1 L39.9,14.5 L39.4,13.8 L39.0,13.4 L38.4,13.1 L38.2,14.3 L38.2,17.7 L38.1,19.1 L38.0,19.5 L37.6,19.9 L36.9,20.5 L36.3,20.9 L35.6,21.1 L35.0,21.2 L34.2,21.2 L33.7,20.9 L33.2,20.4 L33.1,19.9 L33.4,19.0 L33.8,18.5 L34.4,17.9 L35.0,17.6 L35.9,17.3 L36.5,17.3 L37.3,17.4 L37.6,15.7 L37.6,11.3 Z M41.9,13.8 L44.0,15.3 L45.7,16.4 L48.2,17.6 L49.8,18.7 L51.5,20.2 L53.0,21.9 L55.1,24.7 L56.5,26.9 L58.1,29.7 L58.7,31.0 L58.7,31.2 L58.6,31.3 L58.4,31.3 L58.5,31.6 L59.0,32.5 L59.3,33.3 L59.7,34.4 L59.8,35.5 L59.8,37.4 L59.5,38.7 L58.8,40.1 L58.2,40.9 L57.6,41.5 L56.8,42.0 L55.5,42.7 L54.8,43.4 L54.2,44.3 L53.8,44.8 L53.3,45.0 L53.3,45.2 L53.6,45.4 L53.8,45.8 L54.0,46.4 L53.3,46.4 L51.5,45.9 L50.7,45.6 L50.5,45.3 L51.1,44.9 L52.7,44.2 L52.8,43.9 L51.3,43.9 L51.1,43.5 L52.1,42.6 L53.2,42.0 L55.0,41.4 L56.1,40.8 L57.3,39.9 L57.9,39.2 L58.4,38.4 L58.6,37.9 L58.8,37.2 L58.8,36.4 L58.6,35.0 L58.2,34.0 L57.5,32.8 L56.9,32.1 L56.2,31.4 L55.8,31.2 L55.4,31.2 L55.3,31.4 L55.2,31.7 L55.5,32.2 L56.2,32.9 L56.7,33.5 L57.2,34.5 L57.4,35.1 L57.6,35.6 L57.6,36.2 L57.6,37.3 L57.4,38.0 L57.1,38.7 L56.7,39.3 L56.2,40.0 L55.7,40.5 L55.1,40.9 L54.4,41.2 L53.5,41.6 L53.3,41.5 L53.9,40.7 L54.3,39.9 L54.8,38.6 L55.0,37.6 L55.0,36.5 L54.9,35.7 L54.7,34.7 L54.4,34.0 L53.9,33.3 L53.5,32.8 L52.8,32.2 L52.3,31.9 L51.6,31.6 L50.9,31.5 L49.9,31.7 L49.7,31.5 L50.0,30.8 L50.2,30.2 L50.5,29.3 L50.5,28.4 L50.4,26.9 L50.2,25.8 L49.7,24.4 L49.0,23.0 L47.7,20.9 L46.1,18.9 L43.3,15.9 L42.0,14.7 L41.6,14.5 L41.4,14.2 L41.2,13.5 Z M62.1,16.1 L64.0,16.7 L65.1,17.1 L66.1,17.7 L66.8,18.2 L67.6,18.9 L68.0,19.6 L68.5,20.6 L68.7,20.8 L68.7,20.3 L68.6,19.8 L68.3,19.0 L68.3,18.8 L68.6,19.0 L69.0,19.7 L69.8,21.0 L70.1,21.9 L70.2,23.0 L70.1,23.7 L70.0,24.5 L70.1,24.6 L70.4,23.9 L70.6,23.1 L70.6,21.8 L70.9,21.8 L71.4,22.9 L71.5,23.9 L71.4,25.3 L71.5,25.5 L71.8,24.8 L71.9,24.8 L72.0,25.6 L71.9,26.4 L71.5,27.6 L71.1,28.6 L70.3,29.8 L70.4,29.9 L71.5,28.8 L72.2,28.0 L72.7,26.8 L72.9,26.6 L73.0,27.2 L72.9,27.9 L72.7,29.0 L72.5,29.9 L72.1,31.0 L71.5,31.9 L70.6,32.9 L69.9,33.5 L68.9,34.1 L68.8,34.2 L69.6,34.0 L70.2,33.7 L71.2,33.2 L71.4,33.2 L71.0,33.9 L70.4,34.7 L69.1,35.8 L68.0,36.5 L66.4,37.1 L65.8,37.4 L66.2,37.5 L66.7,37.5 L67.5,37.4 L67.8,37.4 L67.6,37.7 L66.7,38.0 L64.9,38.6 L64.0,39.0 L63.5,39.6 L62.8,40.2 L61.6,41.1 L61.7,40.8 L63.2,39.1 L64.4,37.7 L65.9,35.7 L66.8,34.4 L67.4,33.0 L67.9,31.6 L68.4,29.6 L68.5,27.9 L68.4,25.8 L68.2,24.6 L68.0,23.7 L67.7,23.0 L67.2,22.2 L67.3,22.7 L67.9,24.7 L68.1,26.4 L68.0,28.9 L67.6,30.8 L66.8,33.0 L66.1,34.5 L65.2,36.1 L64.6,37.0 L63.9,37.8 L63.5,37.2 L63.2,35.0 L63.4,34.4 L64.0,35.4 L64.1,35.4 L63.9,34.3 L63.9,33.0 L64.0,30.8 L64.3,30.3 L64.8,31.3 L65.0,31.3 L64.9,30.2 L64.7,29.2 L64.3,27.5 L64.7,27.6 L66.2,29.4 L66.7,29.8 L66.4,28.9 L66.0,28.0 L65.2,26.5 L64.6,24.9 L63.9,22.2 L63.9,21.5 L64.5,22.5 L65.2,23.2 L66.4,24.1 L66.2,23.5 L64.5,21.0 L63.6,19.4 L63.0,17.8 L62.4,16.9 L61.7,16.1 Z M48.9,20.1 L50.1,21.8 L50.8,22.9 L51.3,24.1 L51.5,25.3 L51.6,27.0 L51.4,28.4 L51.0,30.0 L51.0,30.4 L51.6,29.5 L51.9,28.9 L52.1,28.1 L52.2,27.2 L52.2,25.8 L52.2,25.0 L52.1,24.3 L52.8,24.8 L54.7,26.6 L54.7,26.3 L52.8,23.8 L51.2,22.0 L49.2,20.2 Z M53.1,27.3 L53.0,28.2 L52.8,28.9 L52.2,30.0 L52.3,30.5 L53.2,30.7 L53.7,30.9 L54.2,31.1 L54.3,31.1 L54.4,30.6 L54.5,30.2 L54.8,29.8 L54.6,29.1 L53.5,27.6 Z M84.8,40.6 L85.0,42.2 L85.1,43.3 L85.5,44.4 L85.9,45.0 L86.6,45.4 L87.5,45.7 L89.0,45.9 L89.0,46.1 L87.5,46.4 L86.6,46.7 L85.9,47.1 L85.5,47.7 L85.1,48.9 L85.0,50.0 L84.8,51.6 L84.7,51.4 L84.4,49.3 L84.2,48.2 L83.9,47.4 L83.5,47.0 L82.7,46.6 L82.0,46.3 L80.9,46.2 L81.1,46.0 L82.4,45.7 L83.1,45.5 L83.6,45.1 L83.9,44.5 L84.3,43.5 L84.5,42.4 L84.6,40.7 Z M69.4,43.8 L73.8,45.7 L76.8,46.7 L79.9,47.6 L79.9,48.3 L77.0,49.0 L74.0,50.0 L69.2,52.0 L67.6,52.4 L68.4,51.7 L68.9,51.1 L69.3,50.5 L69.4,50.1 L69.3,49.6 L68.9,49.2 L68.2,48.7 L67.8,48.3 L67.6,48.0 L67.6,47.7 L67.8,47.5 L68.2,47.3 L68.9,47.0 L69.3,46.7 L69.6,46.2 L69.6,45.7 L69.3,45.0 L68.9,44.4 L68.0,43.5 Z M11.0,43.6 L12.5,43.9 L13.2,44.3 L13.7,44.8 L14.0,45.0 L14.1,45.1 L14.1,45.0 L14.0,44.9 L14.1,44.8 L14.4,45.0 L15.0,45.5 L16.4,46.8 L16.3,47.3 L14.8,47.2 L13.4,46.4 L11.3,44.3 Z M14.3,43.8 L15.8,44.1 L16.8,44.6 L18.0,45.4 L18.8,46.1 L19.6,46.9 L19.4,47.3 L18.0,47.2 L16.7,46.4 L14.6,44.4 Z M17.2,43.8 L18.7,44.2 L20.0,45.0 L22.0,46.6 L22.3,47.3 L21.0,47.2 L19.7,46.4 L17.5,44.4 Z M19.7,43.8 L20.8,44.0 L21.7,44.4 L22.9,45.4 L23.4,45.7 L23.5,45.7 L23.4,45.5 L23.1,45.0 L23.6,45.4 L25.3,46.7 L25.4,47.3 L24.0,47.3 L22.5,46.5 L20.2,44.5 Z M70.8,46.2 L71.2,47.1 L72.4,47.5 L75.0,47.7 L75.4,47.7 L73.9,47.3 L72.7,46.8 L71.3,46.1 Z M50.9,46.7 L51.2,46.7 L51.3,46.9 L51.2,47.5 L51.2,48.0 L51.3,49.0 L51.2,49.4 L50.7,49.4 L50.5,49.1 L50.4,48.5 L50.4,48.5 L50.3,49.0 L50.1,49.2 L49.6,49.2 L49.4,48.6 L49.4,47.4 L49.6,46.9 L49.9,46.9 L50.1,47.1 L50.1,47.5 L50.2,47.4 L50.6,46.9 Z M69.8,47.0 L69.1,47.5 L69.2,47.7 L70.2,47.6 L70.5,47.4 L70.2,47.0 Z M51.9,46.8 L52.3,46.9 L52.3,47.1 L52.2,47.6 L52.1,48.2 L52.3,49.0 L52.2,49.3 L51.8,49.3 L51.6,49.2 L51.5,49.0 L51.4,48.7 L51.4,48.0 L51.5,47.5 L51.7,47.0 Z M53.0,47.0 L53.6,47.0 L53.8,47.5 L53.7,48.7 L53.4,49.1 L52.9,49.1 L52.7,49.0 L52.5,48.7 L52.4,48.4 L52.3,48.0 L52.4,47.6 L52.6,47.1 Z M48.9,47.0 L49.1,47.0 L49.2,47.2 L49.2,47.5 L49.2,48.0 L49.2,48.7 L49.0,48.9 L48.6,48.7 L48.4,48.4 L48.4,47.7 L48.5,47.3 L48.8,47.1 Z M54.2,47.2 L54.6,47.3 L54.7,47.6 L54.7,48.4 L54.7,48.7 L54.5,48.9 L54.3,49.0 L54.0,49.0 L54.0,48.6 L54.1,47.5 Z M67.4,47.7 L67.4,48.3 L64.7,48.4 L57.8,48.4 L55.0,48.2 L55.0,47.8 L57.8,47.6 L64.7,47.5 Z M20.8,47.6 L40.3,47.6 L48.0,47.8 L48.0,48.3 L40.4,48.5 L21.0,48.5 L12.9,48.4 L11.6,48.2 L11.6,48.0 L12.7,47.7 Z M69.0,48.3 L69.6,48.9 L69.9,49.0 L70.2,48.7 L70.5,48.6 L71.0,48.6 L71.0,48.9 L70.5,49.7 L70.8,49.9 L71.9,49.3 L72.9,48.9 L74.3,48.4 L73.5,48.2 L70.2,48.1 Z M14.9,48.9 L16.3,49.0 L16.4,49.5 L15.1,50.6 L14.5,51.1 L14.1,51.4 L14.0,51.4 L14.0,51.2 L13.8,51.3 L13.3,51.9 L12.5,52.2 L11.0,52.6 L11.3,51.9 L13.5,49.7 Z M18.2,48.9 L19.5,49.0 L19.3,49.7 L17.3,51.3 L15.9,52.1 L14.4,52.4 L14.6,51.8 L16.8,49.7 Z M21.1,48.9 L22.4,48.9 L22.8,48.9 L22.6,49.1 L21.8,49.8 L19.8,51.4 L18.5,52.1 L17.2,52.4 L17.5,51.8 L19.8,49.7 Z M24.0,48.9 L25.5,49.0 L25.4,49.6 L23.4,51.0 L22.8,51.3 L23.2,50.7 L23.0,50.8 L22.1,51.6 L21.2,52.1 L19.8,52.4 L20.1,51.8 L22.5,49.7 Z M53.7,49.5 L54.0,49.5 L54.1,49.6 L54.1,49.8 L54.1,50.1 L53.9,50.4 L53.7,50.7 L53.3,51.0 L53.3,51.2 L53.7,51.4 L53.9,51.7 L54.0,52.1 L54.3,52.5 L55.0,53.3 L55.8,54.0 L57.3,54.9 L58.3,55.8 L59.2,57.0 L59.6,57.9 L59.8,58.7 L59.9,59.4 L59.9,60.4 L59.8,61.4 L59.5,62.9 L59.2,63.9 L58.7,64.9 L58.6,65.3 L58.8,65.4 L58.3,66.5 L56.9,69.4 L55.6,71.4 L53.9,73.8 L52.7,75.2 L51.3,76.6 L49.4,77.9 L46.0,80.0 L43.9,81.5 L42.2,83.3 L42.3,83.4 L44.2,81.8 L45.7,80.7 L47.7,79.6 L47.2,80.4 L43.8,83.6 L42.1,85.4 L41.0,86.7 L40.3,87.7 L39.6,88.9 L39.2,89.8 L38.8,90.9 L38.6,91.7 L38.5,92.6 L38.5,93.2 L38.6,93.9 L39.0,94.6 L39.7,95.6 L39.6,95.8 L38.8,95.2 L38.2,94.7 L37.6,93.7 L37.3,93.1 L37.1,92.3 L37.1,91.5 L37.2,90.1 L37.7,88.7 L38.9,86.4 L39.8,85.0 L41.0,83.6 L41.9,82.6 L42.8,81.2 L43.8,79.9 L45.7,78.0 L47.1,76.4 L48.5,74.3 L49.3,73.1 L49.8,72.0 L50.1,71.1 L50.4,69.8 L50.5,68.9 L50.5,67.7 L50.3,66.8 L49.8,65.5 L50.0,65.1 L51.0,65.2 L51.6,65.1 L52.3,64.9 L52.8,64.6 L53.4,64.1 L53.8,63.6 L54.3,62.8 L54.6,62.1 L54.9,60.9 L55.0,60.0 L55.0,58.9 L54.9,58.1 L54.6,57.2 L54.2,56.4 L53.4,55.2 L53.7,55.0 L55.1,55.7 L55.9,56.2 L56.5,56.9 L57.0,57.5 L57.4,58.4 L57.5,59.4 L57.5,60.9 L57.2,62.0 L56.6,63.2 L56.1,63.9 L55.5,64.6 L55.2,65.0 L55.3,65.3 L55.4,65.5 L55.8,65.6 L56.1,65.4 L56.7,64.9 L57.2,64.3 L57.9,63.3 L58.3,62.6 L58.6,61.8 L58.8,60.9 L58.8,59.6 L58.6,58.7 L58.1,57.6 L57.5,56.8 L56.2,55.8 L55.0,55.1 L53.0,54.4 L51.9,53.7 L51.1,52.8 L51.3,52.5 L52.8,52.5 L52.7,52.2 L51.0,51.5 L50.4,51.1 L50.8,50.7 L51.5,50.3 L53.0,49.7 Z M27.8,56.9 L36.8,72.1 L40.4,78.5 L40.7,79.5 L40.9,80.3 L40.9,81.2 L40.7,81.8 L40.4,82.5 L40.0,83.0 L39.4,83.5 L38.8,83.8 L38.0,84.1 L37.4,84.2 L36.8,84.2 L36.5,84.2 L36.1,84.0 L35.9,83.8 L35.5,83.5 L35.5,83.0 L35.7,82.2 L36.1,81.6 L36.9,80.9 L37.5,80.5 L38.4,80.2 L39.0,80.2 L39.8,80.3 L40.0,80.0 L39.8,79.0 L39.1,77.6 L37.8,75.0 L34.3,69.1 L26.8,56.5 L23.8,51.5 L23.7,51.3 L23.8,51.2 L24.2,51.0 Z M61.9,56.7 L62.8,57.2 L63.4,57.8 L64.1,58.5 L64.9,58.9 L66.2,59.3 L66.9,59.5 L67.6,59.9 L67.9,60.1 L68.0,60.2 L67.8,60.2 L67.3,60.0 L66.8,60.0 L66.0,60.0 L66.3,60.3 L68.0,61.0 L69.0,61.6 L70.0,62.5 L70.7,63.2 L71.4,64.3 L71.3,64.4 L70.3,63.8 L69.6,63.5 L69.0,63.4 L69.1,63.5 L69.9,64.1 L70.6,64.7 L71.6,65.8 L72.1,66.4 L72.3,67.0 L72.4,67.2 L72.2,67.3 L72.3,67.6 L72.6,68.2 L72.8,68.8 L72.9,69.7 L73.0,70.3 L72.9,70.9 L72.7,70.7 L72.1,69.5 L71.5,68.6 L70.4,67.7 L70.4,67.8 L71.2,69.2 L71.7,70.1 L71.9,71.0 L72.0,71.7 L72.0,72.6 L71.8,72.7 L71.5,72.0 L71.5,72.2 L71.6,73.5 L71.4,74.5 L71.0,75.8 L70.7,75.9 L70.7,74.7 L70.6,74.0 L70.2,73.2 L70.1,73.6 L70.1,75.6 L69.8,76.9 L69.1,78.2 L68.7,78.8 L68.5,79.0 L68.5,78.8 L68.7,78.2 L68.8,77.7 L68.8,77.0 L68.7,77.1 L68.3,78.1 L67.8,78.8 L67.0,79.6 L66.4,80.1 L65.6,80.6 L64.5,81.1 L62.6,81.8 L61.8,82.0 L61.7,82.0 L61.9,81.7 L62.7,81.0 L63.3,79.9 L64.0,77.9 L64.9,76.3 L66.3,74.1 L66.4,73.6 L65.2,74.6 L64.5,75.3 L64.0,76.2 L64.0,75.6 L64.5,73.2 L65.2,71.2 L66.4,68.8 L66.8,67.8 L66.7,67.7 L66.6,67.8 L66.3,68.4 L65.8,69.1 L64.7,70.3 L64.4,70.2 L64.8,68.5 L65.0,67.4 L65.0,66.2 L64.9,66.2 L64.4,67.2 L64.1,66.7 L64.0,64.2 L64.0,62.9 L64.2,62.0 L64.1,62.1 L63.5,63.1 L63.4,62.6 L63.7,60.4 L64.3,60.2 L65.7,62.1 L66.5,63.4 L67.1,64.9 L67.5,66.0 L67.9,67.2 L68.1,68.1 L68.2,69.1 L68.3,70.1 L68.2,71.6 L68.0,73.0 L67.4,75.0 L67.4,75.5 L67.9,74.6 L68.1,73.8 L68.4,72.8 L68.5,71.6 L68.6,69.6 L68.5,68.2 L68.2,66.5 L67.7,65.1 L67.0,63.5 L66.2,62.1 L64.8,60.1 L63.7,58.7 L62.1,57.1 Z M54.1,65.6 L53.5,65.9 L53.0,66.1 L52.3,66.2 L52.2,66.6 L52.7,67.5 L52.9,68.3 L53.0,69.3 L53.5,69.1 L54.5,67.7 L54.8,66.9 L54.5,66.4 L54.3,66.0 L54.3,65.6 Z M51.0,66.7 L51.4,68.3 L51.6,69.6 L51.5,71.4 L51.2,72.5 L50.7,73.9 L50.0,74.9 L48.9,76.3 L48.8,76.6 L49.8,75.9 L50.7,75.1 L52.0,73.8 L53.2,72.4 L54.9,70.2 L54.8,70.1 L52.8,71.9 L52.1,72.3 L52.3,71.2 L52.3,70.4 L52.3,69.6 L52.1,68.9 L51.9,67.9 L51.6,67.2 L51.0,66.4 Z",
             xpTitle = 2,
             stepTitle = 2, stepStar = 1
+        ),
+        // ---- Upstream 07f935c: 29 new themes (2 general,
+        // 14 Re:Zero, 13 Monogatari), all rank 0 upstream and
+        // none secret-only. Palettes + fa texts verbatim from
+        // CharacterThemes.cs; en texts translated from the fa
+        // ones. No emblems yet (Aster generates emblem shapes
+        // himself — prompts in
+        // ~/workspace/sunny_theme_preview/ali_themes_emblem_prompts.md);
+        // the letter-monogram fallback shows meanwhile.
+        // requiredRank/xpTitle are NOT upstream's 0: a rank-0 /
+        // title-0 theme would be grandfathered for every user
+        // and bypass its star step (RankService grandfathering),
+        // so they mirror the step title like the Shadow Slave set.
+        // Upstream 07f935c: «آرامشِ شب‌های شمالی».
+        CharacterTheme(
+            "aurora", "شفق قطبی",
+            "سبزِ فیروزه‌ای و بنفشِ آسمانِ قطب؛ نورِ ملایم برای مطالعه‌ی شبانه",
+            "Aurora",
+            "Teal-green and violet of the polar sky; a gentle light for night reading",
+            "orbs", 1,
+            ThemePalette.parse("#070E16 #0B1522 #111F31 #E6F6F5 #7FA4B0 #182C44 #203954 #10323A #112A3E #0A1426 #2DD4BF #14B8A6 #5EEAD4 #818CF8 #2DD4BF #818CF8"),
+            ThemePalette.parse("#F1FBF9 #FFFFFF #FFFFFF #0E2A33 #567B86 #E1F5F2 #CBE8E4 #D7F5F0 #E4F8F5 #E2E7FF #0D9488 #0F766E #2DD4BF #6366F1 #2DD4BF #818CF8"),
+            emblemData = "F0 M8,66 C26,44 46,72 68,46 C80,32 90,26 96,24 C88,38 78,52 64,62 C44,76 26,56 8,78 Z M12,50 C30,30 50,56 72,30 C82,19 90,14 95,12 C86,25 76,38 64,46 C46,58 30,42 12,60 Z M28,14 L30.8,21.2 L38,24 L30.8,26.8 L28,34 L25.2,26.8 L18,24 L25.2,21.2 Z M76,68 L77.8,72.2 L82,74 L77.8,75.8 L76,80 L74.2,75.8 L70,74 L74.2,72.2 Z",
+            xpTitle = 1,
+            stepTitle = 0, stepStar = 3
+        ),
+        // Upstream 07f935c: «گرمای کاغذ و نورِ شمع».
+        CharacterTheme(
+            "candle", "کتابخانه‌ی شمعی",
+            "قهوه‌ایِ چوب و طلاییِ کهربایی؛ حال‌وهوای دنجِ کتابخانه‌ی قدیمی",
+            "Candlelit Library",
+            "Wood brown and amber gold; the cozy air of an old library",
+            "sparkles", 1,
+            ThemePalette.parse("#120E0B #1A1410 #231B15 #F5E9D6 #A89680 #2F251C #3D3024 #3D2B14 #2E2014 #18110C #F59E0B #D97706 #FCD34D #D97706 #F59E0B #EA580C"),
+            ThemePalette.parse("#FAF5EC #FFFDF9 #FFFFFF #2C1F14 #7D6A56 #F3E8D6 #E6D5BC #FCECC8 #FBF0DA #F7E1BE #B45309 #92400E #F59E0B #B45309 #F59E0B #D97706"),
+            emblemData = "F0 M50,10 C56,22 65,31 65,42 C65,51 58,57 50,57 C42,57 35,51 35,42 C35,31 44,22 50,10 Z M50,26 C47,33 43,37 43,43 C43,47.5 46.2,51 50,51 C53.8,51 57,47.5 57,43 C57,37 53,33 50,26 Z M16,66 C28,62 40,64 50,70 C60,64 72,62 84,66 L84,86 C72,82 60,84 50,90 C40,84 28,82 16,86 Z",
+            xpTitle = 1,
+            stepTitle = 0, stepStar = 2
+        ),
+        // Upstream 07f935c: «شائولا، عقربِ سرخِ پلایادس».
+        CharacterTheme(
+            "shaula", "شائولا",
+            "نارنجی و مشکیِ برج مراقبت؛ پرتوهای لیزریِ جهنم و نشانه‌گیریِ عقرب سرخ",
+            "Shaula",
+            "Watchtower orange and black; hell's laser beams and the red scorpion's aim",
+            "hells_snipe", 3,
+            ThemePalette.parse("#0B090C #120E12 #1B151A #F8EFEA #A88D82 #291E24 #3A272D #381B12 #2E1618 #120C10 #FF6B1A #D94E0A #FF9A52 #E63946 #FF6B1A #E63946"),
+            ThemePalette.parse("#FAF4EE #FFFFFF #FFFFFF #261614 #7A5C52 #F5E6DC #E5CEC0 #FFE6D5 #F9E5DA #FFDAD6 #C8410A #9E2E06 #FF7B33 #C92A2A #FF6B1A #E63946"),
+            emblemData = "F0 M52,12 C68,14 82,26 84,42 C85,54 78,66 68,72 C74,62 74,48 70,38 C66,28 58,22 48,22 C44,22 40,24 38,26 L34,19 C39,14 45,11 52,12 Z M42,20 L34,6 L49,14 L56,8 L53,18 L63,20 L51,24 L42,20 Z M50,52 C58,52 64,58 64,66 C64,74 58,82 50,86 C42,82 36,74 36,66 C36,58 42,52 50,52 Z M34,64 L20,56 L14,44 L24,48 L30,57 L36,60 Z M34,70 L18,74 L12,86 L23,82 L30,74 L36,74 Z M66,64 L80,56 L86,44 L76,48 L70,57 L64,60 Z M66,70 L82,74 L88,86 L77,82 L70,74 L64,74 Z",
+            xpTitle = 4,
+            stepTitle = 4, stepStar = 4
+        ),
+        // Upstream 07f935c: «وینسنت ولاچیا، هفتادوهفتمین امپراتور».
+        CharacterTheme(
+            "vincent", "وینسنت ولاچیا",
+            "سرخِ امپراتوری و طلای شمشیر یانگ؛ شعله‌های سلطنتی و اراده‌ی سرد ولاچیا",
+            "Vincent Vollachia",
+            "Imperial red and Yang-sword gold; royal flames and Vollachia's cold resolve",
+            "yang_flame", 3,
+            ThemePalette.parse("#0E080A #150C0F #1E1116 #F8ECEE #AD8A91 #2C1820 #3D212B #3D141C #351018 #13090C #E5384F #B81D33 #FACC15 #C81E3A #E5384F #EAB308"),
+            ThemePalette.parse("#FCF5F4 #FFFFFF #FFFFFF #2A1116 #7D555E #F8E5E7 #E8CBD0 #FCE1E4 #FBE8E9 #FCEAC7 #9E1B32 #781124 #DC2626 #B45309 #E5384F #D97706"),
+            emblemData = "F0 M50,6 L57,26 L76,18 L66,38 L86,36 L68,52 L56,48 L56,74 L68,74 L68,80 L55,80 L55,94 L45,94 L45,80 L32,80 L32,74 L44,74 L44,48 L32,52 L14,36 L34,38 L24,18 L43,26 Z",
+            xpTitle = 5,
+            stepTitle = 5, stepStar = 2
+        ),
+        // Upstream 07f935c: «تاد فنگ، شکارچیِ بی‌صدا».
+        CharacterTheme(
+            "todd", "تاد فنگ",
+            "سبزِ تاکتیکی، آهن و نارنجیِ خفته؛ چرخش چاقوی پرتابی و کمینِ گرگینه",
+            "Todd Fang",
+            "Tactical green, iron and dormant orange; spinning thrown knives and a werewolf ambush",
+            "ambush_blade", 1,
+            ThemePalette.parse("#0A0D0B #101512 #171E19 #EBF2EC #899E8E #222B24 #2E3B31 #2F2316 #1C261F #0D110E #D96B27 #B45015 #E88B4D #4A7A58 #D96B27 #4A7A58"),
+            ThemePalette.parse("#F3F5F2 #FFFFFF #FFFFFF #19241B #5B6E5F #E5ECE6 #CDD9CE #FAE5D6 #E7EEE8 #F5E6DC #B85318 #8F3E0F #D96B27 #2F5239 #D96B27 #3D6B4A"),
+            emblemData = "F0 M48,12 L54,12 L54,90 L48,90 Z M54,20 C70,18 82,28 84,42 C72,40 62,44 54,50 Z M48,24 C34,22 24,30 22,42 C32,40 40,44 48,48 Z M18,74 L38,54 L42,58 L22,78 Z M82,74 L62,54 L58,58 L78,78 Z",
+            xpTitle = 1,
+            stepTitle = 1, stepStar = 3
+        ),
+        // Upstream 07f935c: «پریشیلا باریل، شاهدختِ خورشید».
+        CharacterTheme(
+            "priscilla", "پریشیلا باریل",
+            "زرشکیِ سلطنتی و طلای خورشید؛ پرتوهای تابان و هاله‌ی تاج خورشید",
+            "Priscilla Barielle",
+            "Royal crimson and sun gold; radiant rays and the halo of a solar crown",
+            "solar_corona", 4,
+            ThemePalette.parse("#14070B #1D0B10 #281018 #FFF0F3 #C48A99 #381722 #4A1F2E #471A24 #421220 #1A080E #FF4D6D #D91E45 #FFD166 #E11D48 #FBBF24 #FF4D6D"),
+            ThemePalette.parse("#FFF6F5 #FFFFFF #FFFFFF #360E1B #8F5264 #FFE4E9 #F5C6D0 #FFDFDF #FFE8EC #FFF0C4 #BE123C #930C2E #F59E0B #BE123C #FBBF24 #E11D48"),
+            emblemData = "F0 M50,8 L55,26 L71,16 L63,34 L82,31 L66,44 L86,50 L66,56 L82,69 L63,66 L71,84 L55,74 L50,92 L45,74 L29,84 L37,66 L18,69 L34,56 L14,50 L34,44 L18,31 L37,34 L29,16 L45,26 Z M50,36 A14,14 0 1 0 50,64 A14,14 0 1 0 50,36 Z",
+            xpTitle = 6,
+            stepTitle = 6, stepStar = 2
+        ),
+        // Upstream 07f935c: «آلدباران، شوالیه‌ی کلاه‌خودِ سیاه».
+        CharacterTheme(
+            "aldebaran", "آلدباران(آل)",
+            "خاکستریِ کلاه‌خود، سبزِ کهنه و حلقه‌ی قلمرویی که زمان را بازمی‌گرداند",
+            "Aldebaran (Al)",
+            "Helmet grey, aged green, and a territory ring that turns back time",
+            "territory_loop", 1,
+            ThemePalette.parse("#0C0D10 #121419 #1A1D24 #EAECEF #8D94A2 #252933 #323845 #263329 #1E242E #0F1116 #E89B3C #C27A22 #F3BE73 #4D7C5F #E89B3C #5C85B8"),
+            ThemePalette.parse("#F6F4EE #FFFFFF #FFFFFF #1D2229 #626B78 #EAE6DB #D8D2C5 #E4ECE5 #ECEAE3 #E1E8F2 #B86B14 #8F510D #D98929 #3D6144 #E89B3C #4A73A8"),
+            emblemData = "F1 M50,18 C68,18 82,32 82,50 L82,70 C82,82 70,90 50,90 C30,90 18,82 18,70 L18,50 C18,32 32,18 50,18 Z M28,48 L72,48 L72,56 L54,56 L54,80 L46,80 L46,56 L28,56 Z M50,2 L52.8,8.8 L60,11 L52.8,13.2 L50,20 L47.2,13.2 L40,11 L47.2,8.8 Z",
+            xpTitle = 1,
+            stepTitle = 1, stepStar = 4
+        ),
+        // Upstream 07f935c: «سسیلوس سگمونت، آذرخشِ آبیِ ولاچیا».
+        CharacterTheme(
+            "cecilus", "سسیلوس سگمونت",
+            "نیلیِ طوفانی و آذرخشِ چندشاخه‌ی آبی؛ سرعتِ برق‌آسای نخستین ژنرالِ الهی",
+            "Cecilus Segmunt",
+            "Storm indigo and branching blue lightning; the lightning speed of the First Divine General",
+            "blue_lightning", 3,
+            ThemePalette.parse("#060B18 #0A1124 #101A36 #E6F4FF #7EA4CC #182852 #21376B #102C4E #12285C #070E20 #38BDF8 #0EA5E9 #7DD3FC #2563EB #38BDF8 #60A5FA"),
+            ThemePalette.parse("#F0F7FF #FFFFFF #FFFFFF #0D2140 #52749E #DDEEFF #C2DCF8 #D6EDFF #E4F1FF #D3E4FF #0284C7 #0369A1 #38BDF8 #1D4ED8 #38BDF8 #2563EB"),
+            emblemData = "F0 M58,4 L26,48 L48,48 L36,96 L76,42 L52,42 Z M14,82 L84,12 L88,16 L18,86 Z",
+            xpTitle = 4,
+            stepTitle = 4, stepStar = 5
+        ),
+        // Upstream 07f935c: «پترا لیت، خدمتکارِ عمارتِ رزوال».
+        CharacterTheme(
+            "petra", "پترا لیت",
+            "سرخِ گیلاسی و فیروزه‌ایِ چشم‌هایش؛ رقصِ روبان‌های ابریشمی و جرقه‌ی دوخت",
+            "Petra Leyte",
+            "Cherry red and the turquoise of her eyes; dancing silk ribbons and stitching sparks",
+            "ribbon_swirl", 1,
+            ThemePalette.parse("#140D11 #1C1217 #261920 #FDF0F3 #B5929F #36232D #472F3B #421A26 #381825 #180F14 #F43F5E #D62848 #FB7185 #38BDF8 #F43F5E #38BDF8"),
+            ThemePalette.parse("#FFF7F7 #FFFFFF #FFFFFF #381420 #8C5E6B #FFE6EA #F5CED5 #FFE0E6 #FFEBEF #E0F4FF #E11D48 #B81438 #FB7185 #0284C7 #F43F5E #38BDF8"),
+            emblemData = "F0 M50,48 C40,30 16,24 10,38 C4,52 24,62 46,52 Z M50,48 C60,30 84,24 90,38 C96,52 76,62 54,52 Z M44,54 L28,88 L40,80 L50,58 Z M56,54 L72,88 L60,80 L50,58 Z M50,42 A8,8 0 1 1 50,58 A8,8 0 1 1 50,42 Z",
+            xpTitle = 1,
+            stepTitle = 0, stepStar = 4
+        ),
+        // Upstream 07f935c: «گارفیل تینزل، سپرِ پناهگاه».
+        CharacterTheme(
+            "garfiel", "گارفیل تینزل",
+            "کهرباییِ ببرِ طلایی و سبزِ ارواح خاک؛ سپرهای شش‌ضلعی و موج‌انفجار زمین",
+            "Garfiel Tinsel",
+            "Golden-tiger amber and earth-spirit green; hexagonal shields and an earthen shockwave",
+            "earth_bastion", 1,
+            ThemePalette.parse("#0B100C #101812 #172219 #F2F5E8 #8EA184 #223025 #2E4232 #2E2B12 #1F2E1E #0D140E #F59E0B #D97706 #FCD34D #22C55E #F59E0B #22C55E"),
+            ThemePalette.parse("#F4F7F0 #FFFFFF #FFFFFF #1A2818 #586E52 #E4EDE0 #CBDAC4 #F9ECC4 #E6F2E0 #FCEAC2 #B45309 #8A3E05 #EAB308 #15803D #F59E0B #22C55E"),
+            emblemData = "F0 M50,6 L86,20 L82,58 C78,76 64,88 50,94 C36,88 22,76 18,58 L14,20 Z M50,18 L26,28 L29,56 C32,69 41,78 50,83 C59,78 68,69 71,56 L74,28 Z M34,36 L66,64 L60,70 L28,42 Z M66,36 L34,64 L40,70 L72,42 Z",
+            xpTitle = 2,
+            stepTitle = 2, stepStar = 2
+        ),
+        // Upstream 07f935c: «رزوال ال. میترز، جادوگرِ دربار».
+        CharacterTheme(
+            "roswaal", "رزوال ال. میترز",
+            "ارغوانیِ نمایش و چشمانِ طلایی و آبی؛ چرخشِ حلقه‌ها و نمادهای شش عنصر",
+            "Roswaal L. Mathers",
+            "Theatrical magenta and gold-and-blue eyes; spinning rings and sigils of six elements",
+            "arcane_sigils", 3,
+            ThemePalette.parse("#0E0816 #150C21 #1E1130 #F3ECFA #9E8AB8 #2D1A45 #3C245C #3B1842 #2E144A #12091E #C026D3 #9333EA #FACC15 #38BDF8 #FACC15 #38BDF8"),
+            ThemePalette.parse("#F8F4FF #FFFFFF #FFFFFF #26123B #72548E #EDE2FC #DAC8F2 #F3DCFA #F2E8FF #E2F1FF #7E22CE #5B1699 #C026D3 #0284C7 #EAB308 #38BDF8"),
+            emblemData = "F0 M28,50 L32,16 L68,16 L72,50 Z M16,50 L84,50 L84,58 L16,58 Z M16,22 L22,30 L16,38 L10,30 Z M84,22 L90,30 L84,38 L78,30 Z M32,68 L40,78 L32,88 L24,78 Z M68,68 L76,78 L68,88 L60,78 Z",
+            xpTitle = 5,
+            stepTitle = 5, stepStar = 4
+        ),
+        // Upstream 07f935c: «رید آستریا، شمشیرِ آسمانی».
+        CharacterTheme(
+            "reid", "رید آستریا",
+            "سرخِ کیمونو و سفیدِ لبه‌ی تیغ؛ شکافِ آنی فضا و برشِ نور و جادو",
+            "Reid Astrea",
+            "Kimono red and blade-edge white; an instant rift in space, a cut of light and magic",
+            "heavenly_cut", 4,
+            ThemePalette.parse("#110708 #180B0C #241012 #FBECEC #B08688 #34171A #471F23 #3D1414 #381014 #14080A #EF4444 #C81E1E #F8FAFC #DC2626 #EF4444 #F8FAFC"),
+            ThemePalette.parse("#FCF6F5 #FFFFFF #FFFFFF #2C1112 #805456 #F6E4E4 #E6C8C8 #FADADA #FBE8E8 #F1F5F9 #B91C1C #8F1515 #DC2626 #334155 #EF4444 #64748B"),
+            emblemData = "F0 M10,82 Q44,24 90,14 Q52,38 14,88 Z M22,14 L30,10 L74,86 L66,90 Z M78,14 L70,10 L26,86 L34,90 Z",
+            xpTitle = 6,
+            stepTitle = 6, stepStar = 5
+        ),
+        // Upstream 07f935c: «ولکانیکا، اژدهای الهیِ لوگونیکا».
+        CharacterTheme(
+            "volcanica", "ولکانیکا",
+            "آبیِ درخشانِ فلس‌ها و هاله‌ی طلایی؛ امواجِ آسمان و فلس‌های نورانی اژدها",
+            "Volcanica",
+            "Shining scale blue and a golden halo; waves of sky and luminous dragon scales",
+            "divine_scales", 4,
+            ThemePalette.parse("#060D1A #0A1426 #101F38 #EDF7FF #86A7C7 #172E52 #21406E #162E4A #12294D #081224 #7DD3FC #38BDF8 #FCD34D #7DD3FC #7DD3FC #FCD34D"),
+            ThemePalette.parse("#F2F8FF #FFFFFF #FFFFFF #0E233D #547494 #DFEEFC #C2DDF5 #D8EEFF #E6F3FF #FFF5D6 #0369A1 #075985 #38BDF8 #B45309 #7DD3FC #F59E0B"),
+            emblemData = "F1 M50,6 A44,44 0 1 1 50,94 A44,44 0 1 1 50,6 Z M50,14 A36,36 0 1 0 50,86 A36,36 0 1 0 50,14 Z M50,22 L62,44 L80,38 L66,58 L72,78 L50,64 L28,78 L34,58 L20,38 L38,44 Z",
+            xpTitle = 6,
+            stepTitle = 6, stepStar = 4
+        ),
+        // Upstream 07f935c: «ساتلا، جادوگرِ حسادت».
+        CharacterTheme(
+            "satella", "ساتلا",
+            "ظلمتِ مطلقِ سایه‌ها و بنفشِ چشم‌هایش؛ دست‌های خزنده‌ی تاریکی و مهِ کسوف",
+            "Satella",
+            "Absolute shadow darkness and the violet of her eyes; creeping hands of dark and eclipse mist",
+            "unseen_shadows", 5,
+            ThemePalette.parse("#060409 #0C0712 #140C1E #EFEBF7 #9284A8 #1F1230 #2E1B47 #2A1242 #210B38 #07040B #A855F7 #7E22CE #E2E8F0 #7E22CE #A855F7 #4C1D95"),
+            ThemePalette.parse("#F5F2F8 #FFFFFF #FFFFFF #1B1126 #66567A #EAE3F2 #D5C8E3 #E9DCFA #EFE9F7 #E2D6F0 #5B21B6 #43148E #9333EA #4C1D95 #7E22CE #1B1126"),
+            emblemData = "F1 M50,8 A42,42 0 1 1 50,92 A42,42 0 1 1 50,8 Z M56,22 A28,28 0 1 0 56,78 A22,22 0 1 1 56,22 Z M18,74 Q32,58 46,66 L42,74 Q30,68 22,82 Z M82,74 Q68,58 54,66 L58,74 Q70,68 78,82 Z M44,44 L50,34 L56,44 L50,54 Z",
+            xpTitle = 9,
+            stepTitle = 9, stepStar = 3
+        ),
+        // Upstream 07f935c: «ناتسومی شوارتز، نقابِ درخشانِ ولاچیا».
+        CharacterTheme(
+            "natsumi", "ناتسومی شوارتز",
+            "سرخابیِ مخملی، زمردی و طلای صحنه؛ بادبزن‌های ابریشمی و درخششِ نمایشی",
+            "Natsumi Schwartz",
+            "Velvet magenta, emerald and stage gold; silk fans and theatrical sparkle",
+            "velvet_spotlight", 1,
+            ThemePalette.parse("#120612 #190819 #220C21 #FFF1F6 #B88CA6 #31122F #451B42 #381234 #2B0D29 #140516 #F43F85 #C2185B #F5C563 #10B981 #F43F85 #10B981"),
+            ThemePalette.parse("#FFF6FA #FFFFFF #FFFFFF #2D0D21 #82526E #FBE3EE #EBC6D8 #FAD6E6 #FCE9F2 #E8FBF5 #BE1255 #9D0F47 #B45309 #059669 #EC4899 #10B981"),
+            emblemData = "F0 M50,82 L12,34 Q50,6 88,34 Z M50,76 L26,40 Q50,22 74,40 Z M50,40 L54,50 L64,54 L54,58 L50,68 L46,58 L36,54 L46,50 Z M44,82 L56,82 L50,94 Z",
+            xpTitle = 2,
+            stepTitle = 2, stepStar = 5
+        ),
+        // Upstream 07f935c: «آناستازیا هوشین، بانوی بازرگانِ کاراراگی».
+        CharacterTheme(
+            "anastasia", "آناستازیا هوشین",
+            "یاسیِ نرم، فیروزه‌ای و طلای کاراراگی؛ شالِ روباهِ سپید و درخششِ ستاره‌ی هوشین",
+            "Anastasia Hoshin",
+            "Soft lilac, turquoise and Kararagi gold; a white fox scarf and the Hoshin star's shine",
+            "fox_spirit_ledger", 2,
+            ThemePalette.parse("#0B111A #101926 #162233 #F2F0FA #9A96B8 #1E2D42 #2C3F59 #251C3B #1B1C36 #0D1B29 #C084FC #9333EA #2DD4BF #FBBF24 #C084FC #2DD4BF"),
+            ThemePalette.parse("#F7F5FC #FFFFFF #FFFFFF #1E1B38 #635F82 #EAE5F5 #D5CEE6 #EFE5FC #F2ECFA #E6FAF7 #7C3AED #5B21B6 #0D9488 #B45309 #A855F7 #2DD4BF"),
+            emblemData = "F1 M50,6 A44,44 0 1 1 50,94 A44,44 0 1 1 50,6 Z M50,14 A36,36 0 1 0 50,86 A36,36 0 1 0 50,14 Z M50,22 L56,42 L76,48 L56,54 L50,74 L44,54 L24,48 L44,42 Z M28,66 Q50,84 72,66 Q62,74 50,74 Q38,74 28,66 Z",
+            xpTitle = 3,
+            stepTitle = 3, stepStar = 2
+        ),
+        // Upstream 07f935c: «نادکو سنگوکو، طلسمِ مار».
+        CharacterTheme(
+            "nadeko", "نادکو سنگوکو",
+            "سبزِ زمردی و صورتیِ شکوفه؛ مارهای پیچانِ معبد و نجواهای خجالتی",
+            "Nadeko Sengoku",
+            "Emerald green and blossom pink; coiling shrine snakes and shy whispers",
+            "snake_shrine", 1,
+            ThemePalette.parse("#0A130F #0F1C16 #15281F #ECFDF5 #86A898 #1E3A2D #294E3D #24382C #142B20 #0C1A13 #34D399 #059669 #F472B6 #A7F3D0 #34D399 #F472B6"),
+            ThemePalette.parse("#F2FAF6 #FFFFFF #FFFFFF #102A1E #4C7562 #E0F2E8 #C2E2D1 #D4F5E5 #E8F7EF #FCE7F3 #047857 #065F46 #DB2777 #059669 #10B981 #EC4899"),
+            emblemData = "F0 M24,78 C16,58 30,44 50,48 C70,52 80,38 66,24 C56,14 40,18 42,28 C44,34 52,32 54,26 C56,36 46,42 36,34 C24,24 38,8 62,14 C88,20 92,52 66,60 C44,66 36,72 42,84 C46,92 60,92 68,84 L74,90 C60,100 32,98 24,78 Z",
+            xpTitle = 2,
+            stepTitle = 2, stepStar = 4
+        ),
+        // Upstream 07f935c: «کویومی آراراگی، شکارچیِ شب و درخت».
+        CharacterTheme(
+            "araragi", "کویومی آراراگی",
+            "سیاهِ مرکب، زرشکیِ خون و خزه‌ی کهن؛ بالِ خفاش و شاخه‌ی درختِ شبانه",
+            "Koyomi Araragi",
+            "Ink black, blood crimson and ancient moss; bat wings and night-tree branches",
+            "koyomi_bats", 4,
+            ThemePalette.parse("#0C0708 #130B0D #1C1013 #FAF0F1 #A3848A #2B171D #3D2028 #33131B #240D13 #0D140E #E11D48 #BE123C #65A30D #FB7185 #E11D48 #65A30D"),
+            ThemePalette.parse("#FAF4F4 #FFFFFF #FFFFFF #261015 #754E56 #F3E1E4 #E3C8CD #FDE2E7 #F8ECEE #ECF3E8 #BE123C #9F1239 #4D7C0F #9F1239 #E11D48 #65A30D"),
+            emblemData = "F0 M50,36 L58,24 L62,36 C74,28 88,30 96,42 C82,42 74,50 70,62 C64,54 56,56 50,68 C44,56 36,54 30,62 C26,50 18,42 4,42 C12,30 26,28 38,36 L42,24 Z M47,68 L53,68 L55,94 L45,94 Z",
+            xpTitle = 7,
+            stepTitle = 7, stepStar = 3
+        ),
+        // Upstream 07f935c: «هیتاگی سنجوگاهارا، خرچنگِ سنگی».
+        CharacterTheme(
+            "hitagi", "هیتاگی سنجوگاهارا",
+            "بنفشِ سلطنتی، نقره‌ایِ فولاد و سرخابی؛ پنجه‌های منگنه و سکوتِ سنگین",
+            "Hitagi Senjougahara",
+            "Royal violet, steel silver and magenta; stapler claws and a heavy silence",
+            "crab_stapler", 4,
+            ThemePalette.parse("#0C0714 #120B1F #1B112D #F5F0FC #9E8CB8 #2A1B47 #3B2763 #2E194D #201138 #110E24 #A855F7 #7E22CE #EC4899 #CBD5E1 #A855F7 #CBD5E1"),
+            ThemePalette.parse("#F7F4FC #FFFFFF #FFFFFF #221238 #6B5785 #EBE4F7 #D6C8ED #EFE0FC #F1E9FA #E2E8F0 #7E22CE #6B21A8 #DB2777 #475569 #9333EA #94A3B8"),
+            emblemData = "F0 M22,36 C12,24 14,10 30,14 C22,22 24,32 34,36 Z M78,36 C88,24 86,10 70,14 C78,22 76,32 66,36 Z M30,44 C30,34 70,34 70,44 C72,62 60,72 50,72 C40,72 28,62 30,44 Z M14,56 L30,54 M70,54 L86,56 M16,68 L32,64 M68,64 L84,68 M22,80 L38,72 M62,72 L78,80",
+            xpTitle = 7,
+            stepTitle = 7, stepStar = 5
+        ),
+        // Upstream 07f935c: «سوباسا هانه‌کاوا، گربه‌ی سیاه».
+        CharacterTheme(
+            "hanekawa", "سوباسا هانه‌کاوا",
+            "مشکیِ مخملی، سپیدِ نقره‌ای و چشمانِ کهربایی؛ بی‌صدا و مرموز در شب",
+            "Tsubasa Hanekawa",
+            "Velvet black, silver white and amber eyes; silent and mysterious in the night",
+            "sawarineko_gaze", 3,
+            ThemePalette.parse("#09090B #101014 #18181E #F4F4F5 #A1A1AA #272730 #383846 #26231B #1A1A22 #0D0D12 #FBBF24 #D97706 #F1F5F9 #E4E4E7 #FBBF24 #E4E4E7"),
+            ThemePalette.parse("#F7F7F8 #FFFFFF #FFFFFF #18181B #52525B #E7E7EC #D4D4DC #FEF3C7 #F0F0F4 #E4E4E7 #B45309 #92400E #3F3F46 #52525B #D97706 #71717A"),
+            emblemData = "F1 M24,48 L20,16 L40,34 C46,32 54,32 60,34 L80,16 L76,48 C82,66 70,84 50,86 C30,84 18,66 24,48 Z M34,54 A6,8 0 1 1 46,54 A6,8 0 1 1 34,54 Z M54,54 A6,8 0 1 1 66,54 A6,8 0 1 1 54,54 Z M46,66 L54,66 L50,72 Z",
+            xpTitle = 4,
+            stepTitle = 4, stepStar = 2
+        ),
+        // Upstream 07f935c: «یوتسوگی اونونوکی، عروسکِ شیکیگامی».
+        CharacterTheme(
+            "yotsugi", "یوتسوگی اونونوکی",
+            "فیروزه‌ایِ درخشان و نارنجیِ مرجانی؛ سکوتِ عروسک چینی و قانون بی‌حد",
+            "Yotsugi Ononoki",
+            "Shining turquoise and coral orange; a porcelain doll's silence and the Unlimited Rule",
+            "unlimited_doll", 1,
+            ThemePalette.parse("#071314 #0B1D1F #112B2E #ECFDFB #7FAEA9 #183E42 #225459 #30221C #143236 #241914 #14B8A6 #0D9488 #FB923C #5EEAD4 #14B8A6 #FB923C"),
+            ThemePalette.parse("#F2FBFA #FFFFFF #FFFFFF #0F2E2B #4A7873 #DCF2EF #BCE4DF #FFEDD5 #E6F7F5 #FFE8D9 #0F766E #115E59 #EA580C #0D9488 #14B8A6 #F97316"),
+            emblemData = "F1 M50,12 C68,12 80,26 80,44 C80,62 68,74 50,74 C32,74 20,62 20,44 C20,26 32,12 50,12 Z M32,20 L68,20 L62,10 L38,10 Z M36,42 A5,5 0 1 1 46,42 A5,5 0 1 1 36,42 Z M54,42 A5,5 0 1 1 64,42 A5,5 0 1 1 54,42 Z M42,74 L58,74 L68,90 L32,90 Z",
+            xpTitle = 1,
+            stepTitle = 1, stepStar = 5
+        ),
+        // Upstream 07f935c: «دیشو کایکی، استادِ فریب».
+        CharacterTheme(
+            "kaiki", "دیشو کایکی",
+            "ذغالیِ نوآر، طلای کدر و خاکیِ کهنه؛ سکه‌های جعلی و نقابِ بی‌احساس",
+            "Deishu Kaiki",
+            "Noir charcoal, dull gold and aged earth; fake coins and an expressionless mask",
+            "noir_deception", 2,
+            ThemePalette.parse("#0C0C0B #131311 #1C1C19 #F1EFE8 #9A9889 #2B2B26 #3E3E36 #2E2918 #211F16 #161613 #D4AF37 #A18220 #9CA384 #E7D596 #D4AF37 #848B6B"),
+            ThemePalette.parse("#F7F6F2 #FFFFFF #FFFFFF #23221C #666457 #E9E7DF #D4D1C5 #F4ECCE #EFECE1 #E6E8DE #8F6F10 #6F560C #5C6149 #735A0E #B59224 #6B7056"),
+            emblemData = "F1 M50,8 A42,42 0 1 1 50,92 A42,42 0 1 1 50,8 Z M50,18 A32,32 0 1 0 50,82 A32,32 0 1 0 50,18 Z M40,38 L60,38 L60,62 L40,62 Z M32,50 L68,50",
+            xpTitle = 3,
+            stepTitle = 3, stepStar = 5
+        ),
+        // Upstream 07f935c: «شینوبو اوشینو، ملکه‌ی خون‌آشام».
+        CharacterTheme(
+            "shinobu", "شینوبو اوشینو",
+            "طلای درخشان، زرشکیِ خون و شبِ ابسیدین؛ شکوهِ کیس‌شات در تاریکی",
+            "Shinobu Oshino",
+            "Shining gold, blood crimson and obsidian night; Kiss-Shot's glory in the darkness",
+            "kissshot_blood", 5,
+            ThemePalette.parse("#0D0708 #140B0C #1F1012 #FFF8E7 #B59B78 #31171B #472026 #361217 #260D11 #1A1407 #FACC15 #CA8A04 #DC2626 #FDE68A #FACC15 #DC2626"),
+            ThemePalette.parse("#FCF9F2 #FFFFFF #FFFFFF #2B1215 #7A5A5E #F5E8E6 #E6D1CE #FEF08A #FAF0E1 #FBEAEA #B45309 #92400E #B91C1C #991B1B #D97706 #DC2626"),
+            emblemData = "F0 M14,72 L20,30 L38,48 L50,16 L62,48 L80,30 L86,72 Z M20,76 L80,76 L74,88 L26,88 Z M46,56 L50,66 L54,56 Z",
+            xpTitle = 8,
+            stepTitle = 8, stepStar = 4
+        ),
+        // Upstream 07f935c: «مه‌مه اوشینو، متخصصِ ناهنجاری».
+        CharacterTheme(
+            "meme", "مه‌مه اوشینو",
+            "فیروزه‌ایِ آلوها، شنیِ گرم و قرمزِ طلسم؛ تعادلِ میان دو دنیا",
+            "Meme Oshino",
+            "Aloha turquoise, warm sand and talisman red; balance between two worlds",
+            "aloha_ofuda", 2,
+            ThemePalette.parse("#091315 #0E1D21 #152B31 #F6EFE6 #8DA8AE #1E3D45 #2B525C #362218 #1A3136 #241C14 #2DD4BF #0D9488 #EA580C #FDE68A #2DD4BF #EA580C"),
+            ThemePalette.parse("#F7F4EF #FFFFFF #FFFFFF #122B31 #517078 #E0EFF2 #C4DEE3 #FFEDD5 #E8F2F4 #FEF3C7 #0F766E #115E59 #C2410C #B45309 #14B8A6 #EA580C"),
+            emblemData = "F0 M30,10 L70,10 L70,90 L30,90 Z M38,20 L62,20 L62,80 L38,80 Z M50,28 L50,72 M42,40 L58,40 M42,56 L58,56",
+            xpTitle = 3,
+            stepTitle = 3, stepStar = 4
+        ),
+        // Upstream 07f935c: «اوگی اوشینو، سایه‌ی ناخودآگاه».
+        CharacterTheme(
+            "ougi", "اوگی اوشینو",
+            "سیاهِ مطلق، سپیدِ سرد و خاکستریِ مرکب؛ بادبزنِ سایه‌ها و حقیقتِ تلخ",
+            "Ougi Oshino",
+            "Absolute black, cold white and ink grey; a fan of shadows and bitter truth",
+            "shadow_eclipse", 3,
+            ThemePalette.parse("#050507 #0A0A0E #111118 #F8FAFC #94A3B8 #1C1C28 #2A2A3B #1E1E2B #14141F #09090D #E2E8F0 #94A3B8 #64748B #CBD5E1 #E2E8F0 #64748B"),
+            ThemePalette.parse("#F4F5F7 #FFFFFF #FFFFFF #09090B #475569 #E2E8F0 #CBD5E1 #E2E8F0 #ECEFF4 #E5E7EB #1E293B #0F172A #475569 #334155 #334155 #64748B"),
+            emblemData = "F1 M50,10 A40,40 0 1 1 50,90 A40,40 0 1 1 50,10 Z M50,18 A32,32 0 1 0 50,82 A24,24 0 1 1 50,18 Z M22,72 L50,46 L78,72 Q50,84 22,72 Z",
+            xpTitle = 4,
+            stepTitle = 4, stepStar = 3
+        ),
+        // Upstream 07f935c: «نادکو مدوسا، الهه‌ی مارِ سپید».
+        CharacterTheme(
+            "nadeko_medusa", "نادکو مدوسا",
+            "سپیدِ مرواریدی، سرخِ چشمانِ خدایی و طلای معبد؛ خشمِ مارهای سپید کوچیناوا",
+            "Nadeko Medusa",
+            "Pearl white, god-eye red and shrine gold; the wrath of Kuchinawa's white snakes",
+            "medusa_serpents", 4,
+            ThemePalette.parse("#080607 #110B0D #1A1215 #FAF8F8 #B59EA2 #2B1C21 #402930 #3B1218 #210B10 #1D180C #F8FAFC #DC2626 #EF4444 #F59E0B #F8FAFC #EF4444"),
+            ThemePalette.parse("#FAF7F7 #FFFFFF #FFFFFF #1F0E12 #7A545B #F2E6E8 #E0CDD0 #FEE2E2 #F7EEEE #FEF3C7 #B91C1C #991B1B #D97706 #7F1D1D #DC2626 #F59E0B"),
+            emblemData = "F0 M50,10 C32,10 18,24 18,44 C18,62 32,76 50,76 C68,76 82,62 82,44 C82,24 68,10 50,10 Z M26,24 C10,12 6,28 20,38 M74,24 C90,12 94,28 80,38 M14,52 C4,48 8,66 24,62 M86,52 C96,48 92,66 76,62 M34,42 L44,46 L34,50 Z M66,42 L56,46 L66,50 Z",
+            xpTitle = 7,
+            stepTitle = 7, stepStar = 1
+        ),
+        // Upstream 07f935c: «سوداچی اویکورا، زیباییِ ریاضیات».
+        CharacterTheme(
+            "sodachi", "سوداچی اویکورا",
+            "تخته‌سیاهِ غبارآلود، گچِ سپید و آبیِ فولادی؛ فرمول‌ها و تنهاییِ ناخودآگاه",
+            "Sodachi Oikura",
+            "Dusty blackboard, white chalk and steel blue; formulas and subconscious solitude",
+            "math_formula", 1,
+            ThemePalette.parse("#0C1218 #111A22 #182530 #EDF2F7 #8FA3B5 #233545 #31495E #1E3142 #14222E #211D12 #60A5FA #2563EB #FBBF24 #E2E8F0 #60A5FA #FBBF24"),
+            ThemePalette.parse("#F4F7FA #FFFFFF #FFFFFF #162433 #526A80 #E2EAF2 #C8D6E3 #DBEAFE #EAF0F6 #FEF3C7 #1D4ED8 #1E40AF #B45309 #334155 #3B82F6 #D97706"),
+            emblemData = "F0 M22,18 L78,18 L78,30 L42,30 L64,50 L42,70 L78,70 L78,82 L22,82 L22,70 L46,50 L22,30 Z",
+            xpTitle = 1,
+            stepTitle = 1, stepStar = 1
+        ),
+        // Upstream 07f935c: «مایوی هاچیکوجی، حلزونِ گمشده».
+        CharacterTheme(
+            "mayoi", "مایوی هاچیکوجی",
+            "نارنجیِ آفتابی، سبزِ کوله‌پشتی و کرمِ گرم؛ مارپیچِ حلزون در راهِ خانه",
+            "Mayoi Hachikuji",
+            "Sunny orange, backpack green and warm cream; a snail's spiral on the way home",
+            "lost_snail", 1,
+            ThemePalette.parse("#140F0A #1D150D #291E13 #FDF6EC #B89D82 #3B2B1B #523C25 #2E2B14 #241A0F #122116 #F59E0B #D97706 #22C55E #FDE68A #F59E0B #22C55E"),
+            ThemePalette.parse("#FCF8F2 #FFFFFF #FFFFFF #2B1F12 #7A634A #F5EADE #E6D4C0 #FEF3C7 #F7EFE5 #DCFCE7 #B45309 #92400E #15803D #78350F #D97706 #16A34A"),
+            emblemData = "F0 M50,20 C72,20 88,36 88,56 C88,76 70,88 50,88 C30,88 14,74 14,54 C14,38 28,28 44,28 C58,28 68,38 68,52 C68,62 60,70 50,70 C40,70 34,62 34,54 C34,48 38,44 44,44 C48,44 52,48 52,52",
+            xpTitle = 1,
+            stepTitle = 0, stepStar = 5
+        ),
+        // Upstream 07f935c: «سوروگا کانبارو، اهریمنِ بارانی».
+        CharacterTheme(
+            "kanbaru", "سوروگا کانبارو",
+            "نیلیِ طوفانی، سپیدِ باند و زرشکیِ سایه‌ی درون؛ بارانِ نیمه‌شب و پشیمانی",
+            "Suruga Kanbaru",
+            "Storm indigo, bandage white and inner-shadow crimson; midnight rain and regret",
+            "rainy_devil", 1,
+            ThemePalette.parse("#070914 #0C1022 #131833 #EEF2FF #8C95BA #1D254D #2A3569 #2E1420 #151B3A #260B12 #6366F1 #4338CA #E11D48 #E2E8F0 #6366F1 #E11D48"),
+            ThemePalette.parse("#F4F6FC #FFFFFF #FFFFFF #161C38 #535D82 #E2E7F5 #C9D1EB #FFE4E6 #EBEEF8 #E0E7FF #4338CA #3730A3 #BE123C #334155 #4F46E5 #E11D48"),
+            emblemData = "F0 M24,52 L44,18 L48,44 L60,12 L62,46 L76,26 L70,62 C68,78 58,88 44,88 C30,88 22,74 24,52 Z M28,60 L68,54 M28,72 L66,66",
+            xpTitle = 1,
+            stepTitle = 1, stepStar = 2
         )
     )
 
@@ -378,13 +767,22 @@ object CharacterThemes {
     val Categories: List<Pair<String, List<String>>> = listOf(
         "rezero" to listOf(
             "subaru", "ram", "rem", "echidna", "beatrice",
-            "tsugi", "reif", "emilia", "otto", "julius"
+            "tsugi", "reif", "emilia", "otto", "julius",
+            // Upstream 07f935c additions, upstream order.
+            "shaula", "vincent", "todd", "priscilla", "aldebaran",
+            "cecilus", "petra", "garfiel", "roswaal", "reid",
+            "volcanica", "satella", "natsumi", "anastasia"
         ),
         "shadowslave" to listOf(
             "sunless", "mongrel", "throne", "nephis", "cassie",
             "effie", "kai"
         ),
-        "other" to listOf("gta")
+        "monogatari" to listOf(
+            "nadeko", "araragi", "hitagi", "hanekawa", "yotsugi",
+            "kaiki", "shinobu", "meme", "ougi", "nadeko_medusa",
+            "sodachi", "mayoi", "kanbaru"
+        ),
+        "other" to listOf("gta", "aurora", "candle")
     )
 
     /**
@@ -455,7 +853,41 @@ object CharacterThemes {
         "NEPHIS" to "nephis",
         "CASSIE" to "cassie",
         "EFFIE" to "effie",
-        "KAI" to "kai"
+        "KAI" to "kai",
+        // Upstream 07f935c themes (Aster pattern: every theme
+        // gets a code; upstream itself ships none for these and
+        // none of them is secret-only). None is a suffix of
+        // another (SecretCodesTest pins this) — yotsugi's code
+        // is ONONOKI because YOTSUGI ends with TSUGI.
+        "AURORA" to "aurora",
+        "CANDLE" to "candle",
+        "SHAULA" to "shaula",
+        "VINCENT" to "vincent",
+        "TODD" to "todd",
+        "PRISCILLA" to "priscilla",
+        "ALDEBARAN" to "aldebaran",
+        "CECILUS" to "cecilus",
+        "PETRA" to "petra",
+        "GARFIEL" to "garfiel",
+        "ROSWAAL" to "roswaal",
+        "REID" to "reid",
+        "VOLCANICA" to "volcanica",
+        "SATELLA" to "satella",
+        "NATSUMI" to "natsumi",
+        "ANASTASIA" to "anastasia",
+        "NADEKO" to "nadeko",
+        "ARARAGI" to "araragi",
+        "HITAGI" to "hitagi",
+        "HANEKAWA" to "hanekawa",
+        "ONONOKI" to "yotsugi",
+        "KAIKI" to "kaiki",
+        "SHINOBU" to "shinobu",
+        "MEME" to "meme",
+        "OUGI" to "ougi",
+        "MEDUSA" to "nadeko_medusa",
+        "SODACHI" to "sodachi",
+        "MAYOI" to "mayoi",
+        "KANBARU" to "kanbaru"
     )
 
     /**

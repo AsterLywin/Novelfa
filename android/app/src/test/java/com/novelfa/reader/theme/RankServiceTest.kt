@@ -47,13 +47,13 @@ class RankServiceTest {
         // In the current CharacterThemes, echidna is rank-gated
         // (legacy rank 5, XP title 9), not secret-only. Three themes
         // are secret-only (reif, julius and throne, requiredRank 99),
-        // so 15 of the 18 themes are visible even when locked.
+        // so 44 of the 47 themes are visible even when locked.
         val echidna = CharacterThemes.find("echidna")!!
         assertFalse(echidna.secretOnly)
         assertEquals(5, echidna.requiredRank)
         assertEquals(9, echidna.xpTitle)
         val s = service()
-        assertEquals(15, s.visibleCount())
+        assertEquals(44, s.visibleCount())
         assertFalse(s.isUnlocked(echidna))
         s.secretUnlock("echidna")
         assertTrue(s.isUnlocked(echidna))
@@ -99,11 +99,15 @@ class RankServiceTest {
         assertEquals(1, s.unlockedCount())
         s.secretUnlock("echidna")
         assertEquals(2, s.unlockedCount())
-        // Kai's step is title 2 star 1 = 100 XP.
+        // Kai's step is title 2 star 1 = 100 XP. At 100 XP the
+        // star steps at or below it are subaru (0), candle (5),
+        // aurora (10), petra (15), mayoi (20), sodachi (25),
+        // kanbaru (40), todd (55), aldebaran (70), yotsugi (85)
+        // and kai (100) — plus the echidna secret = 12.
         prefs.setString(XpStore.TOTAL_XP_KEY, "100")
         assertTrue(s.isUnlocked(CharacterThemes.find("kai")!!))
         assertFalse(s.isUnlocked(CharacterThemes.find("ram")!!))
-        assertEquals(3, s.unlockedCount())
+        assertEquals(12, s.unlockedCount())
     }
 
     @Test

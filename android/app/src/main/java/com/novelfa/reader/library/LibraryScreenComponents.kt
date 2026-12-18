@@ -373,7 +373,8 @@ private fun FormatFilterRow(format: FormatFilter, onFormat: (FormatFilter) -> Un
         FormatFilter.COMIC to R.string.format_comic,
         FormatFilter.MARKDOWN to R.string.format_markdown,
         FormatFilter.TXT to R.string.format_txt,
-        FormatFilter.DOCX to R.string.format_docx
+        FormatFilter.DOCX to R.string.format_docx,
+        FormatFilter.BUNDLE to R.string.bundle_badge
     )
     Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -821,11 +822,17 @@ private fun HeroCard(
                     modifier = Modifier.padding(top = 3.dp, bottom = 2.dp)
                 )
                 Text(
-                    stringResource(
-                        R.string.chapter_progress,
-                        book.lastChapterIndex + 1,
-                        book.totalChapters
-                    ),
+                    if (book.bundleCount > 0) {
+                        stringResource(
+                            R.string.bundle_files_count, book.bundleCount
+                        )
+                    } else {
+                        stringResource(
+                            R.string.chapter_progress,
+                            book.lastChapterIndex + 1,
+                            book.totalChapters
+                        )
+                    },
                     fontSize = 11.sp,
                     color = scheme.onSurfaceVariant
                 )
@@ -1208,6 +1215,33 @@ fun BookCard(
                         )
                     }
                 }
+                if (book.bundleCount > 0) {
+                    // Document bundle: distinct badge on the
+                    // cover, with the inner file count.
+                    Text(
+                        text = stringResource(
+                            R.string.bundle_badge_count, book.bundleCount
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            // Stack above the plan/dropped chip
+                            // when both badges are present.
+                            .padding(
+                                start = 6.dp, end = 6.dp, top = 6.dp,
+                                bottom = if (
+                                    com.novelfa.reader.domain.effectiveReadingStatus(book) ==
+                                    com.novelfa.reader.domain.ReadingStatus.PLAN ||
+                                    com.novelfa.reader.domain.effectiveReadingStatus(book) ==
+                                    com.novelfa.reader.domain.ReadingStatus.DROPPED
+                                ) 32.dp else 6.dp
+                            )
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.secondary)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
                 if (!book.collectionName.isNullOrBlank()) {
                     Text(
                         text = book.collectionName!!,
@@ -1315,6 +1349,15 @@ internal fun BookRow(
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleSmall
                 )
+                if (book.bundleCount > 0) {
+                    Text(
+                        text = stringResource(
+                            R.string.bundle_badge_count, book.bundleCount
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
                 Text(
                     text = if (isCompleted(book)) {
                         stringResource(R.string.completed)

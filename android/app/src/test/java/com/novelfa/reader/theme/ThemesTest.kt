@@ -75,10 +75,10 @@ class ThemesTest {
     }
 
     @Test
-    fun characterPages_size36() {
-        // 18 character themes (11 Re:Zero/other + 7 Shadow Slave)
-        // x night + day.
-        assertEquals(36, characterPages().size)
+    fun characterPages_size94() {
+        // 47 character themes (18 pre-07f935c + 29 upstream
+        // 07f935c) x night + day.
+        assertEquals(94, characterPages().size)
     }
 
     @Test
@@ -108,7 +108,7 @@ class ThemesTest {
         // the rest keep Aster's category order.
         val locked = CharacterThemes.visibleByCategory { false }
         assertEquals(
-            listOf("rezero", "shadowslave", "other"),
+            listOf("rezero", "shadowslave", "monogatari", "other"),
             locked.map { it.first }
         )
         // Shadow Slave: secret-only throne hidden until unlocked.
@@ -119,17 +119,36 @@ class ThemesTest {
         assertEquals(
             listOf(
                 "subaru", "ram", "rem", "echidna", "beatrice",
-                "tsugi", "emilia", "otto"
+                "tsugi", "emilia", "otto",
+                "shaula", "vincent", "todd", "priscilla", "aldebaran",
+                "cecilus", "petra", "garfiel", "roswaal", "reid",
+                "volcanica", "satella", "natsumi", "anastasia"
             ),
             locked[0].second.map { it.id }
         )
-        assertEquals(listOf("gta"), locked[2].second.map { it.id })
+        // Monogatari (upstream 07f935c): none secret-only, all
+        // visible while locked, upstream order.
+        assertEquals(
+            listOf(
+                "nadeko", "araragi", "hitagi", "hanekawa", "yotsugi",
+                "kaiki", "shinobu", "meme", "ougi", "nadeko_medusa",
+                "sodachi", "mayoi", "kanbaru"
+            ),
+            locked[2].second.map { it.id }
+        )
+        assertEquals(
+            listOf("gta", "aurora", "candle"),
+            locked[3].second.map { it.id }
+        )
         // Everything unlocked: reif and julius join Re:Zero in place.
         val all = CharacterThemes.visibleByCategory { true }
         assertEquals(
             listOf(
                 "subaru", "ram", "rem", "echidna", "beatrice",
-                "tsugi", "reif", "emilia", "otto", "julius"
+                "tsugi", "reif", "emilia", "otto", "julius",
+                "shaula", "vincent", "todd", "priscilla", "aldebaran",
+                "cecilus", "petra", "garfiel", "roswaal", "reid",
+                "volcanica", "satella", "natsumi", "anastasia"
             ),
             all[0].second.map { it.id }
         )
@@ -147,10 +166,48 @@ class ThemesTest {
     }
 
     @Test
+    fun newThemes_upstream_07f935c() {
+        // 29 new themes, none secret-only (upstream rank 0), but
+        // none grandfather-eligible at 0 XP either: requiredRank
+        // and xpTitle mirror the star step, never 0.
+        val newIds = listOf(
+            "aurora", "candle", "shaula", "vincent", "todd",
+            "priscilla", "aldebaran", "cecilus", "petra", "garfiel",
+            "roswaal", "reid", "volcanica", "satella", "natsumi",
+            "anastasia", "nadeko", "araragi", "hitagi", "hanekawa",
+            "yotsugi", "kaiki", "shinobu", "meme", "ougi",
+            "nadeko_medusa", "sodachi", "mayoi", "kanbaru"
+        )
+        assertEquals(47, CharacterThemes.All.size)
+        for (id in newIds) {
+            val theme = CharacterThemes.find(id)!!
+            assertFalse("$id secret-only", theme.secretOnly)
+            assertTrue("$id rank 0", theme.requiredRank >= 1)
+            assertTrue("$id xpTitle 0", theme.xpTitle >= 1)
+            // Upstream emblems ported verbatim (07f935c emblemData).
+            assertTrue("$id emblem missing", theme.emblemData.isNotBlank())
+        }
+        val satella = CharacterThemes.find("satella")!!
+        assertEquals("unseen_shadows", satella.particle)
+        assertEquals(9 to 3, satella.stepTitle to satella.stepStar)
+        val shinobu = CharacterThemes.find("shinobu")!!
+        assertEquals("kissshot_blood", shinobu.particle)
+        assertEquals(8 to 4, shinobu.stepTitle to shinobu.stepStar)
+        // General themes sit on the earliest empty steps.
+        assertEquals(5, XpRank.xpForStep(
+            CharacterThemes.find("candle")!!.stepTitle,
+            CharacterThemes.find("candle")!!.stepStar
+        ))
+        assertEquals("orbs", CharacterThemes.find("aurora")!!.particle)
+        assertEquals("sparkles", CharacterThemes.find("candle")!!.particle)
+    }
+
+    @Test
     fun starGate_everyThemeUniqueStep() {
         // Aster 2026-12-17: one theme per step, never two.
         val steps = CharacterThemes.All.map { it.stepTitle to it.stepStar }
-        assertEquals(18, steps.size)
+        // 47 of the 60 steps carry a theme (18 + 29 upstream).
+        assertEquals(47, steps.size)
         assertEquals(steps.size, steps.toSet().size)
         assertTrue(steps.all { (t, st) -> t in 0..11 && st in 1..5 })
         // Free default at step 0; secret themes late and unique.

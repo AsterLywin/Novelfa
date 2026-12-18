@@ -64,7 +64,12 @@ data class BookEntity(
      * "completed"|"plan"|"dropped"); "" = automatic, derived
      * from progress (see domain effectiveReadingStatus).
      */
-    val readingStatus: String = ""
+    val readingStatus: String = "",
+    /** Document-bundle ZIP: inner document count (>= 2), else 0.
+     *  See domain Book.bundleCount. */
+    val bundleCount: Int = 0,
+    /** Aggregate bundle progress 0..100 (mean of inner percents). */
+    val bundleProgress: Int = 0
 )
 
 /**
@@ -83,6 +88,10 @@ fun isUuidLikeTitle(s: String): Boolean {
 }
 
 fun progressPercent(e: BookEntity): Double {
+    if (e.bundleCount > 0) {
+        return if (e.lastOpenedDate.isNullOrEmpty()) 0.0
+        else e.bundleProgress.coerceIn(0, 100).toDouble()
+    }
     if (e.totalChapters <= 0 || e.lastOpenedDate.isNullOrEmpty()) {
         return 0.0
     }
@@ -90,7 +99,11 @@ fun progressPercent(e: BookEntity): Double {
 }
 
 fun isCompleted(e: BookEntity): Boolean =
-    e.totalChapters > 0 && e.lastChapterIndex + 1 >= e.totalChapters && !e.lastOpenedDate.isNullOrEmpty()
+    if (e.bundleCount > 0) {
+        e.bundleProgress >= 100 && !e.lastOpenedDate.isNullOrEmpty()
+    } else {
+        e.totalChapters > 0 && e.lastChapterIndex + 1 >= e.totalChapters && !e.lastOpenedDate.isNullOrEmpty()
+    }
 
 fun isInProgress(e: BookEntity): Boolean =
     !e.lastOpenedDate.isNullOrEmpty() && !isCompleted(e)

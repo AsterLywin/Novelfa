@@ -41,6 +41,43 @@ class EmblemParserTest {
     }
 
     @Test
+    fun parse_quadraticAndArc_bounds() {
+        // Upstream 07f935c glyphs use Q (snake_coil) and A
+        // (cat_paw, snail_shell); the older orb glyph is all arcs
+        // and used to parse to an empty path.
+        val orb = parseEmblemPath(
+            "F0 M0.5,10 A9.5,9.5 0 1 1 19.5,10 " +
+                "A9.5,9.5 0 1 1 0.5,10 Z"
+        )
+        assertNotNull(orb)
+        assertFalse(orb!!.isEmpty)
+        val b = orb.getBounds()
+        assertEquals(0.5f, b.left, 0.05f)
+        assertEquals(0.5f, b.top, 0.05f)
+        assertEquals(19.5f, b.right, 0.05f)
+        assertEquals(19.5f, b.bottom, 0.05f)
+        val quad = parseEmblemPath("F0 M4,15 Q6,8 10,10 Q14,12 16,5 Z")
+        assertNotNull(quad)
+        assertFalse(quad!!.isEmpty)
+    }
+
+    @Test
+    fun parse_fillRulePrefix_honored() {
+        // WPF F0 = even-odd, F1 = non-zero. Ignoring F0 filled the
+        // holes of upstream emblems (natsumi, meme, mayoi).
+        val evenOdd = parseEmblemPath("F0 M10,10 L90,10 L90,90 L10,90 Z")
+        assertEquals(
+            androidx.compose.ui.graphics.PathFillType.EvenOdd,
+            evenOdd!!.fillType
+        )
+        val nonZero = parseEmblemPath("F1 M10,10 L90,10 L90,90 L10,90 Z")
+        assertEquals(
+            androidx.compose.ui.graphics.PathFillType.NonZero,
+            nonZero!!.fillType
+        )
+    }
+
+    @Test
     fun parse_malformed_returnsNullNotCrash() {
         assertNull(parseEmblemPath(""))
         assertNull(parseEmblemPath("M10"))

@@ -30,7 +30,9 @@ fun BookEntity.toBook(): Book = Book(
     sourceUri = sourceUri,
     importMode = importMode,
     contentHash = contentHash,
-    readingStatus = readingStatus
+    readingStatus = readingStatus,
+    bundleCount = bundleCount,
+    bundleProgress = bundleProgress
 )
 
 fun Book.toEntity(): BookEntity = BookEntity(
@@ -55,5 +57,7 @@ fun Book.toEntity(): BookEntity = BookEntity(
     sourceUri = sourceUri,
     importMode = importMode,
     contentHash = contentHash,
-    readingStatus = readingStatus
+    readingStatus = readingStatus,
+    bundleCount = bundleCount,
+    bundleProgress = bundleProgress
 )

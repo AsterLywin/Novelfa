@@ -42,7 +42,36 @@ class SecretCodesTest {
                 "NEPHIS" to "nephis",
                 "CASSIE" to "cassie",
                 "EFFIE" to "effie",
-                "KAI" to "kai"
+                "KAI" to "kai",
+                "AURORA" to "aurora",
+                "CANDLE" to "candle",
+                "SHAULA" to "shaula",
+                "VINCENT" to "vincent",
+                "TODD" to "todd",
+                "PRISCILLA" to "priscilla",
+                "ALDEBARAN" to "aldebaran",
+                "CECILUS" to "cecilus",
+                "PETRA" to "petra",
+                "GARFIEL" to "garfiel",
+                "ROSWAAL" to "roswaal",
+                "REID" to "reid",
+                "VOLCANICA" to "volcanica",
+                "SATELLA" to "satella",
+                "NATSUMI" to "natsumi",
+                "ANASTASIA" to "anastasia",
+                "NADEKO" to "nadeko",
+                "ARARAGI" to "araragi",
+                "HITAGI" to "hitagi",
+                "HANEKAWA" to "hanekawa",
+                "ONONOKI" to "yotsugi",
+                "KAIKI" to "kaiki",
+                "SHINOBU" to "shinobu",
+                "MEME" to "meme",
+                "OUGI" to "ougi",
+                "MEDUSA" to "nadeko_medusa",
+                "SODACHI" to "sodachi",
+                "MAYOI" to "mayoi",
+                "KANBARU" to "kanbaru"
             ),
             CharacterThemes.SecretCodes
         )
@@ -99,6 +128,19 @@ class SecretCodesTest {
         assertEquals("julius", CharacterThemes.matchSecretCode("JULIUS")?.second)
         assertEquals("julius", CharacterThemes.matchSecretCode("JUKULIUS")?.second)
         assertEquals("julius", CharacterThemes.matchSecretCode("juukulius")?.second)
+    }
+
+    @Test
+    fun matcher_matchesUpstream07f935cCodes() {
+        assertEquals("satella", CharacterThemes.matchSecretCode("SATELLA")?.second)
+        assertEquals("shinobu", CharacterThemes.matchSecretCode("shinobu")?.second)
+        assertEquals("nadeko_medusa", CharacterThemes.matchSecretCode("MEDUSA")?.second)
+        assertEquals("nadeko", CharacterThemes.matchSecretCode("NADEKO")?.second)
+        assertEquals("kaiki", CharacterThemes.matchSecretCode("KAIKI")?.second)
+        // KAI (kai) must not shadow KAIKI, nor the reverse.
+        assertEquals("kai", CharacterThemes.matchSecretCode("KAI")?.second)
+        assertEquals("aurora", CharacterThemes.matchSecretCode("AURORA")?.second)
+        assertEquals("candle", CharacterThemes.matchSecretCode("CANDLE")?.second)
     }
 
     @Test

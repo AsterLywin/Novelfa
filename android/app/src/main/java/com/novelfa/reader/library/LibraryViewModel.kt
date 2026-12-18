@@ -85,11 +85,17 @@ enum class FormatFilter(val extensions: Set<String>) {
     COMIC(setOf("cbz", "cbr", "zip", "rar", "cb7", "7z")),
     MARKDOWN(setOf("md", "markdown")),
     TXT(setOf("txt")),
-    DOCX(setOf("docx"))
+    DOCX(setOf("docx")),
+    // Document-bundle ZIPs: one library item, matched by the
+    // row's bundleCount — never by extension, so a bundle is
+    // not a "comic" just because its container is a .zip.
+    BUNDLE(emptySet())
 }
 
 fun bookMatchesFormat(book: Book, format: FormatFilter): Boolean {
     if (format == FormatFilter.ALL) return true
+    if (format == FormatFilter.BUNDLE) return book.bundleCount > 0
+    if (book.bundleCount > 0) return false
     val name = book.originalFileName?.takeIf { it.isNotBlank() }
         ?: book.filePath.substringAfterLast('/')
     val ext = name.substringAfterLast('.', "").lowercase()
@@ -1152,6 +1158,8 @@ class LibraryViewModel(
 
     suspend fun resetProgress(book: Book) {
         collections.resetProgress(book.id)
+        // Bundle: every inner file's progress resets too.
+        if (book.bundleCount > 0) importer?.clearBundleProgress(book.id)
         // The vertical in-section position is progress too: without
         // this, a reset book would reopen at its old (chapter,
         // fraction) — the section position outranks lastChapterIndex

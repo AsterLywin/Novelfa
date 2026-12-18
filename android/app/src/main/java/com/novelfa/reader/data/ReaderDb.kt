@@ -5,7 +5,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [BookEntity::class], version = 6, exportSchema = true)
+@Database(entities = [BookEntity::class], version = 7, exportSchema = true)
 abstract class ReaderDb : RoomDatabase() {
     abstract fun bookDao(): BookDao
 }
@@ -77,5 +77,20 @@ val MIGRATION_4_5: Migration = object : Migration(4, 5) {
 val MIGRATION_5_6: Migration = object : Migration(5, 6) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE books ADD COLUMN readingStatus TEXT NOT NULL DEFAULT ''")
+    }
+}
+
+/**
+ * 6 → 7: adds the document-bundle columns. `bundleCount` is the
+ * inner document count of a bundle ZIP (0 = ordinary book, the
+ * default for every existing row — including multi-book ZIPs
+ * imported before bundles existed, which are recognised and
+ * upgraded on first open instead); `bundleProgress` is the
+ * aggregate 0..100 mean of the inner files' progress.
+ */
+val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE books ADD COLUMN bundleCount INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE books ADD COLUMN bundleProgress INTEGER NOT NULL DEFAULT 0")
     }
 }

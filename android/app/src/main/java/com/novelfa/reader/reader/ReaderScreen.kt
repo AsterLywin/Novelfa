@@ -1,5 +1,6 @@
 package com.novelfa.reader.reader
 
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Typeface
 import android.net.Uri
@@ -274,6 +275,10 @@ private class PendingReaderSettings {
     }
 }
 
+// Scaffold padding is deliberately ignored (see the Scaffold content
+// lambda): content stays full-size under the overlay bars so the WebView
+// size and JS pagination never change across chrome toggles.
+@SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun ReaderScreen(

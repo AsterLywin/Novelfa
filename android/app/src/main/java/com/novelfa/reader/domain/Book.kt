@@ -64,8 +64,30 @@ data class Book(
      * over the derivation, so "plan"/"dropped" survive opening
      * the book until the user changes them.
      */
-    val readingStatus: String = ""
+    val readingStatus: String = "",
+    /**
+     * Document-bundle ZIP (Ali ArchiveBundle parity): number of
+     * readable documents inside the archive when this row is a
+     * bundle (>= 2), else 0. A bundle is ONE library item; its
+     * inner files open as virtual child books (see
+     * data/BundleStore.kt) and never get rows of their own, so
+     * search, sort, collections and delete treat the bundle as
+     * a single item by construction.
+     */
+    val bundleCount: Int = 0,
+    /**
+     * Aggregate bundle progress, 0..100: the mean of the inner
+     * files' progress percents, maintained by the repository
+     * whenever a child saves progress. Only meaningful when
+     * [bundleCount] > 0; the chapter fields of a bundle row
+     * count FILES (totalChapters = bundleCount,
+     * lastChapterIndex = finished inner files), never chapters.
+     */
+    val bundleProgress: Int = 0
 )
+
+/** True when this row is a document-bundle ZIP, not a single book. */
+val Book.isBundle: Boolean get() = bundleCount > 0
 
 /** Koma five-state reading status. */
 enum class ReadingStatus(val key: String) {
@@ -93,6 +115,10 @@ fun effectiveReadingStatus(book: Book): ReadingStatus =
     }
 
 fun progressPercent(book: Book): Double {
+    if (book.isBundle) {
+        return if (book.lastOpenedDate.isNullOrEmpty()) 0.0
+        else book.bundleProgress.coerceIn(0, 100).toDouble()
+    }
     if (book.totalChapters <= 0 || book.lastOpenedDate.isNullOrEmpty()) {
         return 0.0
     }
@@ -100,7 +126,11 @@ fun progressPercent(book: Book): Double {
 }
 
 fun isCompleted(book: Book): Boolean =
-    book.totalChapters > 0 && book.lastChapterIndex + 1 >= book.totalChapters && !book.lastOpenedDate.isNullOrEmpty()
+    if (book.isBundle) {
+        book.bundleProgress >= 100 && !book.lastOpenedDate.isNullOrEmpty()
+    } else {
+        book.totalChapters > 0 && book.lastChapterIndex + 1 >= book.totalChapters && !book.lastOpenedDate.isNullOrEmpty()
+    }
 
 fun isInProgress(book: Book): Boolean =
     !book.lastOpenedDate.isNullOrEmpty() && !isCompleted(book)

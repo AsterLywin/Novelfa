@@ -33,7 +33,9 @@ import com.novelfa.reader.domain.Book
 import android.net.Uri
 import com.novelfa.reader.data.InPlaceSource
 import java.io.IOException
+import com.novelfa.reader.library.BundleScreen
 import com.novelfa.reader.parser.CbzBook
+import com.novelfa.reader.parser.DocumentBundle
 import com.novelfa.reader.parser.BookFormat
 import com.novelfa.reader.parser.NestedArchive
 import com.novelfa.reader.parser.engine.ZipEngine
@@ -57,7 +59,10 @@ fun PdfReaderRoute(
     bookId: String,
     repo: BookRepository,
     onClose: () -> Unit,
-    support: com.novelfa.reader.settings.SupportTracker? = null
+    support: com.novelfa.reader.settings.SupportTracker? = null,
+    // Document bundle: opens one inner file (virtual child id)
+    // on top of the bundle list, so back returns to the list.
+    onOpenChild: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     var book by remember { mutableStateOf<Book?>(null) }
@@ -402,7 +407,8 @@ fun PdfReaderRoute(
         resolvedFormat == BookFormat.ZIP -> {
             ZipReaderRoute(
                 book = book!!, resolvedFile = resolvedFile!!,
-                repo = repo, onClose = onClose, support = support
+                repo = repo, onClose = onClose, support = support,
+                onOpenChild = onOpenChild
             )
         }
         else -> {
@@ -414,8 +420,9 @@ fun PdfReaderRoute(
 /**
  * Routing for a `.zip` book, decided by the archive engine — not by
  * the extension. Image-only archives go to the native comic viewer;
- * archives carrying a book go to the HTML reader, where the engine
- * opens the book inside (asking first when there are several).
+ * an archive carrying one book goes to the HTML reader; an archive
+ * carrying several documents is a document bundle and lists its
+ * inner files first ([BundleScreen]).
  * Previously every ZIP went to the comic viewer, so a ZIP
  * containing an EPUB opened as an empty comic.
  */
@@ -425,17 +432,36 @@ private fun ZipReaderRoute(
     resolvedFile: File,
     repo: BookRepository,
     onClose: () -> Unit,
-    support: com.novelfa.reader.settings.SupportTracker? = null
+    support: com.novelfa.reader.settings.SupportTracker? = null,
+    onOpenChild: (String) -> Unit = {}
 ) {
     var kind by remember { mutableStateOf<ZipKind?>(null) }
     var failed by remember { mutableStateOf(false) }
     var nestedRarFile by remember { mutableStateOf<File?>(null) }
     var nestedRarFailed by remember { mutableStateOf(false) }
+    // Document bundle: two or more documents list as a bundle
+    // (Ali ArchiveWindow) instead of the old choose-one dialog.
+    // Decided from the bundle listing itself, not the row, so
+    // legacy multi-book ZIPs and top-one-plus-nested bundles
+    // route the same as freshly imported bundles.
+    var isBundle by remember { mutableStateOf<Boolean?>(null) }
+    val context = LocalContext.current
     LaunchedEffect(book.id, resolvedFile) {
         kind = withContext(Dispatchers.IO) {
             runCatching { ZipEngine.classify(resolvedFile) }.getOrNull()
         }
         if (kind == null) failed = true
+        isBundle = if (kind is ZipKind.SingleNestedRar || kind == null) {
+            false
+        } else {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    DocumentBundle.list(
+                        resolvedFile, File(context.cacheDir, "nested-archives")
+                    ).isBundle
+                }.getOrDefault(false)
+            }
+        }
     }
     // A ZIP whose comic lives in a single nested RAR: the RAR
     // is materialized once (cached by parent signature) and the
@@ -475,13 +501,22 @@ private fun ZipReaderRoute(
                 }
             }
         }
-        kind == null -> {
+        kind == null || isBundle == null -> {
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator()
             }
+        }
+        isBundle == true -> {
+            BundleScreen(
+                book = book,
+                resolvedFile = resolvedFile,
+                repo = repo,
+                onOpenChild = onOpenChild,
+                onClose = onClose
+            )
         }
         kind is ZipKind.ImageOnly -> {
             NativeImageBookViewer(

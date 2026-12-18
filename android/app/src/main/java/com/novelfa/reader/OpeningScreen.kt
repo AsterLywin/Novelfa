@@ -95,7 +95,7 @@ fun OpeningScreen(
     val prefs = remember { PrefsStore(context.applicationContext) }
     val viewModel: LibraryViewModel = viewModel(
         factory = LibraryViewModelFactory(
-            RoomBookRepository(db.bookDao()),
+            RoomBookRepository(db.bookDao(), context.applicationContext),
             Importer(context, db, prefs),
             PinManager(PrefsStorePinPrefs(prefs)),
             cacheDir = context.cacheDir,

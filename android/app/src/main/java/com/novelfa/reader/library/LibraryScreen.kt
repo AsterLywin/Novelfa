@@ -391,7 +391,9 @@ fun LibraryScreen(
             val book = allBooks.firstOrNull { it.id == id }
             // WPF parity: opening an already-started book asks «start over?»
             // (Yes = reset to chapter 1, No = continue, dismiss = cancel).
-            if (book != null && isInProgress(book)) {
+            // A bundle tap shows its file list; the restart
+            // question belongs to single books only.
+            if (book != null && book.bundleCount == 0 && isInProgress(book)) {
                 restartAsk = book
             } else {
                 onOpenBook(id)
