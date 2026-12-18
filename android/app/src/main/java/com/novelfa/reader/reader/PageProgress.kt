@@ -45,3 +45,28 @@ fun spreadLastPage(firstPage: Int, secondPage: Int?): Int = secondPage ?: firstP
  */
 fun stripLeadingPage(firstVisible: Int, lastVisible: Int?, scrollingDown: Boolean): Int =
     if (scrollingDown) (lastVisible ?: firstVisible) else firstVisible
+
+/**
+ * Strip restore offset as a FRACTION of the anchor item's height.
+ * The old pixel offset only meant the same place while the item
+ * height at restore equalled the height at save — but on a fresh
+ * open (Telegram file, in-app PDF) the anchor item starts as the
+ * fixed 200dp placeholder until its size probe/decode lands, so a
+ * pixel offset landed higher or lower than where the reader left
+ * (phone report 2026-12-18), and the tracking flow then re-saved
+ * the drifted position. A fraction survives placeholder->real
+ * height changes, zoom and padding changes alike.
+ */
+fun stripOffsetFraction(offsetPx: Int, itemSizePx: Int): Float =
+    if (itemSizePx <= 0) 0f
+    else (offsetPx.toFloat() / itemSizePx).coerceIn(0f, 1f)
+
+/** Pixel offset to apply for [fraction] at the item's CURRENT
+ * height; falls back to the legacy pixel offset for books saved
+ * before fractions existed. */
+fun stripRestoreOffsetPx(fraction: Float?, legacyOffsetPx: Int, itemSizePx: Int): Int =
+    if (fraction != null && itemSizePx > 0) {
+        (fraction.coerceIn(0f, 1f) * itemSizePx).toInt()
+    } else {
+        legacyOffsetPx.coerceAtLeast(0)
+    }

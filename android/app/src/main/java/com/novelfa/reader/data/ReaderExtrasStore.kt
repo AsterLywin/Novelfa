@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -492,6 +493,28 @@ class ReaderExtrasStore(private val context: Context) {
     suspend fun setScrollOffset(bookId: String, offsetPx: Int) {
         context.readerExtrasDataStore.edit { prefs ->
             prefs[scrollOffsetKey(bookId)] = offsetPx.coerceAtLeast(0)
+        }
+    }
+
+    // Strip restore offset as a fraction of the anchor item's
+    // height (see stripOffsetFraction in PageProgress.kt): the
+    // pixel offset above lands wrong whenever the item height at
+    // restore differs from save time (200dp placeholder before
+    // the size probe lands on a fresh open, zoom/padding change).
+    // Null = saved before fractions existed; restore then falls
+    // back to the pixel offset once and re-saves as a fraction.
+    private fun scrollOffsetFractionKey(bookId: String) =
+        floatPreferencesKey("offF_$bookId")
+
+    fun scrollOffsetFraction(bookId: String): Flow<Float?> =
+        context.readerExtrasDataStore.data
+            .map { it[scrollOffsetFractionKey(bookId)] }
+            .distinctUntilChanged()
+
+    suspend fun setScrollOffsetFraction(bookId: String, fraction: Float) {
+        context.readerExtrasDataStore.edit { prefs ->
+            prefs[scrollOffsetFractionKey(bookId)] =
+                fraction.coerceIn(0f, 1f)
         }
     }
 

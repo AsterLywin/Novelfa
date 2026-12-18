@@ -65,4 +65,25 @@ class PageProgressTest {
         assertEquals(5, stripLeadingPage(firstVisible = 5, lastVisible = 5, scrollingDown = true))
         assertEquals(5, stripLeadingPage(firstVisible = 5, lastVisible = 5, scrollingDown = false))
     }
+
+    @Test
+    fun stripOffsetFraction_survivesPlaceholderToRealHeight() {
+        // Saved mid-page at real height 2000px, offset 1000px.
+        val fraction = stripOffsetFraction(offsetPx = 1000, itemSizePx = 2000)
+        assertEquals(0.5f, fraction, 0.0001f)
+        // Restore first sees the 200dp placeholder (~600px), then
+        // the real height: the fraction lands mid-page at both,
+        // where the old pixel offset overshot the placeholder.
+        assertEquals(300, stripRestoreOffsetPx(fraction, 1000, 600))
+        assertEquals(1000, stripRestoreOffsetPx(fraction, 1000, 2000))
+    }
+
+    @Test
+    fun stripRestoreOffsetPx_legacyFallbackAndClamps() {
+        assertEquals(450, stripRestoreOffsetPx(null, 450, 2000))
+        assertEquals(450, stripRestoreOffsetPx(0.5f, 450, 0))
+        assertEquals(0f, stripOffsetFraction(100, 0), 0.0001f)
+        assertEquals(1f, stripOffsetFraction(3000, 2000), 0.0001f)
+        assertEquals(2000, stripRestoreOffsetPx(1.5f, 0, 2000))
+    }
 }

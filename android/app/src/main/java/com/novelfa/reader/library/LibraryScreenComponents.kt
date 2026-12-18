@@ -44,6 +44,7 @@ import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.LocalTextStyle
@@ -1531,7 +1532,7 @@ internal fun AboutDialog(onDismiss: () -> Unit, onShowGuide: () -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.about_title)) },
         text = {
-            Column {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 Text(stringResource(R.string.about_body))
                 Text(
                     stringResource(R.string.about_built_by),

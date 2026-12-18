@@ -649,6 +649,18 @@ internal fun PdfSearchOverlay(
     }
 }
 
+/** Sentinel initial for the comic-mode pref flow: distinguishes
+ * "not loaded yet" from a legitimately unset (null) value. */
+/** One conflated strip-position save (see stripSaveChannel). */
+private data class StripSaveRequest(
+    val leading: Int,
+    val anchor: Int,
+    val offsetPx: Int,
+    val offsetFraction: Float
+)
+
+private const val MODE_PREF_UNSET = "\u0000mode-unset"
+
 /**
  * Mihon tap zones: classify a tap by its screen fractions
  * into -1 (previous), 0 (menu / chrome toggle) or 1 (next).
@@ -751,13 +763,24 @@ internal fun NativeImageBookViewer(
             }
         }
     }
-    val savedModeKey by prefs.readingMode.collectAsState(initial = "paged")
-    val comicModeKey by prefs.comicReadingMode.collectAsState(initial = null)
+    // Null/sentinel initials distinguish "prefs not loaded yet"
+    // from a real value: restore must wait for the real mode.
+    // With a "paged" initial, a strip reader whose page count
+    // arrived before DataStore emitted restored into the pager,
+    // marked itself restored, and then sat at strip position 0
+    // when the real mode landed — position not restored at all,
+    // and the tracking flow then overwrote the saved page with
+    // the drifted one (phone report 2026-12-18).
+    val savedModeKey by prefs.readingMode.collectAsState(initial = null)
+    val comicModeKey by prefs.comicReadingMode.collectAsState(initial = MODE_PREF_UNSET)
+    val modeLoaded = savedModeKey != null && comicModeKey != MODE_PREF_UNSET
     // Comic mode: the comic viewer's own key, falling back to
     // the shared key while unset (see PrefsStore). A stale
     // saved "horizontal" value (the removed strip mode) falls
     // back to paged in fromKey, so no migration is needed.
-    val modeNow = ReadingMode.fromKey(comicModeKey ?: savedModeKey)
+    val modeNow = ReadingMode.fromKey(
+        comicModeKey?.takeIf { it != MODE_PREF_UNSET } ?: savedModeKey ?: "paged"
+    )
     val isPaged = modeNow == ReadingMode.PAGED_HORIZONTAL
     // Per-book viewer extras (bookmarks, exact strip offset),
     // kept out of Room on purpose — see ReaderExtrasStore.
@@ -1186,6 +1209,13 @@ internal fun NativeImageBookViewer(
     val faUi = rememberPersianUi()
     val savedPage = book.lastChapterIndex
     var restoredPage by remember { mutableStateOf(false) }
+    // False until the initial restore has landed AND settled
+    // (strip: anchor item at real height, fraction applied).
+    // While false, tracking must not save and close/dispose must
+    // not overwrite: the list still shows placeholder heights /
+    // position 0, and persisting that would destroy the very
+    // position being restored.
+    var restoreSettled by remember(book.id) { mutableStateOf(false) }
     val initialPage = 0
 
     // Fill in the lazy-import placeholder (totalChapters == 0) the
@@ -1496,8 +1526,8 @@ internal fun NativeImageBookViewer(
     // restore must not read currentPage after the flip — it would
     // read 0 and lose the place).
     var pendingModeTarget by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(pageCount, isPaged) {
-        if (pageCount <= 0) return@LaunchedEffect
+    LaunchedEffect(pageCount, isPaged, modeLoaded) {
+        if (pageCount <= 0 || !modeLoaded) return@LaunchedEffect
         val hadPending = pendingModeTarget != null
         val target = pendingModeTarget?.also { pendingModeTarget = null }
             ?: if (!restoredPage) {
@@ -1506,8 +1536,8 @@ internal fun NativeImageBookViewer(
             } else {
                 return@LaunchedEffect
             }
-        if (target != 0) {
-            if (isPaged) {
+        if (isPaged) {
+            if (target != 0) {
                 currentPage = target
                 // Dual: the pager moves in pairs, so the restore
                 // target (a page) maps to its pair; when pairs
@@ -1520,33 +1550,91 @@ internal fun NativeImageBookViewer(
                     else -> target
                 }
                 runCatching { pagerState.scrollToPage(pagerTarget) }
-            } else {
-                // Exact strip offset (ComicScreen's fractional
-                // page offset): the strip lands where it was,
-                // not at the top of the page. An out-of-range
-                // pixel offset simply clamps, so a mode switch
-                // cannot break the landing. The landing item is
-                // the stored strip anchor (first visible item),
-                // NOT the saved progress page: since the
-                // leading-edge fix the saved page is the
-                // furthest-reached page, and the stored offset
-                // belongs to the first visible item — landing
-                // on the progress page with it would sit up to
-                // a page too far down. A mode-switch landing
-                // (pending target) uses the target itself, as
-                // before; a pre-fix book has no anchor, so it
-                // falls back to the target, which was its anchor.
-                val anchor = if (hadPending) null
-                    else runCatching {
-                        extras.stripAnchorPage(book.id).first()
-                    }.getOrNull()
-                val landing = (anchor ?: target).coerceIn(0, pageCount - 1)
-                currentPage = landing
-                val offset = runCatching {
-                    extras.scrollOffset(book.id).first()
-                }.getOrDefault(0)
-                runCatching { listState.scrollToItem(landing, offset) }
             }
+            restoreSettled = true
+        } else {
+            // Exact strip offset: the strip lands where it was,
+            // not at the top of the page — including mid-first-
+            // page (target 0 with a stored offset), which the old
+            // target!=0 guard skipped entirely. The landing item
+            // is the stored strip anchor (first visible item),
+            // NOT the saved progress page (leading edge); a
+            // mode-switch landing uses the target itself.
+            val anchor = if (hadPending) null
+                else runCatching {
+                    extras.stripAnchorPage(book.id).first()
+                }.getOrNull()
+            val landing = (anchor ?: target).coerceIn(0, pageCount - 1)
+            currentPage = landing
+            val legacyOffset = if (hadPending) 0 else runCatching {
+                extras.scrollOffset(book.id).first()
+            }.getOrDefault(0)
+            val fraction = if (hadPending) null else runCatching {
+                extras.scrollOffsetFraction(book.id).first()
+            }.getOrNull()
+            // Probe the anchor's real size BEFORE landing so its
+            // placeholder is already real height (fresh Telegram
+            // / PDF opens have a cold size cache; the fixed
+            // 200dp placeholder made a pixel offset land higher
+            // or lower than saved). Best-effort: the settle loop
+            // below corrects whatever still changes.
+            withContext(Dispatchers.IO) {
+                runCatching { source?.nativePageSize(landing) }
+                runCatching { source?.nativePageSize(landing + 1) }
+            }
+            runCatching {
+                listState.scrollToItem(
+                    landing,
+                    stripRestoreOffsetPx(fraction, legacyOffset, 0)
+                )
+            }
+            // Settle: as the anchor item's height changes
+            // (placeholder -> real, decode, crop), re-apply the
+            // fractional offset at the CURRENT height until the
+            // height is stable. A user scroll cancels settling
+            // instantly — their finger wins. Legacy pixel-only
+            // saves keep their pixel offset (already applied).
+            var lastSize = -1
+            var stableReads = 0
+            repeat(30) {
+                // Between iterations our own instant corrections
+                // are done, so a scroll in progress here is the
+                // reader's finger/fling: settling is over and
+                // must never yank them back to the saved place.
+                if (listState.isScrollInProgress) {
+                    restoreSettled = true
+                    return@LaunchedEffect
+                }
+                val info = listState.layoutInfo.visibleItemsInfo
+                    .firstOrNull { it.index == landing }
+                if (info != null && info.size > 0) {
+                    if (fraction != null &&
+                        listState.firstVisibleItemIndex == landing
+                    ) {
+                        val desired =
+                            stripRestoreOffsetPx(fraction, 0, info.size)
+                        if (kotlin.math.abs(
+                                listState.firstVisibleItemScrollOffset - desired
+                            ) > 2
+                        ) {
+                            runCatching {
+                                listState.scrollToItem(landing, desired)
+                            }
+                        }
+                    }
+                    if (info.size == lastSize) {
+                        if (++stableReads >= 3) {
+                            restoreSettled = true
+                            return@LaunchedEffect
+                        }
+                    } else {
+                        lastSize = info.size
+                        stableReads = 0
+                    }
+                }
+                delay(100L)
+            }
+            restoreSettled = true
         }
     }
     var lastSaveMs by remember { mutableStateOf(0L) }
@@ -1587,8 +1675,9 @@ internal fun NativeImageBookViewer(
     // can never overwrite the exact final one with a stale
     // frame. Request = (leading progress page, anchor page,
     // anchor scroll offset).
+    // (leading, anchor, offsetPx, offsetFraction)
     val stripSaveChannel = remember(book.id) {
-        Channel<Triple<Int, Int, Int>>(Channel.CONFLATED)
+        Channel<StripSaveRequest>(Channel.CONFLATED)
     }
     val stripSaveEnabled = remember(book.id) { AtomicBoolean(true) }
     LaunchedEffect(stripSaveChannel, pageCount) {
@@ -1609,10 +1698,11 @@ internal fun NativeImageBookViewer(
                 }
             }
             if (!stripSaveEnabled.get()) continue
-            val (leading, anchor, offset) = request
+            val (leading, anchor, offset, fraction) = request
             savePage(leading, force = true)
             runCatching {
                 extras.setScrollOffset(book.id, offset)
+                extras.setScrollOffsetFraction(book.id, fraction)
                 extras.setStripAnchorPage(book.id, anchor)
             }
         }
@@ -1706,6 +1796,11 @@ internal fun NativeImageBookViewer(
             snapshotFlow {
                 listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
             }.collect { (page, offset) ->
+                // Restore still settling (placeholder heights /
+                // fraction correction): this emission is the
+                // restore itself, not the reader — never let it
+                // move progress or overwrite the saved position.
+                if (!restoreSettled) return@collect
                 // Leading edge (ComicScreen's scroll rule): the
                 // last visible item while scrolling down, the
                 // first visible item while scrolling up. The
@@ -1742,7 +1837,14 @@ internal fun NativeImageBookViewer(
                     currentPage = page
                     // Offer only: the conflated saver above
                     // writes on settle, never per frame.
-                    stripSaveChannel.trySend(Triple(leading, page, offset))
+                    val itemSize = listState.layoutInfo.visibleItemsInfo
+                        .firstOrNull { it.index == page }?.size ?: 0
+                    stripSaveChannel.trySend(
+                        StripSaveRequest(
+                            leading, page, offset,
+                            stripOffsetFraction(offset, itemSize)
+                        )
+                    )
                 }
             }
         }
@@ -1854,11 +1956,21 @@ internal fun NativeImageBookViewer(
                 val flushedSecond = xpTrackerSecond.flush()
                 if (flushedSecond != null) xpCreditPage(flushedSecond)
             }
-            savePage(progressPage, force = true)
-            if (!isPaged) {
+            // Closed before restore settled: keep the saved
+            // position untouched instead of overwriting it with
+            // the placeholder/zero position on screen.
+            if (restoreSettled) savePage(progressPage, force = true)
+            if (!isPaged && restoreSettled) {
                 val offset = listState.firstVisibleItemScrollOffset
+                val itemSize = listState.layoutInfo.visibleItemsInfo
+                    .firstOrNull {
+                        it.index == listState.firstVisibleItemIndex
+                    }?.size ?: 0
                 runCatching {
                     extras.setScrollOffset(book.id, offset)
+                    extras.setScrollOffsetFraction(
+                        book.id, stripOffsetFraction(offset, itemSize)
+                    )
                     extras.setStripAnchorPage(
                         book.id,
                         listState.firstVisibleItemIndex
@@ -1877,6 +1989,7 @@ internal fun NativeImageBookViewer(
     val latestProgressPage = rememberUpdatedState(progressPage)
     val latestPageCount = rememberUpdatedState(pageCount)
     val latestIsPaged = rememberUpdatedState(isPaged)
+    val latestRestoreSettled = rememberUpdatedState(restoreSettled)
     DisposableEffect(book.id) {
         onDispose {
             stripSaveEnabled.set(false)
@@ -1886,12 +1999,25 @@ internal fun NativeImageBookViewer(
             // composition scope, so a system-back exit inside
             // the DataStore write window restored the right
             // page with a stale offset. Capture them here too.
-            val stripOffset = if (!latestIsPaged.value) {
+            val stripOffset = if (!latestIsPaged.value &&
+                latestRestoreSettled.value
+            ) {
                 listState.firstVisibleItemScrollOffset
             } else {
                 null
             }
-            val stripAnchor = if (!latestIsPaged.value) {
+            val stripFraction = if (stripOffset != null) {
+                val itemSize = listState.layoutInfo.visibleItemsInfo
+                    .firstOrNull {
+                        it.index == listState.firstVisibleItemIndex
+                    }?.size ?: 0
+                stripOffsetFraction(stripOffset, itemSize)
+            } else {
+                null
+            }
+            val stripAnchor = if (!latestIsPaged.value &&
+                latestRestoreSettled.value
+            ) {
                 // The end card is item pageCount; never persist
                 // it as the restore anchor page.
                 listState.firstVisibleItemIndex
@@ -1904,10 +2030,17 @@ internal fun NativeImageBookViewer(
                     if (stripOffset != null && stripAnchor != null) {
                         runCatching {
                             extras.setScrollOffset(book.id, stripOffset)
+                            if (stripFraction != null) {
+                                extras.setScrollOffsetFraction(
+                                    book.id, stripFraction
+                                )
+                            }
                             extras.setStripAnchorPage(book.id, stripAnchor)
                         }
                     }
-                    runCatching {
+                    // Before restore settled the on-screen page
+                    // is not the reader's place; don't persist it.
+                    if (latestRestoreSettled.value) runCatching {
                         val current = repo.book(book.id) ?: book
                         repo.update(
                             current.copy(

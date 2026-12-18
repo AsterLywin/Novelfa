@@ -272,3 +272,5 @@ gradlew.bat assembleDebug
 This project is built on **[NovelFaReader](https://github.com/ali1234536/NovelFaReader)** by **[ali1234536](https://github.com/ali1234536)** — the Windows reader Novelfa was born from. My sincere thanks to Ali for creating and publishing the original project; without it, this work would not exist. 🌹
 
 **The Android version** — a complete native rebuild for mobile — and the maintenance of this repository are by **[AsterLywin](https://github.com/AsterLywin)**.
+
+Novelfa's comic section is inspired by **[Koma](https://github.com/esmail-mkh/Koma)** by **[esmail-mkh](https://github.com/esmail-mkh)** (MIT license) — the comic settings, per-series profiles and the chrome/drawer layout, redesigned in Novelfa's own style. My thanks to Esmail for building and freely sharing Koma. 🌹
