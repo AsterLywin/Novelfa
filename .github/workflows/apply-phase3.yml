@@ -1,5 +1,7 @@
 name: apply-phase3
-on: workflow_dispatch
+on:
+  push:
+    branches: [refactor/modular-architecture]
 permissions:
   contents: write
 jobs:
