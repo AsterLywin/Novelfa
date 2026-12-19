@@ -13,27 +13,28 @@ import javax.xml.parsers.DocumentBuilderFactory
  * what that map used to guard: the two XML files stay in sync, contain
  * no duplicates, and carry the core Persian UI texts.
  *
- * Working directory for unit tests is the app module dir, so the
- * relative res paths below resolve under android/app.
+ * Working directory for unit tests is the app module dir; since the
+ * modular refactor the string resources live in :core:common, so the
+ * relative paths below resolve under android/core/common.
  */
 class StringsTest {
 
     @Test
     fun enFa_nameSets_equal() {
-        val enNames = stringNames(File("src/main/res/values/strings.xml"))
-        val faNames = stringNames(File("src/main/res/values-fa/strings.xml"))
+        val enNames = stringNames(File("../core/common/src/main/res/values/strings.xml"))
+        val faNames = stringNames(File("../core/common/src/main/res/values-fa/strings.xml"))
         assertEquals(enNames, faNames)
     }
 
     @Test
     fun entryCount_substantial() {
-        val enNames = stringNames(File("src/main/res/values/strings.xml"))
+        val enNames = stringNames(File("../core/common/src/main/res/values/strings.xml"))
         assertTrue("expected hundreds of strings, got ${enNames.size}", enNames.size >= 300)
     }
 
     @Test
     fun noDuplicateNames_withinEachFile() {
-        for (path in listOf("src/main/res/values/strings.xml", "src/main/res/values-fa/strings.xml")) {
+        for (path in listOf("../core/common/src/main/res/values/strings.xml", "../core/common/src/main/res/values-fa/strings.xml")) {
             val f = File(path)
             assertTrue("missing " + f.path, f.exists())
             val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(f)
@@ -48,8 +49,8 @@ class StringsTest {
 
     @Test
     fun coreKeys_existInBoth() {
-        val enNames = stringNames(File("src/main/res/values/strings.xml"))
-        val faNames = stringNames(File("src/main/res/values-fa/strings.xml"))
+        val enNames = stringNames(File("../core/common/src/main/res/values/strings.xml"))
+        val faNames = stringNames(File("../core/common/src/main/res/values-fa/strings.xml"))
         for (key in listOf("app_name", "pin", "close")) {
             assertTrue("en missing $key", enNames.contains(key))
             assertTrue("fa missing $key", faNames.contains(key))
@@ -58,7 +59,7 @@ class StringsTest {
 
     @Test
     fun faXml_containsPersianTexts() {
-        val fa = File("src/main/res/values-fa/strings.xml").readText(Charsets.UTF_8)
+        val fa = File("../core/common/src/main/res/values-fa/strings.xml").readText(Charsets.UTF_8)
         assertTrue(fa.contains("پین"))
         assertTrue(fa.contains("کتابخانه"))
     }

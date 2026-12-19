@@ -8,8 +8,7 @@ android {
     testOptions { unitTests { isIncludeAndroidResources = true } }
 }
 dependencies {
-    api(project(":core:domain"))
-    api("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.core:core-ktx:1.15.0")
 }
 
 // App UI fonts (Vazirmatn): the TTFs already ship in src/main/assets/fonts,

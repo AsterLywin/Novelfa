@@ -161,7 +161,7 @@ object PdfiumGate {
 }
 
 /**
- * Kotlin side of the PDFium text bridge (src/main/cpp/pdftext.cpp).
+ * Kotlin side of the PDFium text bridge (app/src/main/cpp/pdftext.cpp).
  *
  * PdfiumCore from the pdfium-android AAR renders pages and gives the
  * table of contents, but exposes no text API — this bridge adds
@@ -171,7 +171,7 @@ object PdfiumGate {
  * the hand-written extractor happens to decode.
  *
  * The prebuilt .so (libnovelfa_pdftext.so) lives in
- * src/main/jniLibs/<abi>/ like the AVIF engine. If it is absent,
+ * core/parser/src/main/jniLibs/<abi>/ like the AVIF engine. If absent,
  * [available] is false and every function degrades to an empty
  * result — the app never crashes on a missing library.
  *

@@ -63,3 +63,27 @@ git push or browser upload so old paths are deleted, not duplicated.
 - Behavior-preserving moves only; behavior fixes go to master first.
 - Compile + targeted tests green per phase; CI green on branch before merge.
 - No version bump / APK from this branch until merge decision.
+
+## Post-phase-3 audit fixes (2026-12-19)
+- README logo paths + project tree updated to module layout;
+  docs/theme-category-order.md path updated to :core:domain.
+- Temporary apply-phase3 workflow removed from the tree.
+- Dependency hygiene: unused deps dropped (common->domain, coil in
+  data/ui, parser in feature:library/settings, zip4j in parser);
+  direct deps added where use was transitive-only (pdfium in
+  data/reader, zip4j + core-ktx + coroutines in reader, coroutines
+  in ui/library/settings, core-ktx in ui); project deps and most
+  external libs are `implementation`. Remaining `api`: Compose
+  ui/material3 + BOM (types in public signatures) and Room runtime
+  (annotations/entities read by consumers).
+- R8 keeps extended to split facades: NativeViewer*Kt,
+  ReaderScreen*Kt, PdfNativeReaderKt (incl. lambda classes).
+- Stale jniLibs comments now point at core/parser/src/main/jniLibs
+  (native C sources remain in app/src/main/cpp).
+- CI now runs unit tests + lint for every module, not only :app
+  (workflow files cannot be pushed by the GitHub App tool; the
+  updated ci.yml must land via browser/archive route).
+- Known deliberate widening: ~107 `internal` + 15 `private`
+  declarations became public across module boundaries during
+  phase 3; re-internalizing is optional future work, behavior is
+  unchanged.

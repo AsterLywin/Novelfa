@@ -22,9 +22,10 @@ android {
     compileSdk = 35
     // NOTE: the AVIF engine ships PREBUILT — no NDK or CMake is
     // needed to build this project. The .so files live in
-    // src/main/jniLibs/<abi>/ and are packaged automatically
+    // core/parser/src/main/jniLibs/<abi>/ and are packaged
+    // automatically via the :core:parser library
     // (filtered by the ndk abiFilters in defaultConfig). The C
-    // sources in src/main/cpp are the source of truth; a rebuild
+    // sources in app/src/main/cpp are the source of truth; a rebuild
     // on a machine with NDK 28.2.13676358 replaces the .so files.
     // Size (2026-11-04): keep only the app's UI locales — library
     // resources for every other locale are dropped from the APK.
@@ -63,8 +64,8 @@ android {
     // Robolectric (standing rule, 2026-11-25): unit tests run the
     // real app under a simulated Android, so resources must resolve.
     testOptions { unitTests { isIncludeAndroidResources = true } }
-    // AVIF engine: prebuilt .so files in src/main/jniLibs are
-    // packaged automatically. If the .so files are absent, the
+    // AVIF engine: prebuilt .so files in
+    // core/parser/src/main/jniLibs are packaged automatically. If the .so files are absent, the
     // Kotlin code degrades gracefully (AVIF pages fail,
     // everything else works).
 }
@@ -83,7 +84,7 @@ dependencies {
     implementation("net.lingala.zip4j:zip4j:2.11.5")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // PDFium engine (rendering via PdfiumCore, text via the
-    // libnovelfa_pdftext bridge in src/main/cpp): the professional
+    // libnovelfa_pdftext bridge in app/src/main/cpp): the professional
     // PDF engine replacing the hand-written text extractor. Maven
     // Central, so it resolves through the VM mirror too.
     implementation("com.github.mhiew:pdfium-android:1.9.2")
