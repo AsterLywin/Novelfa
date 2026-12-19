@@ -50,11 +50,11 @@ class PrefsRankBridgeTest {
         assertTrue(bridge.isLoaded)
 
         bridge.setString(RankService.STEP75_KEY, "1")
-        bridge.setString(ProgressionStore.MAX_SEEN_DATE_KEY, "2026-12-18")
+        bridge.setString(ProgressionStore.MAX_SEEN_DATE_KEY, "2099-12-31")
         bridge.flush()
         assertEquals("1", store.getString(PrefsStore.STEP75_MIGRATED, "0"))
         assertEquals(
-            "2026-12-18",
+            "2099-12-31",
             store.getString(PrefsStore.PROGRESSION_MAX_SEEN_DATE, "")
         )
 
@@ -66,7 +66,7 @@ class PrefsRankBridgeTest {
         assertTrue(bridge2.isLoaded)
         assertEquals("1", bridge2.getString(RankService.STEP75_KEY, "0"))
         assertEquals(
-            "2026-12-18",
+            "2099-12-31",
             bridge2.getString(ProgressionStore.MAX_SEEN_DATE_KEY, "")
         )
 
@@ -77,7 +77,7 @@ class PrefsRankBridgeTest {
         bridge2.flush()
         assertEquals("1", store.getString(PrefsStore.STEP75_MIGRATED, "0"))
         assertEquals(
-            "2026-12-18",
+            "2099-12-31",
             store.getString(PrefsStore.PROGRESSION_MAX_SEEN_DATE, "")
         )
 
