@@ -5,7 +5,7 @@ name: CI
 
 on:
   push:
-    branches: [master, refactor/modular-architecture]
+    branches: [master]
   pull_request:
 
 jobs:
@@ -30,10 +30,43 @@ jobs:
         with:
           gradle-version: "8.7"
 
-      - name: Unit tests (beta flavor, all modules)
+      - name: Unit tests (beta flavor + modules)
         working-directory: android
-        run: gradle :app:testBetaReleaseUnitTest :core:model:testBetaReleaseUnitTest :core:common:testBetaReleaseUnitTest :core:design:testBetaReleaseUnitTest :core:database:testBetaReleaseUnitTest :core:data:testBetaReleaseUnitTest :core:reader:testBetaReleaseUnitTest :feature:home:testBetaReleaseUnitTest :feature:library:testBetaReleaseUnitTest :feature:reader:testBetaReleaseUnitTest :feature:settings:testBetaReleaseUnitTest --no-daemon -Djava.net.preferIPv4Stack=true -Pkotlin.daemon.jvmargs=-Xmx4g
+        run: >-
+          gradle :app:testBetaReleaseUnitTest
+          :core:domain:test
+          :core:common:testReleaseUnitTest
+          :core:parser:testReleaseUnitTest
+          :core:data:testReleaseUnitTest
+          :core:ui:testReleaseUnitTest
+          :feature:reader:testReleaseUnitTest
+          :feature:library:testReleaseUnitTest
+          :feature:settings:testReleaseUnitTest
+          --no-daemon -Djava.net.preferIPv4Stack=true
+          -Pkotlin.daemon.jvmargs=-Xmx4g
 
-      - name: Lint (beta release)
+      - name: Lint (beta flavor + modules)
         working-directory: android
-        run: gradle :app:lintBetaRelease --no-daemon -Djava.net.preferIPv4Stack=true -Pkotlin.daemon.jvmargs=-Xmx4g
+        run: >-
+          gradle :app:lintBetaRelease
+          :core:common:lintRelease
+          :core:parser:lintRelease
+          :core:data:lintRelease
+          :core:ui:lintRelease
+          :feature:reader:lintRelease
+          :feature:library:lintRelease
+          :feature:settings:lintRelease
+          --no-daemon -Djava.net.preferIPv4Stack=true
+          -Pkotlin.daemon.jvmargs=-Xmx4g
+
+      - name: Upload test & lint reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-reports
+          path: |
+            android/app/build/reports/tests/
+            android/app/build/reports/lint-results-betaRelease.html
+            android/core/*/build/reports/
+            android/feature/*/build/reports/
+          if-no-files-found: ignore
