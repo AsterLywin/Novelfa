@@ -534,6 +534,16 @@ fun CollectionsScreen(
                                     filled = book.isFavorite
                                 )
                             }
+                            TextButton(
+                                onClick = { scope.launch { viewModel.togglePin(book) } }
+                            ) {
+                                AppIcon(
+                                    AppIconKind.Pin,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    size = 17.dp,
+                                    filled = book.pinnedAt != null
+                                )
+                            }
                             TextButton(onClick = { resetTarget = book }) {
                                 // Like the WPF restart prompt.
                                 Text(stringResource(R.string.start_over_button))

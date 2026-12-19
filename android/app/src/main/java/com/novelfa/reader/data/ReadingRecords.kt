@@ -41,7 +41,19 @@ data class ReadingRecord(
     /** Explicit five-state status key, "" = automatic. */
     val readingStatus: String = "",
     /** Epoch millis of the last reading activity (0 when unknown). */
-    val updatedAt: Long = 0
+    val updatedAt: Long = 0,
+    /** Pin-to-top epoch millis; 0 = not pinned. */
+    val pinnedAt: Long = 0,
+    /**
+     * Epoch millis when the pin state last changed — or, for an
+     * unpinned live book, when that state was authoritatively
+     * observed at capture/export (see [readingRecordFor]). This is
+     * what lets an UNPIN win a merge: without it, [pinnedAt] = 0 is
+     * indistinguishable from "never pinned" and the old sticky
+     * merge resurrected every unpin from a stale orphan record.
+     * 0 = unknown (records written before this field existed).
+     */
+    val pinnedUpdatedAt: Long = 0
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("sha256", sha256)
@@ -56,6 +68,8 @@ data class ReadingRecord(
         .put("collection", collection ?: JSONObject.NULL)
         .put("readingStatus", readingStatus)
         .put("updatedAt", updatedAt)
+        .put("pinnedAt", pinnedAt)
+        .put("pinnedUpdatedAt", pinnedUpdatedAt)
 
     /**
      * Same book as [other]. The content hash is the strong identity
@@ -84,6 +98,7 @@ data class ReadingRecord(
             val chapters = o.optInt("chapters", 0).coerceIn(0, 100_000)
             val chapter = o.optInt("chapter", 0)
                 .coerceIn(0, maxOf(0, chapters - 1).coerceAtLeast(0))
+            val pinnedAt = o.optLong("pinnedAt", 0).coerceAtLeast(0)
             return ReadingRecord(
                 sha256 = sha,
                 epubId = epubId,
@@ -98,7 +113,17 @@ data class ReadingRecord(
                 else o.optString("collection", "").take(128).ifBlank { null },
                 readingStatus = o.optString("readingStatus", "")
                     .takeIf { it in setOf("unread", "reading", "completed", "plan", "dropped") } ?: "",
-                updatedAt = o.optLong("updatedAt", 0).coerceAtLeast(0)
+                updatedAt = o.optLong("updatedAt", 0).coerceAtLeast(0),
+                pinnedAt = pinnedAt,
+                // Legacy records have no pin-change stamp: a pinned
+                // one's stamp is its pin time; an unpinned one's is
+                // unknown (0), so it can never clear a pin it may
+                // simply predate.
+                pinnedUpdatedAt = if (o.has("pinnedUpdatedAt")) {
+                    o.optLong("pinnedUpdatedAt", 0).coerceAtLeast(0)
+                } else {
+                    pinnedAt
+                }
             )
         }
 
@@ -107,14 +132,49 @@ data class ReadingRecord(
          * state wins (finished beats unfinished, then higher percent);
          * favorite and finished are sticky; identity keys are unioned so
          * the merged record matches by either key later.
+         *
+         * Pin state is NOT sticky: the record whose pin state changed
+         * most recently ([pinnedUpdatedAt]; a pinned record's stamp is
+         * at least its pin time) decides, so a deliberate unpin beats a
+         * stale pinned orphan instead of being resurrected by it. Only
+         * when neither side carries a usable stamp (legacy records)
+         * does the old sticky rule apply. When both sides are pinned,
+         * the earliest pin time is kept so merges never reshuffle
+         * pinned order.
+         *
+         * [authoritativePin] marks [b] as the live library's current
+         * state for a book that is present (backup export, capture on
+         * remove): its pin state replaces [a]'s outright, whatever the
+         * stamps say — a present book's pin/unpin is the truth, and an
+         * orphan record must never override it.
          */
-        fun merge(a: ReadingRecord, b: ReadingRecord): ReadingRecord {
+        fun merge(
+            a: ReadingRecord,
+            b: ReadingRecord,
+            authoritativePin: Boolean = false
+        ): ReadingRecord {
             val winner = when {
                 a.finished != b.finished -> if (a.finished) a else b
                 a.percent != b.percent -> if (a.percent > b.percent) a else b
                 else -> if (a.updatedAt >= b.updatedAt) a else b
             }
             val loser = if (winner === a) b else a
+            val aPinStamp = maxOf(a.pinnedUpdatedAt, a.pinnedAt)
+            val bPinStamp = maxOf(b.pinnedUpdatedAt, b.pinnedAt)
+            val mergedPinnedAt = when {
+                authoritativePin -> b.pinnedAt
+                aPinStamp != bPinStamp -> {
+                    val pinWinner = if (aPinStamp > bPinStamp) a else b
+                    if (pinWinner.pinnedAt > 0 && a.pinnedAt > 0 && b.pinnedAt > 0) {
+                        minOf(a.pinnedAt, b.pinnedAt)
+                    } else {
+                        pinWinner.pinnedAt
+                    }
+                }
+                // Equal/unknown stamps: legacy sticky rule.
+                a.pinnedAt > 0 && b.pinnedAt > 0 -> minOf(a.pinnedAt, b.pinnedAt)
+                else -> maxOf(a.pinnedAt, b.pinnedAt)
+            }
             return winner.copy(
                 sha256 = winner.sha256.ifBlank { loser.sha256 },
                 epubId = winner.epubId.ifBlank { loser.epubId },
@@ -124,7 +184,23 @@ data class ReadingRecord(
                 favorite = a.favorite || b.favorite,
                 collection = winner.collection ?: loser.collection,
                 readingStatus = winner.readingStatus.ifBlank { loser.readingStatus },
-                updatedAt = maxOf(a.updatedAt, b.updatedAt)
+                updatedAt = maxOf(a.updatedAt, b.updatedAt),
+                pinnedAt = mergedPinnedAt,
+                // Keep the newest stamp either side knew, even when
+                // the authoritative side's own stamp is older, so a
+                // later merge against the same stale record cannot
+                // flip the pin state back. An authoritative state
+                // that disagrees with a same-or-newer-stamped stale
+                // record is stamped one tick past it: at equal stamps
+                // the legacy sticky rule would resurrect the pin.
+                pinnedUpdatedAt = maxOf(aPinStamp, bPinStamp) +
+                    if (authoritativePin && aPinStamp >= bPinStamp &&
+                        (a.pinnedAt > 0) != (b.pinnedAt > 0)
+                    ) {
+                        1
+                    } else {
+                        0
+                    }
             )
         }
 
@@ -153,15 +229,25 @@ data class ReadingRecord(
             return out
         }
 
-        /** Fold [incoming] into [base] by book identity (see [merge]). */
+        /**
+         * Fold [incoming] into [base] by book identity (see [merge]).
+         * [authoritativePin] is for incoming records built from books
+         * present in the live library (backup export): their pin
+         * state replaces any orphan's.
+         */
         fun mergeAll(
             base: List<ReadingRecord>,
-            incoming: List<ReadingRecord>
+            incoming: List<ReadingRecord>,
+            authoritativePin: Boolean = false
         ): List<ReadingRecord> {
             val out = base.toMutableList()
             for (rec in incoming) {
                 val idx = out.indexOfFirst { it.sameBookAs(rec) }
-                if (idx >= 0) out[idx] = merge(out[idx], rec) else out += rec
+                if (idx >= 0) {
+                    out[idx] = merge(out[idx], rec, authoritativePin)
+                } else {
+                    out += rec
+                }
             }
             return out
         }
@@ -182,6 +268,15 @@ fun readingRecordFor(book: BookEntity, sha256: String, epubId: String?): Reading
         favorite = book.isFavorite,
         collection = book.collectionName,
         readingStatus = book.readingStatus,
+        pinnedAt = book.pinnedAt ?: 0L,
+        // A pinned book's pin-change stamp is its pin time. An
+        // unpinned live book has no stored unpin time, so stamp the
+        // observation itself: this record is built from the present
+        // library (export / capture-on-remove), and "unpinned as of
+        // now" is exactly the fact a stale pinned orphan must lose
+        // to. The stamp is frozen into the record, so restoring an
+        // old backup later still cannot clear a pin made after it.
+        pinnedUpdatedAt = book.pinnedAt ?: System.currentTimeMillis(),
         updatedAt = parseInstantMillis(book.lastOpenedDate)
             ?: parseInstantMillis(book.dateAdded)
             ?: 0L
@@ -238,6 +333,18 @@ fun applyRecordTo(book: BookEntity, record: ReadingRecord): BookEntity? {
         }
     }
     if (record.favorite && !b.isFavorite) b = b.copy(isFavorite = true)
+    if (record.pinnedAt > 0 && b.pinnedAt == null) {
+        b = b.copy(pinnedAt = record.pinnedAt)
+    } else if (record.pinnedAt == 0L && b.pinnedAt != null &&
+        record.pinnedUpdatedAt > b.pinnedAt!!
+    ) {
+        // A deliberate unpin recorded after this book was pinned
+        // (e.g. unpinned on the device the backup came from) clears
+        // the pin. A legacy unpinned record has no stamp (0) and
+        // never clears anything; a pin made after the record was
+        // stamped is newer and survives.
+        b = b.copy(pinnedAt = null)
+    }
     if (b.collectionName.isNullOrBlank() && !record.collection.isNullOrBlank()) {
         b = b.copy(collectionName = record.collection)
     }
@@ -534,23 +641,31 @@ class ReadingRecordStore(context: Context) {
         null
     }
 
-    /** Insert or merge one record. */
-    fun upsert(record: ReadingRecord) {
+    /**
+     * Insert or merge one record. [authoritativePin] is for a record
+     * captured from a book still present in the library (capture on
+     * remove): its pin state replaces any stale orphan's, so an
+     * unpinned book stays unpinned when it is re-imported.
+     */
+    fun upsert(record: ReadingRecord, authoritativePin: Boolean = false) {
         synchronized(lock) {
             val list = loadedOrNull() ?: return // unreadable file: keep it, drop this write
             val idx = list.indexOfFirst { it.sameBookAs(record) }
-            if (idx >= 0) list[idx] = ReadingRecord.merge(list[idx], record)
-            else list += record
+            if (idx >= 0) {
+                list[idx] = ReadingRecord.merge(list[idx], record, authoritativePin)
+            } else {
+                list += record
+            }
             persist()
         }
     }
 
     /** Merge a whole set (e.g. from a restored backup). */
-    fun mergeAll(incoming: List<ReadingRecord>) {
+    fun mergeAll(incoming: List<ReadingRecord>, authoritativePin: Boolean = false) {
         if (incoming.isEmpty()) return
         synchronized(lock) {
             val base = loadedOrNull() ?: return // unreadable file: keep it, drop this merge
-            cache = ReadingRecord.mergeAll(base, incoming).toMutableList()
+            cache = ReadingRecord.mergeAll(base, incoming, authoritativePin).toMutableList()
             persist()
         }
     }

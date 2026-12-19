@@ -63,6 +63,65 @@ class RankService(private val prefs: RankPrefs) {
         const val SECRET_KEY = "SecretThemes"
         const val GRANDFATHER_KEY = "GrandfatheredThemes"
         const val STAR_GATE_KEY = "StarGateMigrated"
+        const val STEP75_KEY = "Step75Migrated"
+
+        /**
+         * Theme XP thresholds under the previous 60-step
+         * distribution (2026-12-18 rebalance). The 75-step table
+         * raised most thresholds; anyone who had already crossed
+         * the old one keeps the theme via the grandfathered set
+         * (see [ensureStep75Grandfathered]) — already-unlocked
+         * themes never re-lock.
+         */
+        val LegacyStepXp: Map<String, Int> = mapOf(
+            "subaru" to 0,
+            "candle" to 180,
+            "aurora" to 260,
+            "petra" to 300,
+            "mayoi" to 390,
+            "sodachi" to 480,
+            "kanbaru" to 570,
+            "todd" to 660,
+            "aldebaran" to 750,
+            "yotsugi" to 900,
+            "kai" to 1050,
+            "garfiel" to 1200,
+            "ram" to 1350,
+            "nadeko" to 1500,
+            "natsumi" to 1800,
+            "effie" to 2100,
+            "anastasia" to 2400,
+            "rem" to 3000,
+            "meme" to 3400,
+            "kaiki" to 3800,
+            "otto" to 4200,
+            "hanekawa" to 4600,
+            "ougi" to 5000,
+            "shaula" to 5600,
+            "cecilus" to 6200,
+            "cassie" to 6800,
+            "vincent" to 7400,
+            "beatrice" to 8000,
+            "roswaal" to 8800,
+            "nephis" to 9600,
+            "priscilla" to 10400,
+            "gta" to 11200,
+            "volcanica" to 12000,
+            "reid" to 13200,
+            "nadeko_medusa" to 14400,
+            "julius" to 15600,
+            "araragi" to 16800,
+            "hitagi" to 18000,
+            "sunless" to 19800,
+            "emilia" to 21600,
+            "shinobu" to 23400,
+            "echidna" to 25200,
+            "satella" to 27000,
+            "mongrel" to 29000,
+            "tsugi" to 31000,
+            "reif" to 33000,
+            "throne" to 35000
+        )
 
         val Ranks: List<RankInfo> = listOf(
             RankInfo(0, "تازه‌وارد", "Newcomer", 0),
@@ -83,6 +142,42 @@ class RankService(private val prefs: RankPrefs) {
         }
 
         fun parseMaxRank(raw: String?): Int = raw?.toIntOrNull() ?: -1
+
+        // Parsed-CSV caches, keyed by the raw stored string.
+        // RankService instances are built per screen/row and
+        // isUnlocked/isSecretUnlocked/isGrandfathered run per
+        // theme in list filters, so re-splitting the CSV on every
+        // call was pure churn. The raw-string key makes the cache
+        // self-invalidating: any write that changes the stored
+        // value (this class, another instance, the bridge's union
+        // merge) changes the key and forces a reparse; writers
+        // below also refresh the entry explicitly. Sets are
+        // unmodifiable so a caller cannot poison the cache.
+        @Volatile
+        private var grandfatherCache: Pair<String, Set<String>>? = null
+
+        @Volatile
+        private var secretCache: Pair<String, Set<String>>? = null
+
+        private fun parseCsv(raw: String): Set<String> =
+            java.util.Collections.unmodifiableSet(
+                raw.split(',').map { it.trim() }
+                    .filter { it.isNotEmpty() }.toSet()
+            )
+
+        internal fun cachedGrandfathered(raw: String): Set<String> {
+            grandfatherCache?.let { if (it.first == raw) return it.second }
+            val parsed = parseCsv(raw)
+            grandfatherCache = raw to parsed
+            return parsed
+        }
+
+        internal fun cachedSecrets(raw: String): Set<String> {
+            secretCache?.let { if (it.first == raw) return it.second }
+            val parsed = parseCsv(raw)
+            secretCache = raw to parsed
+            return parsed
+        }
     }
 
     fun rankIndexFor(done: Int): Int = rankIndexForStatic(done)
@@ -115,17 +210,29 @@ class RankService(private val prefs: RankPrefs) {
         return XpRank.levelFor(xp).titleIndex >= requiredTitle
     }
 
-    /** Pre-star-gate unlock rule (legacy rank OR XP title OR secret). */
+    /**
+     * Pre-star-gate unlock rule (legacy rank OR XP title OR secret).
+     * Only themes that existed before the star gate
+     * ([CharacterThemes.PreStarGateThemeIds]) can satisfy it: a
+     * theme added afterwards was never unlockable by the old gates,
+     * so its mirrored requiredRank/xpTitle must not grandfather it
+     * (migration, or a backup restore re-running the capture) nor
+     * show it unlocked in the pre-migration frames.
+     */
     private fun wasUnlockedBeforeStarGate(theme: CharacterTheme): Boolean =
-        isRankUnlocked(theme.requiredRank) ||
-            isXpUnlocked(theme.xpTitle) || isSecretUnlocked(theme.id)
+        theme.id in CharacterThemes.PreStarGateThemeIds &&
+            (isRankUnlocked(theme.requiredRank) ||
+                isXpUnlocked(theme.xpTitle) || isSecretUnlocked(theme.id))
 
     val starGateMigrated: Boolean
         get() = prefs.getString(STAR_GATE_KEY, "0") == "1"
 
     fun grandfatheredIds(): Set<String> =
-        prefs.getString(GRANDFATHER_KEY, "")
-            .split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        cachedGrandfathered(prefs.getString(GRANDFATHER_KEY, ""))
+
+    /** Secret-unlocked theme ids (cached parse, see companion). */
+    fun secretIds(): Set<String> =
+        cachedSecrets(prefs.getString(SECRET_KEY, ""))
 
     fun isGrandfathered(themeId: String?): Boolean =
         !themeId.isNullOrEmpty() && themeId in grandfatheredIds()
@@ -141,8 +248,30 @@ class RankService(private val prefs: RankPrefs) {
      * already reflect the user's real progress.
      */
     fun ensureGrandfathered() {
-        if (starGateMigrated || !prefs.isLoaded) return
-        grandfatherLegacyUnlocks()
+        if (!prefs.isLoaded) return
+        if (!starGateMigrated) grandfatherLegacyUnlocks()
+        ensureStep75Grandfathered()
+    }
+
+    /**
+     * One-time 75-step migration (2026-12-18): every theme whose
+     * OLD 60-step threshold the user's total XP had already
+     * crossed is merged into the grandfathered set, so raising
+     * the thresholds to the 50,000-XP table never relocks an
+     * earned theme. Secret-code and grandfathered themes are
+     * untouched. Runs on a loaded prefs cache only, like the
+     * star-gate migration.
+     */
+    fun ensureStep75Grandfathered() {
+        if (!prefs.isLoaded) return
+        if (prefs.getString(STEP75_KEY, "0") == "1") return
+        val xp = runCatching { XpStore(prefs).totalXp }.getOrDefault(0)
+        val earned = LegacyStepXp.filterValues { xp >= it }.keys
+        val merged = grandfatheredIds() + earned
+        val raw = merged.sorted().joinToString(",")
+        prefs.setString(GRANDFATHER_KEY, raw)
+        cachedGrandfathered(raw)
+        prefs.setString(STEP75_KEY, "1")
     }
 
     /**
@@ -151,12 +280,23 @@ class RankService(private val prefs: RankPrefs) {
      * after a backup restore, where the restored evidence
      * (finished records / ledger) re-earns old-gate unlocks that
      * must survive the star gate the same way.
+     *
+     * Deliberately does NOT merge [LegacyStepXp] earnings: the
+     * old-60-step capture is the one-time step-75 migration
+     * ([ensureStep75Grandfathered]) only. Merging it here made
+     * every backup restore a bypass — restored XP re-grandfathered
+     * themes by the superseded table long after the latch ran,
+     * even themes the backup's owner never had (the grandfathered
+     * set itself travels in the backup, so a legitimate restore
+     * loses nothing).
      */
     fun grandfatherLegacyUnlocks() {
         val merged = grandfatheredIds() +
             CharacterThemes.All.filter { wasUnlockedBeforeStarGate(it) }
                 .map { it.id }
-        prefs.setString(GRANDFATHER_KEY, merged.sorted().joinToString(","))
+        val raw = merged.sorted().joinToString(",")
+        prefs.setString(GRANDFATHER_KEY, raw)
+        cachedGrandfathered(raw)
         prefs.setString(STAR_GATE_KEY, "1")
     }
 
@@ -165,7 +305,9 @@ class RankService(private val prefs: RankPrefs) {
         val valid = ids.filter { CharacterThemes.find(it) != null }
         if (valid.isEmpty()) return
         val merged = grandfatheredIds() + valid
-        prefs.setString(GRANDFATHER_KEY, merged.sorted().joinToString(","))
+        val raw = merged.sorted().joinToString(",")
+        prefs.setString(GRANDFATHER_KEY, raw)
+        cachedGrandfathered(raw)
         prefs.setString(STAR_GATE_KEY, "1")
     }
 
@@ -184,22 +326,40 @@ class RankService(private val prefs: RankPrefs) {
      */
     fun isUnlocked(theme: CharacterTheme?): Boolean {
         if (theme == null) return false
-        if (!starGateMigrated) return wasUnlockedBeforeStarGate(theme)
+        if (!starGateMigrated &&
+            theme.id in CharacterThemes.PreStarGateThemeIds
+        ) return wasUnlockedBeforeStarGate(theme)
         return isGrandfathered(theme.id) ||
             isSecretUnlocked(theme.id) || isStarUnlocked(theme)
     }
 
-    fun isSecretUnlocked(themeId: String?): Boolean {
-        if (themeId.isNullOrEmpty()) return false
-        return prefs.getString(SECRET_KEY, "")
-            .split(',')
-            .any { it.trim() == themeId }
-    }
+    fun isSecretUnlocked(themeId: String?): Boolean =
+        !themeId.isNullOrEmpty() && themeId in secretIds()
 
     fun secretUnlock(themeId: String) {
         if (themeId.isEmpty() || isSecretUnlocked(themeId)) return
         val old = prefs.getString(SECRET_KEY, "")
-        prefs.setString(SECRET_KEY, if (old.isEmpty()) themeId else "$old,$themeId")
+        val raw = if (old.isEmpty()) themeId else "$old,$themeId"
+        prefs.setString(SECRET_KEY, raw)
+        cachedSecrets(raw)
+    }
+
+    /**
+     * Themes whose star step was crossed in (celebratedXp, totalXp]
+     * and that were not already the user's via secret/grandfather —
+     * the fresh unlocks an XP celebration announces, in step order.
+     * Pure given the two XP values and the stored sets, so the
+     * Windows port can copy it verbatim (docs/theme-unlock-system.md).
+     */
+    fun freshStarUnlocks(celebratedXp: Int, totalXp: Int): List<CharacterTheme> {
+        // Hoist the stored sets out of the per-theme filter.
+        val secrets = secretIds()
+        val grandfathered = grandfatheredIds()
+        return CharacterThemes.All.filter {
+            val need = XpRank.xpForStep(it.stepTitle, it.stepStar)
+            need > celebratedXp && need <= totalXp &&
+                it.id !in secrets && it.id !in grandfathered
+        }.sortedBy { it.stepIndex }
     }
 
     fun visibleCount(): Int = CharacterThemes.visibleCount { isUnlocked(it) }

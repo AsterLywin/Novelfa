@@ -61,7 +61,26 @@ fun ParticleLayer(
      * fullscreen Canvas both stop instead of drawing particles
      * nobody can see. Visuals are identical when visible again.
      */
-    visible: Boolean = true
+    visible: Boolean = true,
+    /**
+     * One-shot celebration use (theme-unlock dialog): tick for at
+     * most this long, then freeze on the last frame instead of
+     * looping forever behind an open dialog. Null = ambience.
+     */
+    finiteDurationMillis: Long? = null,
+    /**
+     * Identifies one finite celebration: a new key restarts the
+     * finite tick from 0 instead of inheriting the frozen last
+     * frame of a previous celebration with the same particle
+     * type. Null (ambience) never restarts on identity.
+     */
+    finiteKey: Any? = null,
+    /**
+     * False when the caller owns the size (a dialog's
+     * matchParentSize): appending fillMaxSize there would stretch
+     * the dialog to the window height.
+     */
+    fillParent: Boolean = true
 ) {
     if (!enabled || type.isBlank()) return
     // Upstream ThemeParticles.cs: the «سوبارو · غرور» (reif) theme burns
@@ -73,18 +92,63 @@ fun ParticleLayer(
     } else {
         paramsFor(type)
     }
-    val pal = theme?.palette(light)
-    // Windows: b1 = accent, b2 = aura2, b3 = light ? accent : text.
-    val b1 = pal?.let { parseHex(it.accent, Color(0xFFA78BFA)) } ?: fallbackColors(type)[0]
-    val b2 = pal?.let { parseHex(it.aura2, Color(0xFFDDD6FE)) } ?: fallbackColors(type)[1]
-    val b3 = (pal?.let { parseHex(if (light) it.accent else it.text, Color.White) }
-        ?: fallbackColors(type)[2])
-    // Upstream 07f935c kinds use more palette roles than the
-    // older kinds: grad1/grad2 and the hot core color.
-    val g1 = pal?.let { parseHex(it.grad1, Color.White) } ?: b1
-    val g2 = pal?.let { parseHex(it.grad2, Color.White) } ?: b2
-    val aura1 = pal?.let { parseHex(it.aura1, Color.White) } ?: b1
-    val hot = if (light) g1 else Color(0xFFFFF7DF)
+    // Palette hex parsing is remembered per theme/light/type:
+    // it used to re-parse 7 hex strings on every recomposition
+    // of the layer (any parent state change, dialog opening…).
+    val palette = remember(theme?.id, light, type) {
+        val pal = theme?.palette(light)
+        // Windows: b1 = accent, b2 = aura2, b3 = light ? accent : text.
+        val b1 = pal?.let { parseHex(it.accent, Color(0xFFA78BFA)) }
+            ?: fallbackColors(type)[0]
+        val b2 = pal?.let { parseHex(it.aura2, Color(0xFFDDD6FE)) }
+            ?: fallbackColors(type)[1]
+        val b3 = (pal?.let {
+            parseHex(if (light) it.accent else it.text, Color.White)
+        } ?: fallbackColors(type)[2])
+        // Upstream 07f935c kinds use more palette roles than the
+        // older kinds: grad1/grad2 and the hot core color.
+        val g1 = pal?.let { parseHex(it.grad1, Color.White) } ?: b1
+        val g2 = pal?.let { parseHex(it.grad2, Color.White) } ?: b2
+        val aura1 = pal?.let { parseHex(it.aura1, Color.White) } ?: b1
+        ParticlePalette(
+            b1 = b1, b2 = b2, b3 = b3, g1 = g1, g2 = g2,
+            aura1 = aura1,
+            hot = if (light) g1 else Color(0xFFFFF7DF)
+        )
+    }
+    val b1 = palette.b1
+    val b2 = palette.b2
+    val b3 = palette.b3
+    val g1 = palette.g1
+    val g2 = palette.g2
+    val aura1 = palette.aura1
+    val hot = palette.hot
+    // Per-particle radial glows (inferno embers, mist wisps, cat
+    // eyes) as unit gradients, built once per palette and drawn
+    // scaled/translated with the particle alpha — instead of a
+    // fresh Brush.radialGradient per particle per frame.
+    val glows = remember(b1, b2, hot, light) {
+        ParticleGlows(
+            infernoHot = unitRadial(
+                Color(0xFFFFF1C2), 0.45f, b1, b1.copy(alpha = 0f)
+            ),
+            infernoAura = unitRadial(
+                b2.copy(alpha = 1f), 0.45f, b1, b1.copy(alpha = 0f)
+            ),
+            mist = unitRadial(b1.copy(alpha = 1f), null, null, b2.copy(alpha = 0f)),
+            foxMist = unitRadial(
+                (if (light) b1 else Color.White).copy(alpha = 0.6f),
+                null, null, b2.copy(alpha = 0f)
+            ),
+            catEye = unitRadial(hot.copy(alpha = 1f), null, null, b1.copy(alpha = 0.35f))
+        )
+    }
+    // Ambient/inferno gradient brushes depend on canvas size, so
+    // they are cached in the draw phase (rebuilt only when size,
+    // theme, light mode, density or colors change); the pulse is
+    // applied via draw alpha, not by rebuilding the gradient.
+    val ambientBrushCache = remember { GradientBrushCache() }
+    val infernoBrushCache = remember { GradientBrushCache() }
     val peak = if (light) p.peak * p.lightK else p.peak
     val emblem = remember(theme, type) {
         if (type == "butterflies") theme?.emblemPath else null
@@ -125,29 +189,37 @@ fun ParticleLayer(
             .isAtLeast(Lifecycle.State.RESUMED)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    var tick by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(type, visible, resumed) {
-        if (!visible || !resumed) return@LaunchedEffect
-        while (true) {
+    // Reduced motion: one static frame (particles already spread
+    // through their envelopes at t≈3s), never a ticker.
+    val reducedMotion = rememberReducedMotion()
+    var tick by remember(type, reducedMotion, finiteKey) {
+        mutableLongStateOf(if (reducedMotion) 90L else 0L)
+    }
+    LaunchedEffect(
+        type, visible, resumed, finiteDurationMillis, reducedMotion, finiteKey
+    ) {
+        if (!visible || !resumed || reducedMotion) return@LaunchedEffect
+        val maxTick = finiteDurationMillis?.let { it / 33L }
+        while (maxTick == null || tick < maxTick) {
             tick++
             delay(33)
         }
     }
     if (!visible) return
-    Canvas(modifier = modifier.fillMaxSize()) {
+    Canvas(modifier = if (fillParent) modifier.fillMaxSize() else modifier) {
         val t = tick * 0.033f
         // Upstream ambient glow behind the particles (not on
         // low-end, like PerfHint.LowEnd skipping AddAmbientGlow).
         val ambientId = theme?.id?.takeIf { it in AMBIENT_THEME_IDS }
         if (!lowEnd && ambientId != null) {
-            drawAliAmbient(ambientId, t, light, aura1, b2, b1)
+            drawAliAmbient(ambientId, t, light, aura1, b2, b1, ambientBrushCache)
         }
         for (idx in seeds.indices) {
             val s = seeds[idx]
             drawSeed(
                 s, p, t, emblem, glyphs, b1, b2, b3, peak, type, inferno,
                 emblemBounds, mainColors.getOrNull(idx),
-                seeds.size, extraGlyph, g1, g2, hot, light
+                seeds.size, extraGlyph, g1, g2, hot, light, glows
             )
         }
         if (inferno) {
@@ -158,18 +230,148 @@ fun ParticleLayer(
             val glowH = maxOf(120.dp.toPx(), size.height * 0.34f)
             val k = if (light) 0.55f else 1.0f
             val pulse = 0.775f + 0.225f * sin(2f * PI.toFloat() * t / 6.4f - PI.toFloat() / 2f)
+            // Cached gradient at pulse = 1; the pulse scales it
+            // via draw alpha (identical: every stop alpha was
+            // base * pulse).
             drawRect(
-                brush = Brush.verticalGradient(
-                    0.0f to b1.copy(alpha = 0f),
-                    0.65f to b1.copy(alpha = (70f * k / 255f) * pulse),
-                    1.0f to b2.copy(alpha = (130f * k / 255f) * pulse),
-                    startY = size.height - glowH,
-                    endY = size.height
-                ),
+                brush = infernoBrushCache.brush(
+                    slot = 0,
+                    width = size.width, height = size.height,
+                    themeId = "inferno", light = light, density = density,
+                    c1 = b1, c2 = b2, c3 = b1
+                ) {
+                    Brush.verticalGradient(
+                        0.0f to b1.copy(alpha = 0f),
+                        0.65f to b1.copy(alpha = 70f * k / 255f),
+                        1.0f to b2.copy(alpha = 130f * k / 255f),
+                        startY = size.height - glowH,
+                        endY = size.height
+                    )
+                },
                 topLeft = Offset(0f, size.height - glowH),
-                size = Size(size.width, glowH)
+                size = Size(size.width, glowH),
+                alpha = pulse
             )
         }
+    }
+}
+
+/** Parsed palette roles for one theme/light/type (remembered). */
+private data class ParticlePalette(
+    val b1: Color, val b2: Color, val b3: Color,
+    val g1: Color, val g2: Color, val aura1: Color, val hot: Color
+)
+
+/**
+ * Unit radial gradients for the per-particle glows: center
+ * (0,0), radius 1, stop alphas relative (the particle's alpha
+ * is applied as draw alpha). Drawn under a translate+scale
+ * transform, so one brush serves every particle/frame instead
+ * of allocating a gradient per particle per frame. Stop colors
+ * are normalized to the alpha the old per-frame brush set
+ * explicitly (copy(alpha = particleAlpha) replaced any palette
+ * alpha), so the rendered result is identical.
+ */
+private class ParticleGlows(
+    val infernoHot: Brush,
+    val infernoAura: Brush,
+    val mist: Brush,
+    val foxMist: Brush,
+    val catEye: Brush
+)
+
+private fun unitRadial(
+    start: Color, midStop: Float?, mid: Color?, end: Color
+): Brush = if (midStop != null && mid != null) {
+    Brush.radialGradient(
+        0.0f to start,
+        midStop to mid.copy(alpha = 1f),
+        1.0f to end,
+        center = Offset.Zero,
+        radius = 1f
+    )
+} else {
+    Brush.radialGradient(
+        0.0f to start,
+        1.0f to end,
+        center = Offset.Zero,
+        radius = 1f
+    )
+}
+
+/** Draws a [unitRadial] brush as a circle of [radius] at (cx, cy). */
+private fun DrawScope.drawUnitRadial(
+    brush: Brush, cx: Float, cy: Float, radius: Float, alpha: Float
+) {
+    if (radius <= 0f || alpha <= 0f) return
+    withTransform({
+        translate(cx, cy)
+        scale(radius, radius, Offset.Zero)
+    }) {
+        drawCircle(brush = brush, radius = 1f, center = Offset.Zero, alpha = alpha)
+    }
+}
+
+/**
+ * Draws a [unitRadial] brush clipped to an oval given in unit
+ * space (the caller divides the old px oval by the old gradient
+ * radius, so gradient and clip scale together exactly as the
+ * per-frame brush did).
+ */
+private fun DrawScope.drawUnitRadialOval(
+    brush: Brush, cx: Float, cy: Float, scale: Float,
+    topLeft: Offset, size: Size, alpha: Float
+) {
+    if (scale <= 0f || alpha <= 0f) return
+    withTransform({
+        translate(cx, cy)
+        scale(scale, scale, Offset.Zero)
+    }) {
+        drawOval(brush = brush, topLeft = topLeft, size = size, alpha = alpha)
+    }
+}
+
+/**
+ * Two-slot brush cache for the size-dependent ambient/inferno
+ * gradients (same pattern as CelebrationParticles'
+ * HaloBrushCache): rebuilt only when size, theme, light mode,
+ * density or colors change; per-frame pulse is draw alpha.
+ * Two slots cover roswaal's dual corner glow.
+ */
+private class GradientBrushCache {
+    private var width = Float.NaN
+    private var height = Float.NaN
+    private var themeId: String? = null
+    private var light: Boolean? = null
+    private var density = Float.NaN
+    private var c1: Color? = null
+    private var c2: Color? = null
+    private var c3: Color? = null
+    private var brush0: Brush? = null
+    private var brush1: Brush? = null
+
+    fun brush(
+        slot: Int, width: Float, height: Float, themeId: String,
+        light: Boolean, density: Float,
+        c1: Color, c2: Color, c3: Color,
+        build: () -> Brush
+    ): Brush {
+        if (width != this.width || height != this.height ||
+            themeId != this.themeId || light != this.light ||
+            density != this.density ||
+            c1 != this.c1 || c2 != this.c2 || c3 != this.c3
+        ) {
+            this.width = width; this.height = height
+            this.themeId = themeId; this.light = light
+            this.density = density
+            this.c1 = c1; this.c2 = c2; this.c3 = c3
+            brush0 = null; brush1 = null
+        }
+        val existing = if (slot == 0) brush0 else brush1
+        if (existing != null) return existing
+        val built = build()
+        if (slot == 0) brush0 = built else brush1 = built
+        return built
     }
 }
 
@@ -199,7 +401,7 @@ private data class KindParams(
 private fun paramsFor(type: String) = when (type) {
     "embers" -> KindParams(12, 3f, 7f, 8f, 16f, 0.7f, true, 18f, false, null)
     "petals" -> KindParams(10, 11f, 19f, 13f, 24f, 0.75f, false, 46f, true, "petal")
-    "sparkles" -> KindParams(10, 7f, 15f, 11f, 22f, 0.8f, true, 14f, false, "spark")
+    "sparkles" -> KindParams(14, 13f, 25f, 11f, 22f, 0.8f, true, 14f, false, "spark")
     "butterflies" -> KindParams(5, 17f, 27f, 16f, 28f, 0.75f, true, 60f, false, "emblem")
     "leaves" -> KindParams(16, 10f, 20f, 10f, 22f, 0.9f, false, 48f, true, "leaf")
     "ash" -> KindParams(22, 3f, 9f, 14f, 28f, 0.6f, false, 22f, true, "shard")
@@ -207,7 +409,7 @@ private fun paramsFor(type: String) = when (type) {
     // Upstream d2850b8b adds coin (otto) and orb (julius) glyphs;
     // coins fall and spin, orbs drift up like sparkles.
     "coins" -> KindParams(12, 8f, 16f, 12f, 22f, 0.75f, false, 30f, true, "coin")
-    "orbs" -> KindParams(10, 8f, 16f, 12f, 22f, 0.8f, true, 20f, false, "orb")
+    "orbs" -> KindParams(12, 15f, 29f, 12f, 22f, 0.8f, true, 20f, false, "orb")
     // Shadow Slave kinds (Aster, 2026-12-16): Weaver threads rise,
     // shadow shards and memory shards fall/rotate, soul and white
     // flames rise, war sparks rise/rotate, feathers drift down.
@@ -221,31 +423,31 @@ private fun paramsFor(type: String) = when (type) {
     // Upstream 07f935c kinds: count/size/duration/peak/light-k
     // from ThemeParticles.cs Build* definitions (sizes in dp).
     "hells_snipe" -> KindParams(14, 54f, 110f, 1.6f, 3.2f, 0.9f, true, 0f, false, null, 0.72f)
-    "yang_flame" -> KindParams(12, 10f, 36f, 5.5f, 10f, 0.85f, true, 10f, false, "yangblade", 0.70f)
-    "ambush_blade" -> KindParams(11, 13f, 20f, 3f, 5.8f, 0.8f, false, 0f, true, "knife", 0.68f)
-    "solar_corona" -> KindParams(16, 10f, 18f, 10f, 20f, 0.9f, false, 0f, true, "sunray", 0.58f)
-    "territory_loop" -> KindParams(16, 8f, 15f, 3f, 5.5f, 0.9f, false, 0f, false, "alstar", 0.72f)
-    "blue_lightning" -> KindParams(16, 34f, 68f, 1.8f, 3.6f, 0.95f, false, 0f, false, "cecilus_bolt", 0.72f)
-    "ribbon_swirl" -> KindParams(14, 15f, 24f, 10f, 19f, 0.84f, false, 55f, false, "ribbon", 0.78f)
-    "earth_bastion" -> KindParams(12, 14f, 26f, 7.5f, 14f, 0.75f, true, 0f, false, "hexshield", 0.72f)
-    "arcane_sigils" -> KindParams(8, 26f, 48f, 10f, 18f, 0.72f, false, 0f, true, "sigil", 0.68f)
+    "yang_flame" -> KindParams(13, 16f, 48f, 5.5f, 10f, 0.85f, true, 10f, false, "yangblade", 0.70f)
+    "ambush_blade" -> KindParams(12, 19f, 31f, 3f, 5.8f, 0.8f, false, 0f, true, "knife", 0.68f)
+    "solar_corona" -> KindParams(17, 15f, 27f, 10f, 20f, 0.9f, false, 0f, true, "sunray", 0.58f)
+    "territory_loop" -> KindParams(17, 13f, 23f, 3f, 5.5f, 0.9f, false, 0f, false, "alstar", 0.72f)
+    "blue_lightning" -> KindParams(16, 46f, 90f, 1.8f, 3.6f, 0.95f, false, 0f, false, "cecilus_bolt", 0.72f)
+    "ribbon_swirl" -> KindParams(15, 23f, 38f, 10f, 19f, 0.84f, false, 55f, false, "ribbon", 0.78f)
+    "earth_bastion" -> KindParams(13, 21f, 40f, 7.5f, 14f, 0.88f, true, 0f, false, "hexshield", 0.72f)
+    "arcane_sigils" -> KindParams(9, 36f, 64f, 10f, 18f, 0.88f, false, 0f, true, "sigil", 0.68f)
     "heavenly_cut" -> KindParams(8, 130f, 290f, 2.2f, 4.4f, 0.95f, false, 0f, false, null, 0.72f)
-    "divine_scales" -> KindParams(16, 10f, 19f, 12f, 22f, 0.8f, false, 22f, false, "dragonscale", 0.68f)
+    "divine_scales" -> KindParams(17, 17f, 31f, 12f, 22f, 0.8f, false, 22f, false, "dragonscale", 0.68f)
     "unseen_shadows" -> KindParams(17, 38f, 68f, 4.2f, 7.6f, 0.86f, true, 0f, false, "unseen_hand", 0.62f)
-    "velvet_spotlight" -> KindParams(14, 13f, 22f, 11f, 20f, 0.84f, false, 26f, false, "silk_fan", 0.62f)
-    "fox_spirit_ledger" -> KindParams(24, 8.5f, 16.5f, 10f, 19f, 0.9f, false, 0f, true, "fox_star", 0.65f)
-    "snake_shrine" -> KindParams(10, 14f, 24f, 14f, 24f, 0.84f, false, 26f, false, "snake_coil", 0.68f)
-    "koyomi_bats" -> KindParams(9, 14f, 26f, 10f, 18f, 0.84f, true, 26f, false, "bat_wing", 0.68f)
-    "crab_stapler" -> KindParams(11, 12f, 22f, 11f, 19f, 0.84f, false, 26f, false, "stapler_claw", 0.68f)
-    "sawarineko_gaze" -> KindParams(12, 12f, 20f, 13f, 21f, 0.84f, false, 26f, false, "cat_paw", 0.55f)
-    "unlimited_doll" -> KindParams(13, 10f, 19f, 9f, 16f, 0.84f, true, 26f, false, "doll_peace", 0.68f)
-    "noir_deception" -> KindParams(10, 12f, 20f, 14f, 24f, 0.84f, false, 26f, false, "mask_coin", 0.68f)
-    "kissshot_blood" -> KindParams(11, 12f, 22f, 12f, 22f, 0.84f, true, 26f, false, "vampire_fang", 0.68f)
-    "aloha_ofuda" -> KindParams(10, 15f, 26f, 13f, 22f, 0.84f, false, 26f, false, "ofuda_slip", 0.68f)
-    "shadow_eclipse" -> KindParams(9, 16f, 28f, 15f, 26f, 0.84f, false, 26f, false, "ougi_fan", 0.68f)
-    "medusa_serpents" -> KindParams(18, 16f, 30f, 10f, 18f, 0.9f, true, 32f, false, "white_viper", 0.65f)
-    "math_formula" -> KindParams(13, 11f, 20f, 14f, 24f, 0.84f, true, 26f, false, "math_sigma", 0.65f)
-    "lost_snail" -> KindParams(10, 13f, 23f, 16f, 26f, 0.84f, false, 26f, false, "snail_shell", 0.68f)
+    "velvet_spotlight" -> KindParams(15, 21f, 35f, 11f, 20f, 0.84f, false, 26f, false, "silk_fan", 0.62f)
+    "fox_spirit_ledger" -> KindParams(24, 13f, 25f, 10f, 19f, 0.9f, false, 0f, true, "fox_star", 0.65f)
+    "snake_shrine" -> KindParams(11, 21f, 37f, 14f, 24f, 0.84f, false, 26f, false, "snake_coil", 0.68f)
+    "koyomi_bats" -> KindParams(10, 23f, 41f, 10f, 18f, 0.84f, true, 26f, false, "bat_wing", 0.68f)
+    "crab_stapler" -> KindParams(12, 20f, 35f, 11f, 19f, 0.84f, false, 26f, false, "stapler_claw", 0.68f)
+    "sawarineko_gaze" -> KindParams(13, 19f, 32f, 13f, 21f, 0.84f, false, 26f, false, "cat_paw", 0.55f)
+    "unlimited_doll" -> KindParams(14, 17f, 30f, 9f, 16f, 0.84f, true, 26f, false, "doll_peace", 0.68f)
+    "noir_deception" -> KindParams(11, 19f, 32f, 14f, 24f, 0.84f, false, 26f, false, "mask_coin", 0.68f)
+    "kissshot_blood" -> KindParams(12, 20f, 35f, 12f, 22f, 0.84f, true, 26f, false, "vampire_fang", 0.68f)
+    "aloha_ofuda" -> KindParams(11, 23f, 40f, 13f, 22f, 0.84f, false, 26f, false, "ofuda_slip", 0.68f)
+    "shadow_eclipse" -> KindParams(10, 25f, 43f, 15f, 26f, 0.84f, false, 26f, false, "ougi_fan", 0.68f)
+    "medusa_serpents" -> KindParams(18, 23f, 43f, 10f, 18f, 0.9f, true, 32f, false, "white_viper", 0.65f)
+    "math_formula" -> KindParams(14, 17f, 30f, 14f, 24f, 0.84f, true, 26f, false, "math_sigma", 0.65f)
+    "lost_snail" -> KindParams(11, 20f, 36f, 16f, 26f, 0.84f, false, 26f, false, "snail_shell", 0.68f)
     "rainy_devil" -> KindParams(30, 26f, 52f, 1.1f, 2.2f, 0.85f, false, 0f, false, null, 0.65f)
     else -> KindParams(14, 6f, 12f, 12f, 20f, 0.75f, false, 24f, false, null)
 }
@@ -378,7 +580,8 @@ private fun DrawScope.drawSeed(
     g1: Color = b1,
     g2: Color = b2,
     hot: Color = b3,
-    light: Boolean = false
+    light: Boolean = false,
+    glows: ParticleGlows
 ) {
     val w = size.width
     val h = size.height
@@ -386,7 +589,7 @@ private fun DrawScope.drawSeed(
     if (type in ALI_KINDS) {
         drawAliParticle(
             s, p, t, total, glyph, extraGlyph,
-            b1, b2, g1, g2, hot, peak, type, light
+            b1, b2, g1, g2, hot, peak, type, light, glows
         )
         return
     }
@@ -429,13 +632,25 @@ private fun DrawScope.drawSeed(
             // in dp (Aster 2026-12-16: raw px rendered them ~3x too
             // small on his phone — 22-48px is only 8-17dp); the older
             // WPF-ported kinds keep their verbatim px sizes.
-            val sizePx = if (type in SHADOW_SLAVE_KINDS) s.size * density else s.size
+            val sizePx = if (type in SHADOW_SLAVE_KINDS || type == "orbs" ||
+                type == "sparkles"
+            ) s.size * density else s.size
             val k = sizePx / 20f
             val rot = if (p.rotates) {
                 s.spinDir * 360f * (((t + s.t0) / s.spinDur) % 1f)
             } else 0f
             if (type in SHADOW_SLAVE_KINDS) {
                 drawShadowSlaveParticle(s, p, t, glyph, x, y, sizePx, rot, alpha, b1, b2, b3, type, mainColor)
+            } else if (type == "orbs" || type == "sparkles") {
+                // Aurora orbs / candle sparkles: layered like the
+                // other new kinds (flat px glyphs were specks).
+                val tw = if (type == "sparkles") {
+                    0.55f + 0.55f * (0.5f + 0.5f * sin(
+                        2f * PI.toFloat() * t / (2f * s.twinkleDur) +
+                            s.swayPhase
+                    ))
+                } else 1f
+                drawGlyphAt(glyph, x, y, sizePx * tw, rot, 1f, c)
             } else withTransform({
                 translate(x, y)
                 rotate(rot, Offset.Zero)
@@ -467,17 +682,13 @@ private fun DrawScope.drawSeed(
                 // 2 * flickerDur).
                 val flick = 0.4f + 0.85f * (0.5f + 0.5f * sin(2f * PI.toFloat() * t / (2f * s.flickerDur) + s.swayPhase))
                 val radius = s.size * 0.5f * flick
-                val core = if (s.colorIdx % 5 == 0) Color(0xFFFFF1C2) else b2
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        0.0f to core.copy(alpha = alpha),
-                        0.45f to b1.copy(alpha = alpha),
-                        1.0f to b1.copy(alpha = 0f),
-                        center = Offset(x, y),
-                        radius = radius
-                    ),
-                    radius = radius,
-                    center = Offset(x, y)
+                drawUnitRadial(
+                    brush = if (s.colorIdx % 5 == 0) {
+                        glows.infernoHot
+                    } else {
+                        glows.infernoAura
+                    },
+                    cx = x, cy = y, radius = radius, alpha = alpha
                 )
             } else {
                 drawCircle(c, radius = s.size / 2f, center = Offset(x, y))
@@ -659,7 +870,29 @@ private fun envelope(cyc: Float, fadeIn: Float, fadeOutStart: Float): Float =
 private fun sinePulse(t: Float, period: Float, phase: Float): Float =
     0.5f + 0.5f * sin(2f * PI.toFloat() * t / (2f * period) + phase)
 
-/** Draw a 20x20-box glyph centered at (cx, cy), size in px. */
+/** Raw 20x20-box glyph centered at (cx, cy), size in px. */
+private fun DrawScope.drawGlyphRaw(
+    path: Path, cx: Float, cy: Float, sizePx: Float,
+    rotDeg: Float, scaleX: Float, color: Color
+) {
+    val k = sizePx / 20f
+    withTransform({
+        translate(cx, cy)
+        rotate(rotDeg, Offset.Zero)
+        scale(k * scaleX, k, Offset.Zero)
+        translate(-10f, -10f)
+    }) {
+        drawPath(path, color)
+    }
+}
+
+/**
+ * Layered glyph (2026-12-18 rework, Shadow Slave standard):
+ * halo discs, an echo silhouette, the motif glyph, a pale
+ * inner copy and a bright core — the flat single-fill glyphs
+ * read as faint specks on the phone. Dark silhouettes (Satella
+ * hands) skip the inner/core so they stay shadow.
+ */
 private fun DrawScope.drawGlyphAt(
     path: Path?,
     cx: Float,
@@ -670,14 +903,33 @@ private fun DrawScope.drawGlyphAt(
     color: Color
 ) {
     if (path == null || color.alpha <= 0.004f) return
-    val k = sizePx / 20f
-    withTransform({
-        translate(cx, cy)
-        rotate(rotDeg, Offset.Zero)
-        scale(k * scaleX, k, Offset.Zero)
-        translate(-10f, -10f)
-    }) {
-        drawPath(path, color)
+    val a = color.alpha
+    val dark = color.red + color.green + color.blue < 0.35f
+    if (!dark) {
+        drawCircle(
+            color.copy(alpha = a * 0.05f),
+            radius = sizePx * 0.62f, center = Offset(cx, cy)
+        )
+        drawCircle(
+            color.copy(alpha = a * 0.09f),
+            radius = sizePx * 0.42f, center = Offset(cx, cy)
+        )
+        drawGlyphRaw(
+            path, cx, cy, sizePx * 1.16f, rotDeg, scaleX,
+            color.copy(alpha = a * 0.20f)
+        )
+    }
+    drawGlyphRaw(path, cx, cy, sizePx, rotDeg, scaleX, color)
+    if (!dark) {
+        drawGlyphRaw(
+            path, cx, cy, sizePx * 0.58f, rotDeg, scaleX,
+            lerp(color, Color.White, 0.55f).copy(alpha = a * 0.55f)
+        )
+        drawCircle(
+            Color.White.copy(alpha = a * 0.85f),
+            radius = maxOf(1.2f * density, sizePx * 0.05f),
+            center = Offset(cx, cy)
+        )
     }
 }
 
@@ -719,36 +971,48 @@ private fun DrawScope.drawAliAmbient(
     light: Boolean,
     aura1: Color,
     aura2: Color,
-    accent: Color
+    accent: Color,
+    cache: GradientBrushCache
 ) {
     val k = if (light) 0.48f else 1f
     val w = size.width
     val h = size.height
-    fun corner(col: Color, cx: Float, cy: Float, r: Float, maxAlpha: Float) {
+    // Cached gradient at pulse = 1; pulse applied as draw alpha
+    // (identical: every stop alpha was base * pulse).
+    fun corner(
+        slot: Int, col: Color, cx: Float, cy: Float, r: Float, maxAlpha: Float
+    ) {
         val pulse = 0.55f + 0.45f * sinePulse(t, 5.2f, 0f)
         drawRect(
-            brush = Brush.radialGradient(
-                0f to col.copy(alpha = maxAlpha * k * pulse),
-                0.5f to col.copy(alpha = maxAlpha * 0.35f * k * pulse),
-                1f to col.copy(alpha = 0f),
-                center = Offset(cx, cy),
-                radius = r
-            ),
-            size = size
+            brush = cache.brush(
+                slot = slot, width = w, height = h, themeId = themeId,
+                light = light, density = density,
+                c1 = aura1, c2 = aura2, c3 = accent
+            ) {
+                Brush.radialGradient(
+                    0f to col.copy(alpha = maxAlpha * k),
+                    0.5f to col.copy(alpha = maxAlpha * 0.35f * k),
+                    1f to col.copy(alpha = 0f),
+                    center = Offset(cx, cy),
+                    radius = r
+                )
+            },
+            size = size,
+            alpha = pulse
         )
     }
     when (themeId) {
         "roswaal" -> {
-            corner(aura1, 0f, 0f, maxOf(w, h) * 0.75f, 66f / 255f)
-            corner(aura2, w, h, maxOf(w, h) * 0.75f, 62f / 255f)
+            corner(0, aura1, 0f, 0f, maxOf(w, h) * 0.75f, 66f / 255f)
+            corner(1, aura2, w, h, maxOf(w, h) * 0.75f, 62f / 255f)
             return
         }
         "priscilla" -> {
-            corner(aura1, w, 0f, maxOf(w, h) * 0.8f, 78f / 255f)
+            corner(0, aura1, w, 0f, maxOf(w, h) * 0.8f, 78f / 255f)
             return
         }
         "volcanica" -> {
-            corner(aura1, w / 2f, 0f, maxOf(w, h) * 0.7f, 68f / 255f)
+            corner(0, aura1, w / 2f, 0f, maxOf(w, h) * 0.7f, 68f / 255f)
             return
         }
     }
@@ -761,18 +1025,25 @@ private fun DrawScope.drawAliAmbient(
     val pulse = 0.48f + 0.52f * sinePulse(t, 4.8f, 0f)
     val top = if (fromTop) 0f else h - bandH
     drawRect(
-        brush = Brush.verticalGradient(
-            0f to (if (fromTop) aura1.copy(alpha = edge * pulse)
-            else accent.copy(alpha = 0f)),
-            0.42f to (if (fromTop) aura2.copy(alpha = mid * pulse)
-            else accent.copy(alpha = mid * pulse)),
-            1f to (if (fromTop) accent.copy(alpha = 0f)
-            else aura2.copy(alpha = edge * pulse)),
-            startY = top,
-            endY = top + bandH
-        ),
+        brush = cache.brush(
+            slot = 0, width = w, height = h, themeId = themeId,
+            light = light, density = density,
+            c1 = aura1, c2 = aura2, c3 = accent
+        ) {
+            Brush.verticalGradient(
+                0f to (if (fromTop) aura1.copy(alpha = edge)
+                else accent.copy(alpha = 0f)),
+                0.42f to (if (fromTop) aura2.copy(alpha = mid)
+                else accent.copy(alpha = mid)),
+                1f to (if (fromTop) accent.copy(alpha = 0f)
+                else aura2.copy(alpha = edge)),
+                startY = top,
+                endY = top + bandH
+            )
+        },
         topLeft = Offset(0f, top),
-        size = Size(w, bandH)
+        size = Size(w, bandH),
+        alpha = pulse
     )
 }
 
@@ -796,7 +1067,8 @@ private fun DrawScope.drawAliParticle(
     hot: Color,
     peak: Float,
     type: String,
-    light: Boolean
+    light: Boolean,
+    glows: ParticleGlows
 ) {
     val w = size.width
     val h = size.height
@@ -837,7 +1109,7 @@ private fun DrawScope.drawAliParticle(
                         col.copy(alpha = a * (1f - f0 * 0.85f)),
                         Offset(x + dx * f0, y + dy * f0),
                         Offset(x + dx * f1, y + dy * f1),
-                        strokeWidth = (2f + u * 1.6f) * dp,
+                        strokeWidth = (3f + u * 2.2f) * dp,
                         cap = StrokeCap.Round
                     )
                 }
@@ -852,17 +1124,17 @@ private fun DrawScope.drawAliParticle(
                 val cx = (0.12f + 0.76f * s.x0) * w
                 val cy = (0.1f + 0.8f * s.y0) * h
                 val scale = 1.6f - 0.85f * c
-                val r = 12f * dp * scale
-                drawRing(cx, cy, r, b2.copy(alpha = a * 0.7f), 1.1f * dp)
+                val r = 17f * dp * scale
+                drawRing(cx, cy, r, b2.copy(alpha = a * 0.85f), 1.7f * dp)
                 for (d in 0 until 3) {
                     val ang = (d * 120f - 90f + c * 120f) *
                         PI.toFloat() / 180f
                     drawCircle(
                         b2.copy(alpha = a),
-                        radius = 2f * dp * scale,
+                        radius = 3f * dp * scale,
                         center = Offset(
-                            cx + cos(ang) * 11f * dp * scale,
-                            cy + sin(ang) * 11f * dp * scale
+                            cx + cos(ang) * 16f * dp * scale,
+                            cy + sin(ang) * 16f * dp * scale
                         )
                     )
                 }
@@ -871,7 +1143,7 @@ private fun DrawScope.drawAliParticle(
         "yang_flame" -> {
             // Royal flame blades rising part-way and breathing.
             val tall = i % 2 == 0
-            val sz = if (tall) 22f + u * 14f else 10f + u * 6f
+            val sz = if (tall) 32f + u * 20f else 17f + u * 11f
             val target = h * (0.12f + s.aux * 0.36f)
             val ease = 0.5f - 0.5f * cos(cyc * PI.toFloat())
             val y = (h + 20f * dp) + (target - h - 20f * dp) * ease
@@ -881,7 +1153,7 @@ private fun DrawScope.drawAliParticle(
             val col = if (i % 3 == 0) b2 else lerp(hot, b1, 0.45f)
             drawGlyphAt(
                 glyph, s.x0 * w + swayX * 0.4f, y,
-                sz * dp * breathe, 0f, 0.42f, col.copy(alpha = a)
+                sz * dp * breathe, 0f, 0.52f, col.copy(alpha = a)
             )
         }
         "ambush_blade" -> {
@@ -898,7 +1170,7 @@ private fun DrawScope.drawAliParticle(
                 val a = peak * envelope(cyc, 0.1f, 0.8f)
                 drawGlyphAt(
                     glyph, x, y, s.size * dp, spin, 1f,
-                    lerp(g1, g2, 0.5f).copy(alpha = a)
+                    lerp(hot, g1, 0.45f).copy(alpha = a)
                 )
             } else {
                 // Werewolf eye pair flashing in the dark.
@@ -911,11 +1183,11 @@ private fun DrawScope.drawAliParticle(
                 val cx = (0.12f + 0.76f * s.x0) * w
                 val cy = (0.1f + 0.8f * s.y0) * h
                 for (side in 0 until 2) {
-                    val ex = cx + (if (side == 0) -7f else 7f) * dp
+                    val ex = cx + (if (side == 0) -10f else 10f) * dp
                     drawOval(
                         b2.copy(alpha = a),
-                        topLeft = Offset(ex - 3.5f * dp, cy - 1.6f * dp),
-                        size = Size(7f * dp, 3.2f * dp)
+                        topLeft = Offset(ex - 5f * dp, cy - 2.3f * dp),
+                        size = Size(10f * dp, 4.6f * dp)
                     )
                 }
             }
@@ -969,7 +1241,7 @@ private fun DrawScope.drawAliParticle(
                 }
                 else -> {
                     // Royal sun spark, spinning and twinkling in place.
-                    val tw = 0.2f + 0.7f *
+                    val tw = 0.4f + 0.6f *
                         sinePulse(t, s.twinkleDur * 1.8f, s.swayPhase)
                     val spin = 360f * ((t + s.t0) / s.dur % 1f)
                     val col = if (i % 2 == 0) lerp(hot, b1, 0.5f) else b2
@@ -987,14 +1259,14 @@ private fun DrawScope.drawAliParticle(
                 val c = cycleOf(s, t, dur)
                 val r = 50f * dp * (0.35f + 1.85f * c)
                 val a = peak * envelope(c, 0.18f, 0.7f) *
-                    (0.65f - 0.3f * c) / 0.9f
+                    (0.9f - 0.35f * c) / 0.9f
                 val col = if (i % 2 == 0) b1 else b2
                 val spin = (if (i % 2 == 0) 180f else -180f) *
                     ((t + s.t0) / (dur * 2f) % 1f)
                 drawRing(
                     (0.18f + 0.64f * s.x0) * w,
                     (0.15f + 0.7f * s.y0) * h,
-                    r, col.copy(alpha = a), 1.4f * dp,
+                    r, col.copy(alpha = a), 2.1f * dp,
                     dashed = true, dashPhaseDeg = spin
                 )
             } else {
@@ -1005,7 +1277,7 @@ private fun DrawScope.drawAliParticle(
                     cyc < 0.82f -> 9f * dp
                     else -> 0f
                 }
-                val tw = 0.18f + 0.72f *
+                val tw = 0.4f + 0.6f *
                     sinePulse(t, s.twinkleDur * 1.4f, s.swayPhase)
                 val col = if (i % 3 == 0) b2 else b1
                 drawGlyphAt(
@@ -1050,7 +1322,7 @@ private fun DrawScope.drawAliParticle(
                         b2.copy(alpha = a * (0.25f + 0.75f * f0)),
                         Offset(x + len * f0, y),
                         Offset(x + len * f1, y),
-                        strokeWidth = (1.6f + u * 1.2f) * dp,
+                        strokeWidth = (2.5f + u * 1.7f) * dp,
                         cap = StrokeCap.Round
                     )
                 }
@@ -1059,7 +1331,7 @@ private fun DrawScope.drawAliParticle(
         "ribbon_swirl" -> {
             // Silk ribbons (2/3) and stitching stars (1/3) falling.
             val isRibbon = i % 3 != 0
-            val sz = if (isRibbon) s.size else 7f + u * 5f
+            val sz = if (isRibbon) s.size else 12f + u * 8f
             val tilt = -32f + 64f *
                 sinePulse(t, 2.2f + s.aux * 1.8f, s.swayPhase)
             val col = if (i % 2 == 0) lerp(g1, b1, 0.5f)
@@ -1097,7 +1369,7 @@ private fun DrawScope.drawAliParticle(
                     extraGlyph,
                     (0.2f + 0.6f * s.x0) * w,
                     h * (0.25f + s.y0 * 0.47f),
-                    54f * dp * scale, (s.aux2 - 0.5f) * 50f, 1f,
+                    74f * dp * scale, (s.aux2 - 0.5f) * 50f, 1f,
                     b1.copy(alpha = a)
                 )
             }
@@ -1108,7 +1380,7 @@ private fun DrawScope.drawAliParticle(
                 ((t + s.t0) / s.dur % 1f)
             val floatY = -18f * dp + 36f * dp *
                 sinePulse(t, 3.5f + s.aux * 2.7f, s.swayPhase)
-            val pulse = 0.24f + (peak - 0.24f) *
+            val pulse = 0.42f + (peak - 0.42f) *
                 sinePulse(t, 2.6f + s.aux2 * 2.4f, s.swayPhase)
             val col = when (i % 3) {
                 0 -> g1
@@ -1143,7 +1415,7 @@ private fun DrawScope.drawAliParticle(
             val dx = cos(rad) * len / 2f
             val dy = sin(rad) * len / 2f
             val col = if (i % 2 == 0) hot else b1
-            val thick = (if (i % 2 == 0) 3.2f else 2.2f) * dp *
+            val thick = (if (i % 2 == 0) 4.8f else 3.4f) * dp *
                 if (cyc < 0.2f) 1f + 1.4f * (1f - cyc / 0.2f) else 1f
             for (seg in 0 until 3) {
                 val f0 = seg / 3f
@@ -1177,7 +1449,7 @@ private fun DrawScope.drawAliParticle(
                 val r = (110f + idx * 45f) * dp * breathe
                 drawRing(
                     w / 2f, -r * 0.16f, r,
-                    b2.copy(alpha = peak * 0.31f), 1.2f * dp
+                    b2.copy(alpha = peak * 0.48f), 1.8f * dp
                 )
             }
         }
@@ -1203,7 +1475,7 @@ private fun DrawScope.drawAliParticle(
                 drawGlyphAt(
                     glyph, cx, h - sz * 0.35f + creep,
                     sz * 1.15f, curl, 0.87f,
-                    b1.copy(alpha = pulse * 0.18f)
+                    b1.copy(alpha = pulse * 0.38f)
                 )
             } else {
                 // Amethyst mist wisp rising part-way.
@@ -1211,17 +1483,12 @@ private fun DrawScope.drawAliParticle(
                 val c = cycleOf(s, t, dur)
                 val target = h * (0.15f + s.aux2 * 0.45f)
                 val y = (h + 20f * dp) + (target - h - 20f * dp) * c
-                val sz = (18f + u * 16f) * dp
-                val a = peak * 0.64f * envelope(c, 0.2f, 0.6f)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        0f to b1.copy(alpha = a),
-                        1f to b2.copy(alpha = 0f),
-                        center = Offset(s.x0 * w + swayX, y),
-                        radius = sz / 2f
-                    ),
-                    radius = sz / 2f,
-                    center = Offset(s.x0 * w + swayX, y)
+                val sz = (27f + u * 23f) * dp
+                val a = peak * 0.8f * envelope(c, 0.2f, 0.6f)
+                drawUnitRadial(
+                    brush = glows.mist,
+                    cx = s.x0 * w + swayX, cy = y,
+                    radius = sz / 2f, alpha = a
                 )
             }
         }
@@ -1247,7 +1514,7 @@ private fun DrawScope.drawAliParticle(
                 path.lineTo(ex - halfBot, ey)
                 path.close()
                 val col = if (fromLeft) b1 else g1
-                drawPath(path, col.copy(alpha = peak * 0.16f))
+                drawPath(path, col.copy(alpha = peak * 0.24f))
             } else {
                 // Silk fan falling and rocking.
                 val rock = -22f + 44f *
@@ -1266,27 +1533,26 @@ private fun DrawScope.drawAliParticle(
                 // White fox-scarf mist wisp drifting sideways.
                 val dur = 14f + s.aux * 10f
                 val c = cycleOf(s, t, dur)
-                val sz = (20f + u * 18f) * dp
+                val sz = (29f + u * 25f) * dp
                 val x = -60f * dp + c * (w + 120f * dp)
                 val bob = -14f * dp + 28f * dp *
                     sinePulse(t, 3.5f + s.aux2 * 2.7f, s.swayPhase)
                 val y = (0.12f + 0.76f * s.y0) * h + bob
-                val a = peak * 0.61f * envelope(c, 0.22f, 0.78f)
-                val col = if (light) b1 else Color.White
-                drawOval(
-                    brush = Brush.radialGradient(
-                        0f to col.copy(alpha = a * 0.6f),
-                        1f to b2.copy(alpha = 0f),
-                        center = Offset(x, y),
-                        radius = sz * 0.7f
-                    ),
-                    topLeft = Offset(x - sz * 0.7f, y - sz * 0.425f),
-                    size = Size(sz * 1.4f, sz * 0.85f)
+                val a = peak * 0.78f * envelope(c, 0.22f, 0.78f)
+                // Unit-space oval: old px oval / old gradient
+                // radius (sz * 0.7); brush start alpha 0.6 is
+                // baked in, draw alpha carries `a`.
+                drawUnitRadialOval(
+                    brush = glows.foxMist,
+                    cx = x, cy = y, scale = sz * 0.7f,
+                    topLeft = Offset(-1f, -0.425f / 0.7f),
+                    size = Size(2f, 0.85f / 0.7f),
+                    alpha = a
                 )
             } else {
                 // Kararagi star falling, spinning, twinkling.
                 val spin = 360f * ((t + s.t0) / (8f + s.aux * 6f) % 1f)
-                val tw = 0.31f + 0.69f *
+                val tw = 0.45f + 0.55f *
                     sinePulse(t, s.twinkleDur * 1.8f, s.swayPhase)
                 val col = when (i % 3) {
                     0 -> lerp(hot, g2, 0.5f)
@@ -1314,22 +1580,22 @@ private fun DrawScope.drawAliParticle(
                 val cx = (0.15f + 0.7f * s.x0) * w
                 val cy = (0.12f + 0.76f * s.y0) * h
                 for (side in 0 until 2) {
-                    val ex = cx + (if (side == 0) -14f else 14f) * dp
-                    drawOval(
-                        brush = Brush.radialGradient(
-                            0f to hot.copy(alpha = a),
-                            1f to b1.copy(alpha = a * 0.35f),
-                            center = Offset(ex, cy),
-                            radius = 9.5f * dp
-                        ),
-                        topLeft = Offset(ex - 7f * dp, cy - 9.5f * dp),
-                        size = Size(14f * dp, 19f * dp)
+                    val ex = cx + (if (side == 0) -18f else 18f) * dp
+                    // Unit-space oval: old px oval / old gradient
+                    // radius (12.5dp); end-stop alpha 0.35 baked
+                    // in, draw alpha carries `a`.
+                    drawUnitRadialOval(
+                        brush = glows.catEye,
+                        cx = ex, cy = cy, scale = 12.5f * dp,
+                        topLeft = Offset(-9f / 12.5f, -1f),
+                        size = Size(18f / 12.5f, 25f / 12.5f),
+                        alpha = a
                     )
                     // Slit pupil.
                     drawOval(
                         Color(0xFF0A0A0A).copy(alpha = a * 0.85f),
-                        topLeft = Offset(ex - 1.1f * dp, cy - 6f * dp),
-                        size = Size(2.2f * dp, 12f * dp)
+                        topLeft = Offset(ex - 1.5f * dp, cy - 8f * dp),
+                        size = Size(3f * dp, 16f * dp)
                     )
                 }
             } else {
@@ -1366,7 +1632,7 @@ private fun DrawScope.drawAliParticle(
                 else lerp(hot, b2, 0.5f)
                 drawGlyphAt(
                     extraGlyph, s.x0 * w + swayX, riseY,
-                    (8f + u * 5f) * dp, rock, 1f,
+                    (13f + u * 8f) * dp, rock, 1f,
                     col.copy(alpha = peak * envelope(cyc, 0.18f, 0.82f))
                 )
             }
@@ -1379,7 +1645,7 @@ private fun DrawScope.drawAliParticle(
                     ((t + s.t0) / (36f + i * 14f) % 1f)
                 drawRing(
                     w - d * 0.22f, h - d * 0.22f, d / 2f,
-                    g2.copy(alpha = peak * 0.4f), 1.1f * dp,
+                    g2.copy(alpha = peak * 0.58f), 1.7f * dp,
                     dashed = true, dashPhaseDeg = spin
                 )
             } else {
@@ -1412,7 +1678,7 @@ private fun DrawScope.drawAliParticle(
                         g2.copy(alpha = peak * (0.25f + 0.75f * f0)),
                         Offset(x + dx * f0, y + dy * f0),
                         Offset(x + dx * f1, y + dy * f1),
-                        strokeWidth = 1.6f * dp,
+                        strokeWidth = 2.5f * dp,
                         cap = StrokeCap.Round
                     )
                 }
@@ -1422,7 +1688,7 @@ private fun DrawScope.drawAliParticle(
                 else lerp(g2, g1, 0.5f)
                 drawGlyphAt(
                     extraGlyph, s.x0 * w + swayX, fallY,
-                    (12f + u * 8f) * dp, 0f, 1f,
+                    (19f + u * 13f) * dp, 0f, 1f,
                     col.copy(alpha = peak * envelope(cyc, 0.18f, 0.82f))
                 )
             }
@@ -1443,8 +1709,8 @@ private fun DrawScope.drawAliParticle(
                 "crab_stapler", "noir_deception", "shadow_eclipse" -> g2
                 else -> g1
             }
-            val col = if (i % 3 == 0) lerp(cB, b1, 0.5f)
-            else lerp(hot, b1, 0.45f)
+            val col = if (i % 3 == 0) lerp(cB, hot, 0.45f)
+            else lerp(hot, b1, 0.35f)
             drawGlyphAt(
                 glyph, s.x0 * w + swayX,
                 if (p.rising) riseY else fallY,

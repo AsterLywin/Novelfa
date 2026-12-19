@@ -80,8 +80,11 @@ import com.novelfa.reader.theme.CharacterSheet
 import com.novelfa.reader.theme.FontPickerDialog
 import com.novelfa.reader.theme.FontSelectDialog
 import com.novelfa.reader.data.PrefsStoreRankPrefs
+import com.novelfa.reader.data.ReaderExtrasStore
 import com.novelfa.reader.NovelfaApplication
+import com.novelfa.reader.domain.ProgressionSnapshot
 import com.novelfa.reader.domain.RankService
+import com.novelfa.reader.domain.prestigeFor
 import com.novelfa.reader.theme.RanksDialog
 import com.novelfa.reader.theme.EternityMarkIcon
 import com.novelfa.reader.theme.RankIcon
@@ -1204,8 +1207,20 @@ private fun PinSection(viewModel: SettingsViewModel, notify: (String) -> Unit) {
 private fun RankSection(viewModel: SettingsViewModel) {
     var summary by remember { mutableStateOf<XpProgressSummary?>(null) }
     var showRanks by remember { mutableStateOf(false) }
+    // Read-only progression snapshot for the ranks dialog's
+    // quest/achievement sections: looking at settings never
+    // claims or pays anything (that is the home refresh's job).
+    var progression by remember { mutableStateOf<ProgressionSnapshot?>(null) }
+    val context = LocalContext.current
     LaunchedEffect(Unit) {
         summary = viewModel.xpProgress()
+        progression = runCatching {
+            RankHook.progressionSnapshot(
+                viewModel.repo, viewModel.rankPrefs, viewModel.prefs,
+                ReaderExtrasStore(context.applicationContext),
+                viewModel.prefs.getFinishedBooksRestored()
+            )
+        }.getOrNull()
     }
     val lang by viewModel.lang.collectAsState(initial = "fa")
     val isEnglishUi = lang.startsWith("en")
@@ -1226,11 +1241,16 @@ private fun RankSection(viewModel: SettingsViewModel) {
             // rankIconBaselineModifier) — centring on the tall
             // Vazirmatn text node left the icon below the name.
             Row {
+                // Evolved emblem: glow/aura by the title's stars,
+                // prestige frame by frame tier (same as the ranks
+                // dialog header).
                 RankIcon(
                     rankIndex = level.titleIndex,
                     size = 28.dp,
                     earned = true,
-                    modifier = rankIconBaselineModifier(22.sp)
+                    modifier = rankIconBaselineModifier(22.sp),
+                    evolutionStars = level.stars,
+                    prestigeTier = prestigeFor(s.totalXp).frameTier
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
@@ -1263,6 +1283,26 @@ private fun RankSection(viewModel: SettingsViewModel) {
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = stringResource(R.string.xp_title_of, level.titleIndex + 1).localizedDigits(rememberPersianUi()),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            // Prestige badge under the title count: frame-tier
+            // name + mark level, XP to the next mark.
+            val prestige = prestigeFor(s.totalXp)
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = stringResource(
+                    R.string.prestige_label,
+                    prestige.displayName(isEnglishUi), prestige.level
+                ).localizedDigits(rememberPersianUi()),
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = stringResource(
+                    R.string.prestige_next, prestige.xpToNextPrestige
+                ).localizedDigits(rememberPersianUi()),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1361,7 +1401,8 @@ private fun RankSection(viewModel: SettingsViewModel) {
                 RanksDialog(
                     totalXp = s.totalXp,
                     isEnglishUi = isEnglishUi,
-                    onDismiss = { showRanks = false }
+                    onDismiss = { showRanks = false },
+                    progression = progression
                 )
             }
         }

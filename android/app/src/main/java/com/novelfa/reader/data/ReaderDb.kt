@@ -5,7 +5,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [BookEntity::class], version = 7, exportSchema = true)
+@Database(entities = [BookEntity::class], version = 8, exportSchema = true)
 abstract class ReaderDb : RoomDatabase() {
     abstract fun bookDao(): BookDao
 }
@@ -92,5 +92,16 @@ val MIGRATION_6_7: Migration = object : Migration(6, 7) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE books ADD COLUMN bundleCount INTEGER NOT NULL DEFAULT 0")
         db.execSQL("ALTER TABLE books ADD COLUMN bundleProgress INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+/**
+ * 7 → 8: adds the nullable `pinnedAt` column (pin-to-top epoch
+ * millis). Nullable, so every existing row migrates as unpinned
+ * and keeps exactly the order it had.
+ */
+val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE books ADD COLUMN pinnedAt INTEGER")
     }
 }

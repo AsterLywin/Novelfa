@@ -18,34 +18,45 @@ class XpRankTest {
     fun titles_thresholds() {
         assertEquals(0, XpRank.levelFor(0).titleIndex)
         assertEquals(1, XpRank.levelFor(0).stars)
-        assertEquals(1, XpRank.levelFor(25).titleIndex)
-        assertEquals(2, XpRank.levelFor(100).titleIndex)
-        assertEquals(6, XpRank.levelFor(3000).titleIndex)
-        assertEquals("غرق‌شده در دنیاها", XpRank.levelFor(3000).title.nameFa)
-        assertEquals(10, XpRank.levelFor(18000).titleIndex)
-        assertEquals(11, XpRank.levelFor(27000).titleIndex)
+        assertEquals(1, XpRank.levelFor(50).titleIndex)
+        assertEquals(2, XpRank.levelFor(150).titleIndex)
+        assertEquals(6, XpRank.levelFor(3500).titleIndex)
+        assertEquals("غرق‌شده در دنیاها", XpRank.levelFor(3500).title.nameFa)
+        assertEquals(11, XpRank.levelFor(23000).titleIndex)
+        assertEquals(12, XpRank.levelFor(29000).titleIndex)
+        assertEquals("خدای کتابخانه", XpRank.levelFor(29000).title.nameFa)
+        assertEquals(13, XpRank.levelFor(35000).titleIndex)
+        assertEquals(14, XpRank.levelFor(40000).titleIndex)
+        assertEquals(15, XpRank.Titles.size)
     }
 
     @Test
     fun stars_onePerTwentyPercent() {
-        // Title 5 (1500..3000): 0% -> 1 star, 40% -> 3, 80% -> 5.
-        assertEquals(1, XpRank.levelFor(1500).stars)
-        assertEquals(3, XpRank.levelFor(2100).stars)
-        assertEquals(5, XpRank.levelFor(2700).stars)
-        assertEquals("کتابدار ★★★☆☆", XpRank.levelFor(2100).displayName(false))
+        // Title 5 (2000..3500): 0% -> 1 star, 40% -> 3, 80% -> 5.
+        assertEquals(1, XpRank.levelFor(2000).stars)
+        assertEquals(3, XpRank.levelFor(2600).stars)
+        assertEquals(5, XpRank.levelFor(3200).stars)
+        assertEquals("کتابدار ★★★☆☆", XpRank.levelFor(2600).displayName(false))
+        // Last title stars land on xpForStep thresholds exactly.
+        assertEquals(1, XpRank.levelFor(40000).stars)
+        assertEquals(2, XpRank.levelFor(42500).stars)
+        assertEquals(3, XpRank.levelFor(45000).stars)
+        assertEquals(4, XpRank.levelFor(47500).stars)
+        assertEquals(50000, XpRank.xpForStep(14, 5))
     }
 
     @Test
     fun prestige_marksNeverEnd() {
-        assertEquals(0, XpRank.levelFor(27000).eternityMarks)
-        assertEquals(0, XpRank.levelFor(36999).eternityMarks)
-        assertEquals(1, XpRank.levelFor(37000).eternityMarks)
-        assertEquals(2, XpRank.levelFor(47000).eternityMarks)
-        assertEquals(10, XpRank.levelFor(127000).eternityMarks)
-        assertEquals(11, XpRank.levelFor(137000).eternityMarks)
+        assertEquals(0, XpRank.levelFor(50000).eternityMarks)
+        assertEquals(0, XpRank.levelFor(59999).eternityMarks)
+        assertEquals(1, XpRank.levelFor(60000).eternityMarks)
+        assertEquals(2, XpRank.levelFor(70000).eternityMarks)
+        assertEquals(10, XpRank.levelFor(150000).eternityMarks)
+        assertEquals(11, XpRank.levelFor(160000).eternityMarks)
         // 11+ reuse the 10th design.
-        assertEquals("خورشید ابدیتِ جهان‌ها", XpRank.levelFor(137000).mark!!.nameFa)
-        assertEquals(5, XpRank.levelFor(37000).stars)
+        assertEquals("خورشید ابدیتِ جهان‌ها", XpRank.levelFor(160000).mark!!.nameFa)
+        assertEquals(5, XpRank.levelFor(60000).stars)
+        assertEquals(14, XpRank.levelFor(60000).titleIndex)
     }
 
     @Test

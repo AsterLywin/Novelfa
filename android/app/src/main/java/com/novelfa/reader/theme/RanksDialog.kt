@@ -1,8 +1,17 @@
 package com.novelfa.reader.theme
+import com.novelfa.reader.domain.AchievementDef
+import com.novelfa.reader.domain.Achievements
 import com.novelfa.reader.domain.EternityMark
 import com.novelfa.reader.domain.CharacterThemes
+import com.novelfa.reader.domain.ProgressionSnapshot
+import com.novelfa.reader.domain.QuestDef
+import com.novelfa.reader.domain.QuestPeriod
+import com.novelfa.reader.domain.Quests
 import com.novelfa.reader.domain.XpTitle
 import com.novelfa.reader.domain.XpLevel
+import com.novelfa.reader.domain.localizedDigits
+import com.novelfa.reader.domain.prestigeFor
+import com.novelfa.reader.domain.rememberPersianUi
 
 import androidx.compose.foundation.layout.Column
 import com.novelfa.reader.domain.XpRank
@@ -35,33 +44,78 @@ import androidx.compose.ui.unit.sp
 import com.novelfa.reader.R
 
 /**
- * Full ranks overview: all 12 titles with their XP thresholds and stars,
- * then the 10 eternity marks. States per row: achieved (threshold shown),
- * current (progress bar + XP to the next step), locked (XP required).
- * Opened from the home rank badge and from the settings Progress card.
- * Pure function of [totalXp] — no store access, so it always matches the
- * level the header and the settings card show.
+ * Full ranks overview: prestige badge + the evolved current-title
+ * emblem at the top, all 15 titles with their XP thresholds and
+ * stars, the 10 eternity marks, then (when [progression] is
+ * supplied) the daily/weekly quests and the achievements.
+ * States per title row: achieved (threshold shown), current
+ * (progress bar + XP to the next step), locked (XP required).
+ * Opened from the home rank badge and from the settings Progress
+ * card. Pure function of [totalXp] + [progression] — no store
+ * access, so it always matches the level the header and the
+ * settings card show. [progression] defaults to null so existing
+ * callers compile unchanged (they just get no quest/achievement
+ * sections until they pass a snapshot).
  */
 @Composable
-fun RanksDialog(totalXp: Int, isEnglishUi: Boolean, onDismiss: () -> Unit) {
+fun RanksDialog(
+    totalXp: Int,
+    isEnglishUi: Boolean,
+    onDismiss: () -> Unit,
+    progression: ProgressionSnapshot? = null
+) {
     val level = remember(totalXp) { XpRank.levelFor(totalXp) }
+    val prestige = remember(totalXp) { prestigeFor(totalXp) }
+    val persian = rememberPersianUi()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ranks_title)) },
         text = {
             Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Current title's emblem, evolved: glow/aura by
+                    // its stars, prestige frame by frame tier.
+                    RankIcon(
+                        rankIndex = level.titleIndex, size = 52.dp, earned = true,
+                        evolutionStars = level.stars,
+                        prestigeTier = prestige.frameTier
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = level.icon + " " + level.title.displayName(isEnglishUi),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        StarRow(fill = level.starFill, starSize = 18.dp)
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = level.icon + " " + level.title.displayName(isEnglishUi),
-                    style = MaterialTheme.typography.titleLarge,
+                    text = stringResource(R.string.xp_total_label, totalXp)
+                        .localizedDigits(persian),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                // Prestige badge: frame-tier name + mark level, and
+                // the XP still needed for the next mark.
+                Text(
+                    text = stringResource(
+                        R.string.prestige_label,
+                        prestige.displayName(isEnglishUi), prestige.level
+                    ).localizedDigits(persian),
+                    style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                StarRow(fill = level.starFill, starSize = 18.dp)
-                Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = stringResource(R.string.xp_total_label, totalXp),
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = stringResource(
+                        R.string.prestige_next, prestige.xpToNextPrestige
+                    ).localizedDigits(persian),
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(12.dp))
@@ -80,6 +134,48 @@ fun RanksDialog(totalXp: Int, isEnglishUi: Boolean, onDismiss: () -> Unit) {
                     }
                     items(XpRank.EternityMarks) { mark ->
                         RankMarkRow(mark = mark, level = level, isEnglishUi = isEnglishUi)
+                    }
+                    if (progression != null) {
+                        item {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Text(
+                                text = stringResource(R.string.quests_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(R.string.quests_daily),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        items(Quests.All.filter { it.period == QuestPeriod.DAILY }) { quest ->
+                            QuestRow(quest, progression, isEnglishUi, persian)
+                        }
+                        item {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = stringResource(R.string.quests_weekly),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        items(Quests.All.filter { it.period == QuestPeriod.WEEKLY }) { quest ->
+                            QuestRow(quest, progression, isEnglishUi, persian)
+                        }
+                        item {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Text(
+                                text = stringResource(R.string.achievements_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                        }
+                        items(Achievements.All) { def ->
+                            AchievementRow(def, progression, isEnglishUi, persian)
+                        }
                     }
                 }
             }
@@ -293,6 +389,156 @@ private fun RankMarkRow(mark: EternityMark, level: XpLevel, isEnglishUi: Boolean
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+    }
+}
+
+/**
+ * One quest: name, progress/target + reward, a progress bar, and
+ * the claimed check once this period's reward is recorded.
+ */
+@Composable
+private fun QuestRow(
+    quest: QuestDef,
+    progression: ProgressionSnapshot,
+    isEnglishUi: Boolean,
+    persian: Boolean
+) {
+    val progress = progression.progressFor(quest)
+    val claimed = progression.isClaimed(quest)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp)
+    ) {
+        Row {
+            Text(
+                text = quest.displayName(isEnglishUi),
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (claimed) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                modifier = Modifier.weight(1f)
+            )
+            if (claimed) {
+                Text(
+                    text = stringResource(R.string.quest_claimed),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        LinearProgressIndicator(
+            progress = {
+                if (quest.target <= 0) 1f
+                else (progress.toFloat() / quest.target).coerceIn(0f, 1f)
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = stringResource(
+                R.string.quest_progress,
+                minOf(progress, quest.target), quest.target, quest.rewardXp
+            ).localizedDigits(persian),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+/**
+ * One achievement: name + description, tier progress towards the
+ * next threshold (or the complete check), and a bar. A hidden
+ * achievement stays masked — name AND description, since the
+ * description states the secret target — until its first tier is
+ * unlocked; its progress numbers are masked with it.
+ */
+@Composable
+private fun AchievementRow(
+    def: AchievementDef,
+    progression: ProgressionSnapshot,
+    isEnglishUi: Boolean,
+    persian: Boolean
+) {
+    val unlockedTiers = def.tiers.indices.count {
+        "${def.id}:$it" in progression.unlockedAchievements
+    }
+    val masked = def.hidden && unlockedTiers == 0
+    val value = Achievements.valueFor(def.metric, progression.stats)
+    val complete = unlockedTiers >= def.tiers.size
+    // Next threshold still ahead; when complete, the last tier.
+    val nextTier = def.tiers.indices.firstOrNull { value < def.tiers[it] }
+        ?: def.tiers.lastIndex
+    val nextThreshold = def.tiers[nextTier]
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp)
+    ) {
+        Row {
+            Text(
+                text = if (masked) {
+                    stringResource(R.string.achievement_hidden_name)
+                } else {
+                    def.displayName(isEnglishUi)
+                },
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (unlockedTiers == 0) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                modifier = Modifier.weight(1f)
+            )
+            if (complete && !masked) {
+                Text(
+                    text = stringResource(R.string.achievement_complete),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = if (masked) {
+                stringResource(R.string.achievement_hidden_desc)
+            } else {
+                def.displayDesc(isEnglishUi)
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (!masked) {
+            Spacer(modifier = Modifier.height(4.dp))
+            LinearProgressIndicator(
+                progress = {
+                    if (nextThreshold <= 0) 1f
+                    else (value.toFloat() / nextThreshold).coerceIn(0f, 1f)
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = stringResource(
+                    R.string.achievement_tier_progress,
+                    minOf(unlockedTiers + 1, def.tiers.size), def.tiers.size,
+                    minOf(value, nextThreshold), nextThreshold
+                ).localizedDigits(persian),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

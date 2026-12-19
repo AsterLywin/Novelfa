@@ -169,6 +169,8 @@ import com.novelfa.reader.data.sha256OfFile
 import com.novelfa.reader.theme.AppIcon
 import com.novelfa.reader.theme.AppIconKind
 import com.novelfa.reader.data.PrefsStoreRankPrefs
+import com.novelfa.reader.domain.ProgressionStore
+import com.novelfa.reader.domain.ReadingStats
 import com.novelfa.reader.domain.XpContentKeyResolver
 import com.novelfa.reader.domain.XpSessionTracker
 import com.novelfa.reader.domain.XpStore
@@ -2245,10 +2247,20 @@ internal fun NativeImageBookViewer(
         val t = text.trim()
         if (t.isEmpty() || end <= start) return
         scope.launch {
-            extras.addQuote(
+            // Daily-quote quest counter: only a genuinely new quote
+            // in a non-private book counts (same privacy rule as XP
+            // credits; awaitLoaded guards the counter RMW).
+            val added = extras.addQuote(
                 book.id,
                 TextQuote(page, start, end, t, System.currentTimeMillis())
             )
+            if (added && !book.isPrivate) {
+                rankPrefs.awaitLoaded()
+                ProgressionStore(rankPrefs).bumpCounter(
+                    ProgressionStore.COUNTER_QUOTES,
+                    ReadingStats.dateKey(java.util.Calendar.getInstance())
+                )
+            }
             snackbar.showSnackbar(context.getString(R.string.quote_saved))
         }
     }

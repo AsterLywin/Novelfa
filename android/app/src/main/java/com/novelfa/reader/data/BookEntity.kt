@@ -69,7 +69,9 @@ data class BookEntity(
      *  See domain Book.bundleCount. */
     val bundleCount: Int = 0,
     /** Aggregate bundle progress 0..100 (mean of inner percents). */
-    val bundleProgress: Int = 0
+    val bundleProgress: Int = 0,
+    /** Pin-to-top epoch millis; null = not pinned (see domain Book). */
+    val pinnedAt: Long? = null
 )
 
 /**

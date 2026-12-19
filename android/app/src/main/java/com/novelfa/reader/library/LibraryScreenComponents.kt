@@ -1180,6 +1180,31 @@ fun BookCard(
                         AppIcon(AppIconKind.Warning, tint = MaterialTheme.colorScheme.error, size = 16.dp)
                     }
                 }
+                if (book.pinnedAt != null) {
+                    // Pin badge mirrors the favorite heart (accent
+                    // circle, white glyph) on the opposite corner;
+                    // nudged down when the missing-file warning
+                    // already owns that corner.
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(
+                                start = 6.dp,
+                                top = if (missingFile) 30.dp else 6.dp
+                            )
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AppIcon(
+                            AppIconKind.Pin,
+                            tint = Color.White,
+                            size = 16.dp,
+                            filled = true
+                        )
+                    }
+                }
                 if (selected) {
                     Box(
                         modifier = Modifier
@@ -1374,6 +1399,9 @@ internal fun BookRow(
             if (missingFile) {
                 AppIcon(AppIconKind.Warning, tint = MaterialTheme.colorScheme.error, size = 15.dp, modifier = Modifier.padding(end = 4.dp))
             }
+            if (book.pinnedAt != null) {
+                AppIcon(AppIconKind.Pin, tint = MaterialTheme.colorScheme.primary, size = 15.dp, filled = true, modifier = Modifier.padding(end = 4.dp))
+            }
             if (book.isFavorite) {
                 AppIcon(AppIconKind.Heart, tint = MaterialTheme.colorScheme.primary, size = 15.dp, filled = true, modifier = Modifier.padding(end = 4.dp))
             }
@@ -1394,6 +1422,7 @@ internal fun BookMenuDialog(
     useFileNameTitle: Boolean = false,
     onDismiss: () -> Unit,
     onFavorite: () -> Unit,
+    onPin: () -> Unit = {},
     onCollection: () -> Unit,
     onPrivate: () -> Unit,
     onReset: () -> Unit,
@@ -1416,6 +1445,19 @@ internal fun BookMenuDialog(
                     Text(
                         if (book.isFavorite) stringResource(R.string.remove_from_favorites)
                         else stringResource(R.string.favorites_2)
+                    )
+                }
+                TextButton(onClick = onPin) {
+                    AppIcon(
+                        AppIconKind.Pin,
+                        tint = MaterialTheme.colorScheme.primary,
+                        size = 16.dp,
+                        filled = book.pinnedAt != null,
+                        modifier = Modifier.padding(end = 8.dp)
+                    )
+                    Text(
+                        if (book.pinnedAt != null) stringResource(R.string.unpin_book)
+                        else stringResource(R.string.pin_book)
                     )
                 }
                 TextButton(onClick = onCollection) {

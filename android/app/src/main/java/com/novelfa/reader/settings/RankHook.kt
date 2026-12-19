@@ -3,21 +3,35 @@ package com.novelfa.reader.settings
 import com.novelfa.reader.data.BookRepository
 import com.novelfa.reader.data.DiagLog
 import com.novelfa.reader.data.PrefsStore
+import com.novelfa.reader.data.ReaderExtrasStore
 import com.novelfa.reader.domain.isCompleted
 import com.novelfa.reader.data.sha256OfFile
+import com.novelfa.reader.domain.Achievements
 import com.novelfa.reader.domain.Book
 import com.novelfa.reader.domain.CelebrationTier
 import com.novelfa.reader.domain.CharacterTheme
 import com.novelfa.reader.domain.CharacterThemes
+import com.novelfa.reader.domain.ProgressionSnapshot
+import com.novelfa.reader.domain.ProgressionStats
+import com.novelfa.reader.domain.ProgressionStore
+import com.novelfa.reader.domain.QuestDef
+import com.novelfa.reader.domain.QuestMetric
+import com.novelfa.reader.domain.QuestPeriod
+import com.novelfa.reader.domain.Quests
 import com.novelfa.reader.domain.RankPrefs
 import com.novelfa.reader.domain.RankService
+import com.novelfa.reader.domain.ReadingStats
+import com.novelfa.reader.domain.Unlock
 import com.novelfa.reader.domain.XpLedger
 import com.novelfa.reader.domain.XpLevel
 import com.novelfa.reader.domain.XpRank
 import com.novelfa.reader.domain.XpStore
 import java.io.File
+import java.util.Calendar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** A rank-up that unlocked fresh character themes (WPF CheckRankUp parity). */
@@ -46,6 +60,26 @@ object RankHook {
      * re-import instead of an unbounded hash pass.
      */
     private const val MAX_HASH_BYTES = 500L * 1024 * 1024
+
+    /**
+     * Serializes [refreshProgression]: the home screen refreshes
+     * twice (tab + resume) and the two runs used to race — both
+     * evaluated against the same pre-record snapshot and both
+     * could list the same unlocks/claims in their celebration.
+     * Recording itself is atomic (ProgressionStore returns only
+     * the ids that call newly recorded), and this mutex makes the
+     * second run evaluate against the first run's recorded state.
+     */
+    private val progressionMutex = Mutex()
+
+    /**
+     * In-flight guard for [refreshXpRank]: a concurrent duplicate
+     * call returns null instead of a second copy of the same
+     * pending celebration (the winner's dialog is already on its
+     * way). Sequential calls before acknowledgement still return
+     * the pending celebration, as before.
+     */
+    private val xpRefreshMutex = Mutex()
 
     /** Await the DataStore preload (a no-op for plain in-memory
      * RankPrefs — see the interface default). */
@@ -331,6 +365,20 @@ object RankHook {
         floor: Int = 0,
         prefs: PrefsStore? = null
     ): XpRankUp? {
+        if (!xpRefreshMutex.tryLock()) return null
+        try {
+            return refreshXpRankLocked(repo, rankPrefs, floor, prefs)
+        } finally {
+            xpRefreshMutex.unlock()
+        }
+    }
+
+    private suspend fun refreshXpRankLocked(
+        repo: BookRepository,
+        rankPrefs: RankPrefs,
+        floor: Int,
+        prefs: PrefsStore?
+    ): XpRankUp? {
         rankPrefs.awaitLoaded()
         migrateXpIfNeeded(repo, rankPrefs, floor)
         recomputeXpIfNeeded(repo, rankPrefs, prefs)
@@ -343,18 +391,269 @@ object RankHook {
         // was not already yours via secret/grandfather).
         val service = RankService(rankPrefs)
         service.ensureGrandfathered()
-        val fresh = CharacterThemes.All.filter {
-            val need = XpRank.xpForStep(it.stepTitle, it.stepStar)
-            need > store.celebratedXp && need <= store.totalXp &&
-                !service.isSecretUnlocked(it.id) &&
-                !service.isGrandfathered(it.id)
-        }.sortedBy { it.stepIndex }
+        val fresh = service.freshStarUnlocks(store.celebratedXp, store.totalXp)
         return XpRankUp(
             fromLevel = fromLevel,
             toLevel = toLevel,
             tier = XpRank.celebrationTier(fromLevel, toLevel),
             newThemes = fresh,
             toXp = store.totalXp
+        )
+    }
+
+    // ---- Rank progression: prestige / achievements / quests ----
+    // (domain/RankProgression.kt is the pure engine; this is the
+    // integrator: gather stats, record + pay newly earned rewards,
+    // and keep the bonus inside the anti-cheat floor.)
+
+    /**
+     * What one [refreshProgression] newly paid out, for the home
+     * celebration dialog. Empty lists + 0 XP = nothing new (the
+     * common case); [snapshot] is always the post-refresh state
+     * for the ranks dialog, celebration or not.
+     */
+    data class ProgressionCelebration(
+        val newAchievements: List<Unlock>,
+        val completedQuests: List<QuestDef>,
+        val xpAwarded: Int,
+        val snapshot: ProgressionSnapshot
+    ) {
+        // xpAwarded > 0 is part of the check: the home screen
+        // refreshes twice (tab + resume) and the two runs can
+        // race — the loser may list the same ids with 0 XP paid,
+        // and its empty celebration must not overwrite the
+        // winner's. Every real unlock/claim pays > 0.
+        val hasNews: Boolean
+            get() = xpAwarded > 0 &&
+                (newAchievements.isNotEmpty() || completedQuests.isNotEmpty())
+    }
+
+    /**
+     * Read-only progression snapshot (no recording, no XP): the
+     * settings card and the ranks dialog draw from this, so merely
+     * looking at progress never claims a quest or eats a
+     * celebration. Gathering:
+     * - finished / library size / formats from non-private books
+     *   (finished also floored by the restored-books evidence,
+     *   like the legacy rank; formats = distinct extensions of
+     *   started-or-finished books);
+     * - streak + minutes from the reading history, with the
+     *   lifetime total seeded (monotonic) from the history and
+     *   the accumulated lifetime seconds, so the 90-day prune
+     *   never rewinds the MINUTES achievement;
+     * - quotes/highlights totals from one extras-store scan over
+     *   the non-private ids, on IO;
+     * - quest progress: daily minutes = today, weekly minutes =
+     *   Persian-week (Sat..today) sum, sections/quotes from the
+     *   per-date counters, reading-days = days read this week.
+     *
+     * [history] / [quoteHighlightCounts] / [todayKey] are test
+     * seams: production leaves them null/derived and reads the
+     * real stores.
+     */
+    suspend fun progressionSnapshot(
+        repo: BookRepository,
+        rankPrefs: RankPrefs,
+        prefs: PrefsStore? = null,
+        extras: ReaderExtrasStore? = null,
+        floor: Int = 0,
+        todayKey: String = ReadingStats.dateKey(Calendar.getInstance()),
+        history: Map<String, Int>? = null,
+        quoteHighlightCounts: Pair<Int, Int>? = null
+    ): ProgressionSnapshot {
+        rankPrefs.awaitLoaded()
+        // Clock guard: quest periods are evaluated on the
+        // monotonic max-seen date, never before it, so rewinding
+        // the wall clock cannot re-open claimed periods. The
+        // snapshot carries the effective date as its todayKey.
+        val store0 = ProgressionStore(rankPrefs)
+        @Suppress("NAME_SHADOWING")
+        val todayKey = store0.effectiveToday(todayKey)
+        val books = withContext(Dispatchers.IO) { repo.books().first() }
+        val public = books.filter { !it.isPrivate }
+        val finished = maxOf(public.count { isCompleted(it) }, floor)
+        val formats = public
+            .filter { !it.lastOpenedDate.isNullOrEmpty() }
+            .mapNotNull { book ->
+                val name = book.originalFileName?.takeIf { it.isNotBlank() }
+                    ?: book.filePath.substringAfterLast('/')
+                name.substringAfterLast('.', "")
+                    .lowercase().takeIf { it.isNotEmpty() && it.length <= 8 }
+            }
+            .distinct().size
+        val hist = history ?: prefs?.readingHistory?.first() ?: emptyMap()
+        val store = store0
+        // Seed lifetime minutes from every source that knows more:
+        // the (90-day) history sum and the accumulated lifetime
+        // seconds. Monotonic setter: seeding never rewinds, and
+        // the increment side lives in PrefsStore.addTodayReadSeconds.
+        val historyMinutes = hist.values.sum() / 60
+        val lifetimeSecondsMinutes =
+            ((prefs?.lifetimeReadingSeconds() ?: 0L) / 60L).toInt()
+        val lifetime = store.ensureLifetimeReadingMinutesAtLeast(
+            maxOf(historyMinutes, lifetimeSecondsMinutes)
+        )
+        val (quotes, highlights) = quoteHighlightCounts
+            ?: extras?.let {
+                withContext(Dispatchers.IO) {
+                    it.quoteHighlightCounts(public.map { b -> b.id }.toSet())
+                }
+            }
+            ?: (0 to 0)
+        val weekStart = Quests.periodKey(todayKey, QuestPeriod.WEEKLY)
+        val weekDays = generateSequence(weekStart) { ReadingStats.shiftKey(it, 1) }
+            .takeWhile { it <= todayKey }.toList()
+        val daily = mapOf(
+            QuestMetric.MINUTES to ((hist[todayKey] ?: 0) / 60),
+            QuestMetric.SECTIONS to
+                store.counter(ProgressionStore.COUNTER_SECTIONS, todayKey),
+            QuestMetric.QUOTES to
+                store.counter(ProgressionStore.COUNTER_QUOTES, todayKey),
+            QuestMetric.READING_DAYS to if ((hist[todayKey] ?: 0) > 0) 1 else 0
+        )
+        val weekly = mapOf(
+            QuestMetric.MINUTES to (weekDays.sumOf { hist[it] ?: 0 } / 60),
+            QuestMetric.SECTIONS to
+                store.weeklyCounter(ProgressionStore.COUNTER_SECTIONS, todayKey),
+            QuestMetric.QUOTES to
+                store.weeklyCounter(ProgressionStore.COUNTER_QUOTES, todayKey),
+            QuestMetric.READING_DAYS to weekDays.count { (hist[it] ?: 0) > 0 }
+        )
+        // Hoist the recorded sets once (cached parses, but the
+        // snapshot must be one consistent pair regardless).
+        val unlocked = store.unlockedAchievements
+        val claimed = store.claimedQuests
+        return ProgressionSnapshot(
+            stats = ProgressionStats(
+                finishedBooks = finished,
+                streakDays = ReadingStats.streakDays(hist, todayKey),
+                totalReadingMinutes = lifetime,
+                librarySize = public.size,
+                formatsRead = formats,
+                quotes = quotes,
+                highlights = highlights
+            ),
+            unlockedAchievements = unlocked,
+            claimedQuests = claimed,
+            dailyProgress = daily,
+            weeklyProgress = weekly,
+            todayKey = todayKey
+        )
+    }
+
+    /**
+     * The bonus XP the recorded unlocks/claims are worth in total:
+     * every achievement tier reward plus every quest claim reward
+     * whose period is not in the future (a future-dated claim —
+     * only possible from a forged backup or a clock jump — pays
+     * nothing into the floor until its period actually arrives),
+     * capped at the plausible maximum for the elapsed time.
+     */
+    fun recordedBonusXp(store: ProgressionStore, todayKey: String): Int =
+        // Domain implementation: plausible claims only, future
+        // periods excluded, quest part capped at what the elapsed
+        // time since the quest epoch could have paid.
+        store.recordedBonusXp(todayKey)
+
+    /**
+     * Evaluate achievements + quests on the HOME screen (next to
+     * [refreshXpRank], and BEFORE it, so a bonus that crosses a
+     * star/title boundary celebrates in the same visit): record
+     * the newly reached tiers/claims, pay exactly the newly-paid
+     * XP via [XpStore.awardBonusXp], then re-apply the bonus
+     * floor — total XP is raised to at least ledger-derived +
+     * every recorded bonus — so a ledger recompute (one-time
+     * anti-cheat pass or backup restore) can never erase earned
+     * achievement/quest XP. Migration + recompute run first, for
+     * the same reason: awarding before the one-time recompute
+     * would let it wipe the bonus back to the ledger value.
+     *
+     * Idempotent and safe to call on every home visit/resume:
+     * recording pays each id once, so a repeat call returns an
+     * empty celebration. Returns the newly unlocked achievements
+     * + completed quests for the celebration dialog (no
+     * notifications, no nagging — home only, like XP itself).
+     */
+    suspend fun refreshProgression(
+        repo: BookRepository,
+        rankPrefs: RankPrefs,
+        prefs: PrefsStore? = null,
+        extras: ReaderExtrasStore? = null,
+        floor: Int = 0,
+        todayKey: String = ReadingStats.dateKey(Calendar.getInstance()),
+        history: Map<String, Int>? = null,
+        quoteHighlightCounts: Pair<Int, Int>? = null
+    ): ProgressionCelebration = progressionMutex.withLock {
+        refreshProgressionLocked(
+            repo, rankPrefs, prefs, extras, floor, todayKey, history,
+            quoteHighlightCounts
+        )
+    }
+
+    private suspend fun refreshProgressionLocked(
+        repo: BookRepository,
+        rankPrefs: RankPrefs,
+        prefs: PrefsStore?,
+        extras: ReaderExtrasStore?,
+        floor: Int,
+        todayKey: String,
+        history: Map<String, Int>?,
+        quoteHighlightCounts: Pair<Int, Int>?
+    ): ProgressionCelebration {
+        rankPrefs.awaitLoaded()
+        migrateXpIfNeeded(repo, rankPrefs, floor)
+        recomputeXpIfNeeded(repo, rankPrefs, prefs)
+        val before = progressionSnapshot(
+            repo, rankPrefs, prefs, extras, floor, todayKey, history,
+            quoteHighlightCounts
+        )
+        val store = ProgressionStore(rankPrefs)
+        // Effective (max-seen-clamped) date from the snapshot:
+        // claims are minted for that period, never a rewound one.
+        val effectiveToday = before.todayKey
+        val unlocks = Achievements.evaluate(before.stats, before.unlockedAchievements)
+        val quests = Quests.evaluate(
+            before.dailyProgress, before.weeklyProgress, effectiveToday,
+            before.claimedQuests
+        )
+        // Record first; recording atomically returns only the ids
+        // THIS call newly recorded. Award exactly those ids'
+        // reward and build the celebration lists from the same
+        // returned ids (hoisted into sets for the filters), so a
+        // concurrent refresh can neither double-pay nor duplicate
+        // the celebration.
+        val newUnlockIds = store.recordUnlocks(unlocks.map { it.id }).toSet()
+        val claimIds = quests.map { Quests.claimId(it, effectiveToday) }
+        val newClaimIds = store.recordClaims(claimIds).toSet()
+        val achievementXp = newUnlockIds.sumOf { Achievements.rewardFor(it) ?: 0 }
+        val questXp = newClaimIds.sumOf { Quests.rewardFor(it) ?: 0 }
+        val newAchievements = unlocks.filter { it.id in newUnlockIds }
+        val completedQuests = quests.filterIndexed { i, _ -> claimIds[i] in newClaimIds }
+        val xpStore = XpStore(rankPrefs)
+        val awarded = achievementXp + questXp
+        if (awarded > 0) xpStore.awardBonusXp(awarded)
+        // Bonus-floor sync: after any recompute the total must
+        // still cover ledger-derived XP + all recorded bonuses.
+        xpStore.ensureTotalAtLeast(
+            xpStore.ledger.derivedTotal() + recordedBonusXp(store, effectiveToday)
+        )
+        if (awarded > 0) {
+            DiagLog.w(
+                "NovelfaXp",
+                "progression: +$awarded XP " +
+                    "(${newAchievements.size} achievements, " +
+                    "${completedQuests.size} quests)"
+            )
+        }
+        val after = before.copy(
+            unlockedAchievements = store.unlockedAchievements,
+            claimedQuests = store.claimedQuests
+        )
+        return ProgressionCelebration(
+            newAchievements = newAchievements,
+            completedQuests = completedQuests,
+            xpAwarded = awarded,
+            snapshot = after
         )
     }
 

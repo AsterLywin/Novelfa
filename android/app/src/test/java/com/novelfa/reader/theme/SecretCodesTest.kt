@@ -71,7 +71,10 @@ class SecretCodesTest {
                 "MEDUSA" to "nadeko_medusa",
                 "SODACHI" to "sodachi",
                 "MAYOI" to "mayoi",
-                "KANBARU" to "kanbaru"
+                "KANBARU" to "kanbaru",
+                "ANA" to "anastasia",
+                "NADE" to "nadeko",
+                "NADE" to "nadeko_medusa"
             ),
             CharacterThemes.SecretCodes
         )
@@ -110,48 +113,103 @@ class SecretCodesTest {
 
     @Test
     fun matcher_matchesKnownCodes() {
-        assertEquals("beatrice", CharacterThemes.matchSecretCode("BEAKO")?.second)
-        assertEquals("beatrice", CharacterThemes.matchSecretCode("beako")?.second)
-        assertEquals("beatrice", CharacterThemes.matchSecretCode("xxBEAKO")?.second)
-        assertEquals("emilia", CharacterThemes.matchSecretCode("EMT")?.second)
-        assertEquals("echidna", CharacterThemes.matchSecretCode("xTEA")?.second)
-        assertEquals("tsugi", CharacterThemes.matchSecretCode("TSUGI")?.second)
-        assertEquals("reif", CharacterThemes.matchSecretCode("PEIDE")?.second)
+        assertEquals("beatrice", CharacterThemes.matchSecretCodes("BEAKO")?.second?.first())
+        assertEquals("beatrice", CharacterThemes.matchSecretCodes("beako")?.second?.first())
+        assertEquals("beatrice", CharacterThemes.matchSecretCodes("xxBEAKO")?.second?.first())
+        assertEquals("emilia", CharacterThemes.matchSecretCodes("EMT")?.second?.first())
+        assertEquals("echidna", CharacterThemes.matchSecretCodes("xTEA")?.second?.first())
+        assertEquals("tsugi", CharacterThemes.matchSecretCodes("TSUGI")?.second?.first())
+        assertEquals("reif", CharacterThemes.matchSecretCodes("PEIDE")?.second?.first())
     }
 
     @Test
     fun matcher_matchesNewCodes() {
-        assertEquals("otto", CharacterThemes.matchSecretCode("OTTO")?.second)
-        assertEquals("otto", CharacterThemes.matchSecretCode("otto")?.second)
-        assertEquals("gta", CharacterThemes.matchSecretCode("VICE")?.second)
-        assertEquals("gta", CharacterThemes.matchSecretCode("GTA")?.second)
-        assertEquals("julius", CharacterThemes.matchSecretCode("JULIUS")?.second)
-        assertEquals("julius", CharacterThemes.matchSecretCode("JUKULIUS")?.second)
-        assertEquals("julius", CharacterThemes.matchSecretCode("juukulius")?.second)
+        assertEquals("otto", CharacterThemes.matchSecretCodes("OTTO")?.second?.first())
+        assertEquals("otto", CharacterThemes.matchSecretCodes("otto")?.second?.first())
+        assertEquals("gta", CharacterThemes.matchSecretCodes("VICE")?.second?.first())
+        assertEquals("gta", CharacterThemes.matchSecretCodes("GTA")?.second?.first())
+        assertEquals("julius", CharacterThemes.matchSecretCodes("JULIUS")?.second?.first())
+        assertEquals("julius", CharacterThemes.matchSecretCodes("JUKULIUS")?.second?.first())
+        assertEquals("julius", CharacterThemes.matchSecretCodes("juukulius")?.second?.first())
     }
 
     @Test
     fun matcher_matchesUpstream07f935cCodes() {
-        assertEquals("satella", CharacterThemes.matchSecretCode("SATELLA")?.second)
-        assertEquals("shinobu", CharacterThemes.matchSecretCode("shinobu")?.second)
-        assertEquals("nadeko_medusa", CharacterThemes.matchSecretCode("MEDUSA")?.second)
-        assertEquals("nadeko", CharacterThemes.matchSecretCode("NADEKO")?.second)
-        assertEquals("kaiki", CharacterThemes.matchSecretCode("KAIKI")?.second)
+        assertEquals("satella", CharacterThemes.matchSecretCodes("SATELLA")?.second?.first())
+        assertEquals("shinobu", CharacterThemes.matchSecretCodes("shinobu")?.second?.first())
+        assertEquals("nadeko_medusa", CharacterThemes.matchSecretCodes("MEDUSA")?.second?.first())
+        assertEquals("nadeko", CharacterThemes.matchSecretCodes("NADEKO")?.second?.first())
+        assertEquals("kaiki", CharacterThemes.matchSecretCodes("KAIKI")?.second?.first())
         // KAI (kai) must not shadow KAIKI, nor the reverse.
-        assertEquals("kai", CharacterThemes.matchSecretCode("KAI")?.second)
-        assertEquals("aurora", CharacterThemes.matchSecretCode("AURORA")?.second)
-        assertEquals("candle", CharacterThemes.matchSecretCode("CANDLE")?.second)
+        assertEquals("kai", CharacterThemes.matchSecretCodes("KAI")?.second?.first())
+        assertEquals("aurora", CharacterThemes.matchSecretCodes("AURORA")?.second?.first())
+        assertEquals("candle", CharacterThemes.matchSecretCodes("CANDLE")?.second?.first())
+    }
+
+    @Test
+    fun matcher_asterShortCodes_anaAndNade() {
+        // ANA opens Anastasia Hoshin; the long code stays an alias.
+        assertEquals("anastasia", CharacterThemes.matchSecretCodes("Ana")?.second?.first())
+        assertEquals("anastasia", CharacterThemes.matchSecretCodes("ANASTASIA")?.second?.first())
+        assertEquals(
+            listOf("anastasia"),
+            CharacterThemes.matchSecretCodes("ana")?.second
+        )
+        // NADE opens BOTH Nadeko themes with one code.
+        assertEquals(
+            listOf("nadeko", "nadeko_medusa"),
+            CharacterThemes.matchSecretCodes("Nade")?.second
+        )
+        // Short codes match only as the WHOLE trailing run:
+        // a prefix glued to the code is not the code.
+        assertNull(CharacterThemes.matchSecretCodes("xxNADE"))
+        assertNull(CharacterThemes.matchSecretCodes("xxANA"))
+        // After a separator the run is exactly the code again.
+        assertEquals("NADE", CharacterThemes.matchSecretCodes("xx NADE")?.first)
+        assertEquals("ANA", CharacterThemes.matchSecretCodes("123ana")?.first)
+        // Long aliases still open only their own theme.
+        assertEquals(
+            listOf("nadeko"),
+            CharacterThemes.matchSecretCodes("NADEKO")?.second
+        )
+        assertEquals(
+            listOf("nadeko_medusa"),
+            CharacterThemes.matchSecretCodes("MEDUSA")?.second
+        )
+    }
+
+    @Test
+    fun matcher_shortCodes_doNotMatchOrdinaryWords() {
+        // ANA/NADE are ordinary word endings: innocent searches
+        // must not unlock Anastasia / the Nadeko themes.
+        assertNull(CharacterThemes.matchSecretCodes("banana"))
+        assertNull(CharacterThemes.matchSecretCodes("Banana"))
+        assertNull(CharacterThemes.matchSecretCodes("lemonade"))
+        assertNull(CharacterThemes.matchSecretCodes("grenade"))
+        assertNull(CharacterThemes.matchSecretCodes("anana"))
+        // The codes themselves still work, any case.
+        assertEquals("ANA", CharacterThemes.matchSecretCodes("ana")?.first)
+        assertEquals("NADE", CharacterThemes.matchSecretCodes("nade")?.first)
+        // Long codes keep suffix matching.
+        assertEquals(
+            listOf("anastasia"),
+            CharacterThemes.matchSecretCodes("xxANASTASIA")?.second
+        )
+        assertEquals(
+            listOf("beatrice"),
+            CharacterThemes.matchSecretCodes("xxBEAKO")?.second
+        )
     }
 
     @Test
     fun matcher_noMatch() {
-        assertNull(CharacterThemes.matchSecretCode("hello"))
-        assertNull(CharacterThemes.matchSecretCode(""))
+        assertNull(CharacterThemes.matchSecretCodes("hello"))
+        assertNull(CharacterThemes.matchSecretCodes(""))
         // Trailing run is "time", not "TEA".
-        assertNull(CharacterThemes.matchSecretCode("tea time"))
+        assertNull(CharacterThemes.matchSecretCodes("tea time"))
         // Punctuation breaks the trailing letter run.
-        assertNull(CharacterThemes.matchSecretCode("BEAKO!"))
-        assertNull(CharacterThemes.matchSecretCode("123"))
+        assertNull(CharacterThemes.matchSecretCodes("BEAKO!"))
+        assertNull(CharacterThemes.matchSecretCodes("123"))
     }
 
     @Test

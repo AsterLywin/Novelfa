@@ -99,15 +99,15 @@ class RankServiceTest {
         assertEquals(1, s.unlockedCount())
         s.secretUnlock("echidna")
         assertEquals(2, s.unlockedCount())
-        // Kai's step is title 2 star 1 = 100 XP. At 100 XP the
-        // star steps at or below it are subaru (0), candle (5),
-        // aurora (10), petra (15), mayoi (20), sodachi (25),
-        // kanbaru (40), todd (55), aldebaran (70), yotsugi (85)
-        // and kai (100) — plus the echidna secret = 12.
-        prefs.setString(XpStore.TOTAL_XP_KEY, "100")
-        assertTrue(s.isUnlocked(CharacterThemes.find("kai")!!))
+        // 75-step table: at 1050 XP the steps at or below it are
+        // subaru (0), candle (250), aurora (350), petra (400),
+        // mayoi (520), sodachi (760), kanbaru (880) and todd
+        // (1000) — plus the echidna secret = 9. Kai (1800) and
+        // ram (2300) stay locked.
+        prefs.setString(XpStore.TOTAL_XP_KEY, "1050")
+        assertFalse(s.isUnlocked(CharacterThemes.find("kai")!!))
         assertFalse(s.isUnlocked(CharacterThemes.find("ram")!!))
-        assertEquals(12, s.unlockedCount())
+        assertEquals(9, s.unlockedCount())
     }
 
     @Test
@@ -148,12 +148,139 @@ class RankServiceTest {
         assertFalse(s.isUnlocked(throne))
         s.secretUnlock("throne")
         assertTrue(s.isUnlocked(throne))
-        // Reif's step (title 11 star 2) = 27000 + 2000 XP.
-        assertEquals(29_000, XpRank.xpForStep(11, 2))
-        prefs.setString(XpStore.TOTAL_XP_KEY, "28999")
+        // Reif's step (title 14 star 3) = 45,000 XP.
+        assertEquals(45_000, XpRank.xpForStep(14, 3))
+        prefs.setString(XpStore.TOTAL_XP_KEY, "44999")
         assertFalse(s.isUnlocked(CharacterThemes.find("reif")!!))
-        prefs.setString(XpStore.TOTAL_XP_KEY, "29000")
+        prefs.setString(XpStore.TOTAL_XP_KEY, "45000")
         assertTrue(s.isUnlocked(CharacterThemes.find("reif")!!))
+    }
+
+    @Test
+    fun starGate_newThemes_grandfatheredOnlyByOldStep() {
+        // Upstream 07f935c themes arrived AFTER the star gate: the
+        // old gates never unlocked them. The 75-step migration
+        // grandfathers exactly those whose OLD 60-step threshold
+        // the XP had crossed (never relock), and no others —
+        // mirrored rank/xpTitle alone captures nothing.
+        val prefs = InMemoryRankPrefs()
+        val s = RankService(prefs)
+        s.recordProgress(80) // legacy rank 6
+        prefs.setString(XpStore.TOTAL_XP_KEY, "8000")
+        // The one-time migrations (star gate + step-75), as run on
+        // first contact — grandfatherLegacyUnlocks alone no longer
+        // captures old-step earnings (see restore-bypass test).
+        s.ensureGrandfathered()
+        // Legacy themes the old gates had opened are captured…
+        assertTrue(s.isGrandfathered("emilia"))
+        assertTrue(s.isGrandfathered("sunless"))
+        // …new themes at/below their old threshold too (vincent
+        // old 7,400 <= 8,000), but not ones above it (shinobu
+        // old 23,400), however high the legacy rank is.
+        val newIds = CharacterThemes.All.map { it.id } -
+            CharacterThemes.PreStarGateThemeIds
+        assertEquals(29, newIds.size)
+        for (id in newIds) {
+            val oldNeed = RankService.LegacyStepXp.getValue(id)
+            assertEquals(
+                "$id grandfathered", oldNeed <= 8000, s.isGrandfathered(id)
+            )
+        }
+        assertTrue(s.isUnlocked(CharacterThemes.find("vincent")!!))
+        assertFalse(s.isUnlocked(CharacterThemes.find("shinobu")!!))
+        // Secret code still opens a new theme.
+        s.secretUnlock("shinobu")
+        assertTrue(s.isUnlocked(CharacterThemes.find("shinobu")!!))
+    }
+
+    @Test
+    fun grandfatherLegacyUnlocks_afterStep75Latch_noLegacyStepBypass() {
+        // Backup-restore path: the step-75 latch already ran on
+        // this device, then a restore calls
+        // grandfatherLegacyUnlocks with restored XP (8,000) above
+        // vincent's OLD 60-step threshold (7,400). It must not
+        // re-grandfather by the superseded table — the backup's
+        // own grandfathered set is what travels.
+        val prefs = InMemoryRankPrefs()
+        val s = RankService(prefs)
+        prefs.setString(RankService.STEP75_KEY, "1")
+        prefs.setString(RankService.STAR_GATE_KEY, "1")
+        prefs.setString(XpStore.TOTAL_XP_KEY, "8000")
+        s.grandfatherLegacyUnlocks()
+        assertFalse(s.isGrandfathered("vincent"))
+        // ensureGrandfathered must not re-run the latched step-75
+        // migration either.
+        s.ensureGrandfathered()
+        assertFalse(s.isGrandfathered("vincent"))
+    }
+
+    @Test
+    fun step75_latch_persistsInPrefs() {
+        // The latch is a plain prefs value the bridge now persists
+        // (PrefsStore.STEP75_MIGRATED): after the migration it
+        // reads "1" and a later XP drop/rise never re-captures.
+        val prefs = InMemoryRankPrefs()
+        val s = RankService(prefs)
+        prefs.setString(XpStore.TOTAL_XP_KEY, "2000")
+        s.ensureGrandfathered()
+        assertEquals("1", prefs.getString(RankService.STEP75_KEY, "0"))
+        assertTrue(s.isGrandfathered("ram")) // old 1,350 crossed
+        assertFalse(s.isGrandfathered("vincent")) // old 7,400 not
+        // XP later crosses vincent's old threshold: no re-capture.
+        prefs.setString(XpStore.TOTAL_XP_KEY, "8000")
+        s.ensureGrandfathered()
+        assertFalse(s.isGrandfathered("vincent"))
+    }
+
+    @Test
+    fun starGate_beforeMigration_newThemesUseStarRule() {
+        // Pre-migration frames: legacy themes answer by the old
+        // rule, post-star-gate themes already by step/secret —
+        // a high legacy rank must not flash them unlocked.
+        val s = service()
+        s.recordProgress(80)
+        assertFalse(s.starGateMigrated)
+        assertTrue(s.isUnlocked(CharacterThemes.find("emilia")!!))
+        assertFalse(s.isUnlocked(CharacterThemes.find("hitagi")!!))
+        assertFalse(s.isUnlocked(CharacterThemes.find("candle")!!))
+    }
+
+    @Test
+    fun starGate_freshUnlocks_crossedStepsOnly() {
+        // Celebration feed: steps crossed in (celebrated, total],
+        // step order, secret/grandfathered excluded. Crossing
+        // 750 -> 1500 crosses sodachi (760), kanbaru (880), todd
+        // (1000), aldebaran (1200), yotsugi (1400).
+        val prefs = InMemoryRankPrefs()
+        val s = RankService(prefs)
+        s.ensureGrandfathered()
+        s.secretUnlock("kanbaru")
+        assertEquals(
+            listOf("sodachi", "todd", "aldebaran", "yotsugi"),
+            s.freshStarUnlocks(750, 1500).map { it.id }
+        )
+        assertTrue(s.freshStarUnlocks(1500, 1500).isEmpty())
+    }
+
+    @Test
+    fun step75_earnedUnderOldTable_neverRelocks() {
+        // 2,000 XP had earned kai (old 1,050) and ram (old 1,350)
+        // under the 60-step table; both sit higher now (kai 1,800
+        // still crossed, ram 2,300 not) — ram must stay unlocked
+        // via the step-75 grandfather capture, even if XP later
+        // reads back lower.
+        val prefs = InMemoryRankPrefs()
+        val s = RankService(prefs)
+        prefs.setString(XpStore.TOTAL_XP_KEY, "2000")
+        s.ensureGrandfathered()
+        assertTrue(s.isGrandfathered("ram"))
+        assertTrue(s.isUnlocked(CharacterThemes.find("ram")!!))
+        assertTrue(s.isGrandfathered("natsumi")) // old 1,800 crossed
+        prefs.setString(XpStore.TOTAL_XP_KEY, "0")
+        assertTrue(s.isUnlocked(CharacterThemes.find("ram")!!))
+        // Above the old threshold but below the new one stays
+        // locked when never earned: shinobu old 23,400.
+        assertFalse(s.isUnlocked(CharacterThemes.find("shinobu")!!))
     }
 
     @Test

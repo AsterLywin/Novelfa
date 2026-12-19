@@ -3,7 +3,10 @@ package com.novelfa.reader.data
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Typeface
+import com.novelfa.reader.domain.ProgressionStore
+import com.novelfa.reader.domain.Quests
 import com.novelfa.reader.domain.RankService
+import com.novelfa.reader.domain.ReadingStats
 import com.novelfa.reader.domain.XpRank
 import com.novelfa.reader.domain.XpStore
 import kotlinx.coroutines.CancellationException
@@ -64,6 +67,12 @@ data class BackupPreview(
     val secretThemes: List<String>,
     /** Grandfathered pre-star-gate theme ids (empty = old backup). */
     val grandfatheredThemes: List<String> = emptyList(),
+    /** Unlocked achievement tier ids "def:tier" (empty = old backup). */
+    val achievements: List<String> = emptyList(),
+    /** Claimed quest ids "quest@period" (empty = old backup). */
+    val claimedQuests: List<String> = emptyList(),
+    /** Lifetime reading minutes (0 = old backup); monotonic merge. */
+    val lifetimeReadingMinutes: Int = 0,
     val avatar: File?,
     val fonts: List<BackupFont>,
     /** Reading records carried by a format-v2 backup (empty for v1). */
@@ -146,6 +155,11 @@ class BackupService(
         private val FONT_NAME = Regex("fonts/[A-Za-z0-9_\\-]+\\.(ttf|otf)", RegexOption.IGNORE_CASE)
         private val SHA256_HEX = Regex("[0-9a-fA-F]{64}")
         private val SECRET_ID = Regex("[A-Za-z0-9_\\-]{1,64}")
+        // Progression ids: "def:tier" and "quest@yyyy-MM-dd".
+        private val ACHIEVEMENT_ID = Regex("[a-z_]{1,32}:[0-9]{1,2}")
+        private val CLAIM_ID = Regex("[a-z0-9_]{1,48}@[0-9]{4}-[0-9]{2}-[0-9]{2}")
+        // ~27 years of daily+weekly claims; a longer list is forged.
+        const val MAX_CLAIMED_QUESTS = 20_000
 
         fun sha256Hex(bytes: ByteArray): String =
             MessageDigest.getInstance("SHA-256").digest(bytes)
@@ -513,7 +527,13 @@ class BackupService(
             DiagLog.w("NovelfaBackup", "export dropped orphan records (private filter incomplete)")
             emptyList()
         }
-        val mergedRecords = ReadingRecord.mergeAll(safeOrphans, libraryRecords)
+        // Library records are authoritative for pin state: a book
+        // present in the library that the user unpinned must export
+        // unpinned, even if a stale orphan record still says pinned
+        // (the old sticky merge resurrected the pin in the backup).
+        val mergedRecords = ReadingRecord.mergeAll(
+            safeOrphans, libraryRecords, authoritativePin = true
+        )
         // Restore caps, enforced at export: keep the most recently
         // read records when over the count cap.
         val cappedRecords = if (mergedRecords.size > MAX_RECORDS) {
@@ -600,6 +620,20 @@ class BackupService(
                 "XP ledger too large for a restorable backup (${xpLedger.length} chars)"
             )
         }
+        // Rank progression travels additively like grandfathered
+        // themes (not integrity-covered; old readers ignore the
+        // fields): unlocked achievement tiers and claimed quests
+        // union-merge on restore, lifetime minutes max-merge.
+        // Lifetime is the max of the progression store and the
+        // accumulated lifetime seconds, so an export taken before
+        // the next home refresh still carries the full total.
+        val progressionStore = ProgressionStore(rankPrefs)
+        val achievements = progressionStore.unlockedAchievements.sorted()
+        val claimedQuests = progressionStore.claimedQuests.sorted()
+        val lifetimeReadingMinutes = maxOf(
+            progressionStore.lifetimeReadingMinutes,
+            (prefs.lifetimeReadingSeconds() / 60L).toInt()
+        )
         val profileName = prefs.profileName.first()
 
         val avatarPayload = if (avatarIncluded) payloads.firstOrNull() else null
@@ -624,6 +658,9 @@ class BackupService(
                     .put("xpLedger", xpLedger)
                     .put("secretThemes", JSONArray(secrets))
                     .put("grandfatheredThemes", JSONArray(grandfathered))
+                    .put("achievements", JSONArray(achievements))
+                    .put("claimedQuests", JSONArray(claimedQuests))
+                    .put("lifetimeReadingMinutes", lifetimeReadingMinutes)
                     .put("readingHistory", com.novelfa.reader.domain.ReadingStats.serialize(prefs.readingHistory.first()))
             )
             .put(
@@ -859,6 +896,32 @@ class BackupService(
                     if (SECRET_ID.matches(id)) grandfathered += id
                 }
             }
+            // Additive progression fields: absent/malformed in an
+            // old or foreign backup means no progression state —
+            // never a corrupt-backup failure. Ids are shape-checked
+            // and count-capped here; ProgressionStore re-validates
+            // them against the known defs/quests on apply, so a
+            // forged id naming nothing is dropped there.
+            val achievements = mutableListOf<String>()
+            val achievementsArr = profile.optJSONArray("achievements")
+            if (achievementsArr != null && achievementsArr.length() <= 64) {
+                for (i in 0 until achievementsArr.length()) {
+                    val id = achievementsArr.optString(i, "")
+                    if (ACHIEVEMENT_ID.matches(id)) achievements += id
+                }
+            }
+            val claimedQuests = mutableListOf<String>()
+            val claimedArr = profile.optJSONArray("claimedQuests")
+            if (claimedArr != null && claimedArr.length() <= MAX_CLAIMED_QUESTS) {
+                for (i in 0 until claimedArr.length()) {
+                    val id = claimedArr.optString(i, "")
+                    if (CLAIM_ID.matches(id)) claimedQuests += id
+                }
+            }
+            // 50 years of minutes is beyond any real reader; an
+            // out-of-range value drops the field, not the backup.
+            val lifetimeReadingMinutes = profile.optInt("lifetimeReadingMinutes", 0)
+                .takeIf { it in 0..26_280_000 } ?: 0
 
             // --- declared payload set ---
             data class Declared(val zipPath: String, val sha: String, val bytes: Long, val isFont: Boolean, val cap: Long)
@@ -1039,6 +1102,9 @@ class BackupService(
                         readingHistory = readingHistory,
                         secretThemes = secrets,
                         grandfatheredThemes = grandfathered,
+                        achievements = achievements,
+                        claimedQuests = claimedQuests,
+                        lifetimeReadingMinutes = lifetimeReadingMinutes,
                         avatar = avatarFile,
                         fonts = fonts,
                         records = records,
@@ -1228,6 +1294,35 @@ class BackupService(
                 .count { !it.isPrivate && isCompleted(it) }
             preview.secretThemes.forEach { service.secretUnlock(it) }
             service.addGrandfathered(preview.grandfatheredThemes)
+            // Progression union merge (additive fields; old backups
+            // carry none): achievements/claims union into the
+            // recorded sets — record* drops ids naming no known
+            // def/tier/quest — and lifetime minutes only ever rise.
+            // Restored claims are validated and capped
+            // (Quests.capRestoredClaims): plausible periods only
+            // (known quest, on/after the quest epoch, weekly claims
+            // on their Saturday), never future-dated past the
+            // effective (max-seen-clamped) today, and trimmed so
+            // their total reward cannot exceed what the elapsed
+            // time since the epoch could have paid. A legitimate
+            // backup is always within that ceiling and restores
+            // whole; a forged claim list is cut to the plausible
+            // maximum instead of minting unbounded bonus XP. The XP
+            // itself is NOT awarded here as a lump: the bonus floor
+            // in the recompute below raises the total to cover
+            // ledger-derived + recorded bonuses, exactly like the
+            // home refresh, so restoring twice never double-pays.
+            val progressionStore = ProgressionStore(rankPrefs)
+            progressionStore.recordUnlocks(preview.achievements)
+            val todayKey = progressionStore.effectiveToday(
+                ReadingStats.dateKey(java.util.Calendar.getInstance())
+            )
+            progressionStore.recordClaims(
+                Quests.capRestoredClaims(preview.claimedQuests, todayKey)
+            )
+            progressionStore.ensureLifetimeReadingMinutesAtLeast(
+                preview.lifetimeReadingMinutes
+            )
             // Phase 2 (ADR-4 / DB-01): privateKeys were computed
             // before any mutation (top of this function) and are
             // reused by the records/ledger merges below, so both
@@ -1385,10 +1480,21 @@ class BackupService(
             )
             // Same rule for XP: the recompute derives from books
             // present now; pending entries claim later and only
-            // raise. Never lower this device's own total.
+            // raise. Never lower this device's own total. The
+            // progression bonus floor rides along: recorded
+            // achievement/quest bonuses are earned XP the ledger
+            // cannot derive, so the restored total covers
+            // ledger-derived + recorded bonuses (future-dated
+            // claims excluded, as in RankHook.recordedBonusXp).
+            // recordedBonusXp: plausible claims only, future
+            // periods excluded, quest part capped at the plausible
+            // maximum for the elapsed time (see capRestoredClaims).
+            val bonusFloor = xpStore.ledger.derivedTotal() +
+                progressionStore.recordedBonusXp(todayKey)
             val totalAfter = maxOf(
                 recomputed, totalBefore,
-                XpRank.oldRankToMinXp(targetRank)
+                XpRank.oldRankToMinXp(targetRank),
+                bonusFloor
             )
             if (totalAfter != recomputed) xpStore.totalXp = totalAfter
             // Star gate: whatever the restored evidence re-earns

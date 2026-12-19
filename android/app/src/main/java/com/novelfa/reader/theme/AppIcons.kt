@@ -120,6 +120,9 @@ enum class AppIconKind(val data: String, val duo: Boolean = false) {
     // 16-unit grid: edge lines with the page box between them.
     Padding("M2.7,2.7 V13.3 M13.3,2.7 V13.3 M6,5.3 L7.3,4 H8.7 L10,5.3 V10.7 L8.7,12 H7.3 L6,10.7 Z"),
     Minus("M2.5,8 H13.5"),
+    // Lucide pin (ISC), redrawn on the 16-unit grid: pin head,
+    // shoulders and needle — book pin-to-top.
+    Pin("M5.3,2 H10.7 L10,7.3 L13.3,10.7 H2.7 L6,7.3 Z M8,10.7 V14.7", duo = true),
     // Lucide bookmark (ISC), redrawn on the 16-unit grid.
     Bookmark("M3.3,3.3 L4.7,2 H11.3 L12.7,3.3 V13.3 L11.7,13.9 L8.7,12.2 L7.3,12.2 L4.3,13.9 L3.3,13.3 Z"),
     // Lucide bookmark-check (ISC).

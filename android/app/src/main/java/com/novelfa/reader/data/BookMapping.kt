@@ -32,7 +32,8 @@ fun BookEntity.toBook(): Book = Book(
     contentHash = contentHash,
     readingStatus = readingStatus,
     bundleCount = bundleCount,
-    bundleProgress = bundleProgress
+    bundleProgress = bundleProgress,
+    pinnedAt = pinnedAt
 )
 
 fun Book.toEntity(): BookEntity = BookEntity(
@@ -59,5 +60,6 @@ fun Book.toEntity(): BookEntity = BookEntity(
     contentHash = contentHash,
     readingStatus = readingStatus,
     bundleCount = bundleCount,
-    bundleProgress = bundleProgress
+    bundleProgress = bundleProgress,
+    pinnedAt = pinnedAt
 )

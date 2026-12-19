@@ -134,34 +134,105 @@ enum class SortMode {
     MOST_PROGRESS
 }
 
+/**
+ * Pin-to-top: pinned books lead the list, unpinned follow, and
+ * each group keeps the order it arrived in — so the active sort
+ * (title, recent, progress…) still decides inside both groups,
+ * and pinning never reshuffles books relative to their peers.
+ * Stable partition in ONE pass (the old none{} + partition{} +
+ * concatenation scanned/copied three times); a list with no pins
+ * — or only pins — is returned untouched. Unpinned books before
+ * the first pin are not copied during the scan at all: they are
+ * the input's prefix, spliced in at the end.
+ */
+fun pinnedFirst(list: List<Book>): List<Book> {
+    var firstPin = -1
+    val pinned = ArrayList<Book>()
+    val restAfterPin = ArrayList<Book>()
+    for (i in list.indices) {
+        val book = list[i]
+        if (book.pinnedAt != null) {
+            if (firstPin < 0) firstPin = i
+            pinned += book
+        } else if (firstPin >= 0) {
+            restAfterPin += book
+        }
+    }
+    if (firstPin < 0 || pinned.size == list.size) return list
+    val out = ArrayList<Book>(list.size)
+    out.addAll(pinned)
+    out.addAll(list.subList(0, firstPin))
+    out.addAll(restAfterPin)
+    return out
+}
+
+/**
+ * Sort by [mode] with pinned books leading. The pin rank is the
+ * PRIMARY sort key (see [sortBooksByMode]), not a partition after
+ * the sort: [applyFilter] already pinned-partitioned its result,
+ * so partitioning again here was a second full pass over the same
+ * books on every sort change. DEFAULT keeps the filter's order,
+ * so it still needs the partition itself.
+ */
 fun sortBooks(
+    list: List<Book>,
+    all: List<Book>,
+    mode: SortMode,
+    useFileName: Boolean = false
+): List<Book> = if (mode == SortMode.DEFAULT) {
+    pinnedFirst(list)
+} else {
+    sortBooksByMode(list, all, mode, useFileName)
+}
+
+/**
+ * Mode sort with the pin rank (pinned = 0, unpinned = 1) as the
+ * primary key, so pinned books lead without a post-sort partition.
+ * Equivalent to the old sort-then-[pinnedFirst]: Kotlin's sort is
+ * stable, so equal (rank, key) pairs keep input order, exactly as
+ * the stable partition kept it within each group.
+ */
+private fun sortBooksByMode(
     list: List<Book>,
     all: List<Book>,
     mode: SortMode,
     useFileName: Boolean = false
 ): List<Book> = when (mode) {
     // DEFAULT preserves the filter's own order (e.g. RECENT stays
-    // lastOpenedDate-desc); NAME_AZ is the explicit title sort.
-    SortMode.DEFAULT -> list
+    // lastOpenedDate-desc); handled by [sortBooks], never here.
+    SortMode.DEFAULT -> pinnedFirst(list)
     SortMode.NAME_AZ -> {
         // Precompute titles once: displayTitle() is O(n) per book.
-        // SortFa.sorted builds one sort key per book instead of
-        // re-splitting both titles on every comparison.
+        // One SortFa key per book instead of re-splitting both
+        // titles on every comparison.
         val titles = displayTitleMap(all, useFileName)
-        SortFa.sorted(list) { titles[it.id] ?: it.title }
+        list.map {
+            Triple(it, if (it.pinnedAt != null) 0 else 1, SortFa.key(titles[it.id] ?: it.title))
+        }.sortedWith { a, b ->
+            if (a.second != b.second) a.second - b.second
+            else SortFa.compareKeys(a.third, b.third)
+        }.map { it.first }
     }
     // Decorate-sort-undecorate: sortedByDescending would re-run the
     // selector on every comparison (progressPercent especially).
-    // Kotlin's sort is stable, so equal keys keep filter order,
-    // exactly as before.
     SortMode.RECENT_ADDED ->
-        list.map { it to it.dateAdded }.sortedByDescending { it.second }.map { it.first }
+        list.map { Triple(it, if (it.pinnedAt != null) 0 else 1, it.dateAdded) }
+            .sortedWith(
+                compareBy<Triple<Book, Int, String>> { it.second }
+                    .thenByDescending { it.third }
+            ).map { it.first }
     SortMode.LAST_READ ->
-        list.map { it to (it.lastOpenedDate ?: "") }
-            .sortedByDescending { it.second }.map { it.first }
+        list.map { Triple(it, if (it.pinnedAt != null) 0 else 1, it.lastOpenedDate ?: "") }
+            .sortedWith(
+                compareBy<Triple<Book, Int, String>> { it.second }
+                    .thenByDescending { it.third }
+            ).map { it.first }
     SortMode.MOST_PROGRESS ->
-        list.map { it to progressPercent(it) }
-            .sortedByDescending { it.second }.map { it.first }
+        list.map { Triple(it, if (it.pinnedAt != null) 0 else 1, progressPercent(it)) }
+            .sortedWith(
+                compareBy<Triple<Book, Int, Double>> { it.second }
+                    .thenByDescending { it.third }
+            ).map { it.first }
 }
 
 /**
@@ -493,7 +564,7 @@ class LibraryViewModel(
         // booksInCollection (both are the allBooks order filtered
         // by collection name).
         booksShared
-            .map { list -> list.filter { it.collectionName == name } }
+            .map { list -> pinnedFirst(list.filter { it.collectionName == name }) }
             .flowOn(Dispatchers.Default)
 
     /** One failed import in a batch: file name + human-readable reason. */
@@ -1101,6 +1172,7 @@ class LibraryViewModel(
                                 lastAnchor = oldRow.lastAnchor,
                                 lastOpenedDate = oldRow.lastOpenedDate,
                                 isFavorite = oldRow.isFavorite,
+                                pinnedAt = oldRow.pinnedAt,
                                 collectionName = oldRow.collectionName,
                                 isPrivate = oldRow.isPrivate
                             )
@@ -1136,6 +1208,28 @@ class LibraryViewModel(
 
     suspend fun toggleFavorite(book: Book) {
         repo.update(book.copy(isFavorite = !book.isFavorite))
+    }
+
+    /**
+     * Pin/unpin: pinned books lead every library list. The row is
+     * RE-READ first: [book] is a UI snapshot, and a double-tap (or
+     * a tap on a stale row after the list re-emitted) used to toggle
+     * from the same stale pinnedAt twice — pinning twice instead of
+     * pin-then-unpin — and write the stale snapshot's other fields
+     * back over newer state. A book deleted in the meantime is a
+     * no-op, not a resurrection via update.
+     */
+    suspend fun togglePin(book: Book) {
+        val fresh = repo.book(book.id) ?: return
+        repo.update(
+            fresh.copy(
+                pinnedAt = if (fresh.pinnedAt == null) {
+                    System.currentTimeMillis()
+                } else {
+                    null
+                }
+            )
+        )
     }
 
     /** Set/clear (null = automatic) the explicit five-state status. */
@@ -1274,7 +1368,7 @@ internal fun applyFilter(
     // RECENT with no query needs no display titles at all; building
     // the map anyway taxed every tab switch. (When it is built, the
     // identity cache in displayTitleMap lets the screen reuse it.)
-    if (tab == Tab.RECENT && q.isEmpty()) return list
+    if (tab == Tab.RECENT && q.isEmpty()) return pinnedFirst(list)
     val titles = displayTitleMap(all, useFileName)
     if (q.isNotEmpty()) {
         list = list.filter {
@@ -1285,11 +1379,15 @@ internal fun applyFilter(
     // RECENT keeps lastOpenedDate-desc order (WPF default sort); other tabs
     // sort by the DisplayTitle rule with Persian natural comparison,
     // one prebuilt sort key per book.
-    return if (tab == Tab.RECENT) {
-        list
-    } else {
-        SortFa.sorted(list) { titles[it.id] ?: it.title }
-    }
+    // Pinned books lead every tab/search result; the tab's own
+    // order (recent-desc or title) still decides inside groups.
+    return pinnedFirst(
+        if (tab == Tab.RECENT) {
+            list
+        } else {
+            SortFa.sorted(list) { titles[it.id] ?: it.title }
+        }
+    )
 }
 
 /**

@@ -10,9 +10,10 @@ import kotlin.math.max
  * - Unit = one EPUB spine item (a novel chapter, or a section/chapter of a
  *   light novel / digital book). XP is by TEXT VOLUME, not by raw unit:
  *   xp = max(1, (words + 1000) / 2000), so a ~2000-word chapter = 1 XP.
- * - 12 titles x 5 stars. Entering a title = 1 star, each further 20% of the
- *   way to the next title = +1 star (so a title shows 1..5 stars).
- * - After the last title (27,000 XP) every further 10,000 XP = 1 eternity
+ * - 15 titles x 5 stars (75 steps, 2026-12-18 rebalance). Entering a
+ *   title = 1 star, each further 20% of the way to the next title
+ *   = +1 star (so a title shows 1..5 stars).
+ * - After the cap (50,000 XP, prestige) every further 10,000 XP = 1 eternity
  *   mark. Marks never end; only their count grows. The first 10 marks have
  *   distinct names/designs, the 10th being the most beautiful.
  * - Book-completion bonus: max(10, bookXp / 10), only when the book is
@@ -52,7 +53,7 @@ data class XpLevel(
     val title: XpTitle,
     /** 1..5 inside a title; always 5 once past the cap. */
     val stars: Int,
-    /** 0 before the first mark (27,000..36,999 XP), then 1, 2, … unbounded. */
+    /** 0 before the first mark (50,000..59,999 XP), then 1, 2, … unbounded. */
     val eternityMarks: Int,
     /** XP still needed for the next title (or next mark past the cap). */
     val xpToNext: Int,
@@ -111,7 +112,7 @@ data class XpLevel(
 enum class CelebrationTier { STAR, TITLE, ETERNITY, ETERNITY_FINAL }
 
 object XpRank {
-    const val CAP_XP = 27_000
+    const val CAP_XP = 50_000
     const val MARK_STEP_XP = 10_000
 
     /** Units below this word count are exempt from the bonus 90% rule. */
@@ -119,18 +120,28 @@ object XpRank {
 
     val Titles: List<XpTitle> = listOf(
         XpTitle(0, "تازه‌وارد", "Newcomer", 0),
-        XpTitle(1, "رهگذر کتابخانه", "Library Passerby", 25),
-        XpTitle(2, "کتاب‌باز", "Book Lover", 100),
-        XpTitle(3, "کتاب‌خور", "Bookworm", 300),
-        XpTitle(4, "شکارچی داستان", "Story Hunter", 750),
-        XpTitle(5, "کتابدار", "Librarian", 1500),
-        XpTitle(6, "غرق‌شده در دنیاها", "Lost in Worlds", 3000),
-        XpTitle(7, "نگهبان کتابخانه‌ی ممنوعه", "Keeper of the Forbidden Library", 5000),
-        XpTitle(8, "افسانه‌ی کتابخانه", "Library Legend", 8000),
-        XpTitle(9, "دانای پلایادس", "Sage of Pleiades", 12000),
-        XpTitle(10, "هیولای پلایادس", "Monster of Pleiades", 18000),
-        XpTitle(11, "بلعنده‌ی جهان‌ها", "Devourer of Worlds", 27000)
+        XpTitle(1, "رهگذر کتابخانه", "Library Passerby", 50),
+        XpTitle(2, "کتاب‌باز", "Book Lover", 150),
+        XpTitle(3, "کتاب‌خور", "Bookworm", 400),
+        XpTitle(4, "شکارچی داستان", "Story Hunter", 1000),
+        XpTitle(5, "کتابدار", "Librarian", 2000),
+        XpTitle(6, "غرق‌شده در دنیاها", "Lost in Worlds", 3500),
+        XpTitle(7, "نگهبان کتابخانه‌ی ممنوعه", "Keeper of the Forbidden Library", 5750),
+        XpTitle(8, "افسانه‌ی کتابخانه", "Library Legend", 9000),
+        XpTitle(9, "دانای پلایادس", "Sage of Pleiades", 13000),
+        XpTitle(10, "هیولای پلایادس", "Monster of Pleiades", 17500),
+        XpTitle(11, "بلعنده‌ی جهان‌ها", "Devourer of Worlds", 23000),
+        XpTitle(12, "خدای کتابخانه", "God of the Library", 29000),
+        XpTitle(13, "نگهبان ابدیت", "Keeper of Eternity", 35000),
+        XpTitle(14, "فراتر از داستان", "Beyond the Story", 40000)
     )
+
+    /**
+     * Implicit span of the last title: its 5 stars spread over
+     * 12,500 XP so star 5 lands exactly on the 50,000 cap
+     * (40,000 / 42,500 / 45,000 / 47,500 / 50,000).
+     */
+    const val LAST_TITLE_SPAN_XP = 12_500
 
     /** The 10 designed eternity marks; mark 10 is the most beautiful. */
     val EternityMarks: List<EternityMark> = listOf(
@@ -153,7 +164,8 @@ object XpRank {
      */
     private val TitleIcons: List<String> = listOf(
         "\uD83C\uDF31", "\uD83D\uDEB6", "\uD83D\uDCD6", "\uD83D\uDC1B", "\uD83C\uDFF9", "\uD83D\uDCDA",
-        "\uD83C\uDF0A", "\uD83D\uDDDD", "\uD83C\uDFDB", "\uD83D\uDD2E", "\uD83D\uDC41", "\uD83C\uDF0C"
+        "\uD83C\uDF0A", "\uD83D\uDDDD", "\uD83C\uDFDB", "\uD83D\uDD2E", "\uD83D\uDC41", "\uD83C\uDF0C",
+        "\u2728", "\u267E", "\uD83D\uDE80"
     )
     private val EternityMarkIcons: List<String> = listOf(
         "\uD83D\uDD25", "\uD83D\uDCA7", "\uD83C\uDF42", "\uD83C\uDF19", "\u2600",
@@ -183,7 +195,14 @@ object XpRank {
                     break
                 }
             }
-            val span = max(1, nextMin - title.minXp)
+            // Last title: stars spread over its implicit span so
+            // star thresholds match xpForStep exactly, while
+            // xpToNext still counts to the 50,000 cap.
+            val span = if (title.index == Titles.size - 1) {
+                LAST_TITLE_SPAN_XP
+            } else {
+                max(1, nextMin - title.minXp)
+            }
             val fraction = (xp - title.minXp).toDouble() / span.toDouble()
             val stars = minOf(5, 1 + (fraction * 5.0).toInt())
             return XpLevel(
@@ -203,8 +222,8 @@ object XpRank {
         val intoMark = over % MARK_STEP_XP
         return XpLevel(
             xp = xp,
-            titleIndex = 11,
-            title = Titles[11],
+            titleIndex = Titles.size - 1,
+            title = Titles[Titles.size - 1],
             stars = 5,
             eternityMarks = marks,
             xpToNext = MARK_STEP_XP - intoMark,
@@ -219,15 +238,15 @@ object XpRank {
      * (star-gate theme distribution, 2026-12-17). Entering a title
      * is star 1; each further 20% of the span to the next title is
      * +1 star — the same rule [levelFor] uses, so the threshold is
-     * exact. The last title's span is one eternity-mark step
-     * (10,000 XP), spreading its 5 stars past the cap.
+     * exact. The last title's implicit span is 12,500 XP, so its
+     * star 5 lands exactly on the 50,000 cap.
      */
     fun xpForStep(titleIndex: Int, star: Int): Int {
         val title = Titles[titleIndex.coerceIn(0, Titles.size - 1)]
         val span = if (title.index < Titles.size - 1) {
             Titles[title.index + 1].minXp - title.minXp
         } else {
-            MARK_STEP_XP
+            LAST_TITLE_SPAN_XP
         }
         return title.minXp + (star.coerceIn(1, 5) - 1) * span / 5
     }
@@ -934,6 +953,34 @@ class XpStore(private val prefs: RankPrefs) {
         }
 
     /**
+     * Award bonus XP that no book ledger derives — achievement tiers
+     * and quest claims (see RankProgression.kt). The caller records
+     * the unlock/claim first (ProgressionStore pays each id once) and
+     * awards exactly the newly-paid amount, so this stays a plain
+     * totalXp += amount under the ledger lock. Non-positive amounts
+     * are a no-op. Returns the new total. Keeping the bonus inside
+     * the anti-cheat floor (so a ledger recompute cannot erase it) is
+     * the integrator's sync, via [ensureTotalAtLeast].
+     */
+    fun awardBonusXp(amount: Int): Int =
+        synchronized(ledgerLock) {
+            if (amount > 0) totalXp += amount
+            totalXp
+        }
+
+    /**
+     * Raise the total to at least [floor] (never lowers it) and
+     * return the resulting total — the bonus-floor sync hook: after
+     * any path that re-derives the total from the ledger, the caller
+     * re-applies the recorded bonus floor through here.
+     */
+    fun ensureTotalAtLeast(floor: Int): Int =
+        synchronized(ledgerLock) {
+            if (floor > totalXp) totalXp = floor
+            totalXp
+        }
+
+    /**
      * Startup self-heal, ported from XpStore.SelfHeal (Ali 2026-11-23):
      * when the main prefs lost anything, the guard's ledger backup heals
      * the ledger and the total is raised to max(stored, derived). Runs
@@ -1102,6 +1149,16 @@ class XpStore(private val prefs: RankPrefs) {
             prefs.setXpState(serialized, newTotal.toString())
             XpGuard.noteTotal(newTotal)
             XpGuard.noteLedger(serialized)
+            // Daily/weekly sections quest counter: bumped here, on
+            // the credit success path only, so it inherits every
+            // credit rule for free — private books return above,
+            // an already-credited unit returns null above, and
+            // both readers (text + native) share this one site.
+            // Same prefs store, so no new plumbing at call sites.
+            ProgressionStore(prefs).bumpCounter(
+                ProgressionStore.COUNTER_SECTIONS,
+                ReadingStats.dateKey(java.util.Calendar.getInstance())
+            )
             XpCreditResult(unitXp, bonus, newTotal, credited)
         }
     }

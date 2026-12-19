@@ -20,7 +20,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -112,7 +112,32 @@ fun CharacterSheet(
     var pendingTheme by remember { mutableStateOf<CharacterTheme?>(null) }
     // Accordion: categories start collapsed; the active theme's
     // category opens so the current pick is visible.
-    val categories = remember(isUnlocked) { CharacterThemes.visibleByCategory(isUnlocked) }
+    // Categories alphabetical by localized label (Aster,
+    // 2026-12-18): fa collation in Persian UI, en in English.
+    val categoryLabels = mapOf(
+        "rezero" to stringResource(R.string.theme_category_rezero),
+        "shadowslave" to stringResource(R.string.theme_category_shadowslave),
+        "monogatari" to stringResource(R.string.theme_category_monogatari),
+        "other" to stringResource(R.string.theme_category_other)
+    )
+    // Stable remember key: [isUnlocked] is a fresh lambda on every
+    // recomposition of the caller, so keying remember on it (the old
+    // code) rebuilt + re-sorted the categories every recomposition.
+    // Snapshot the unlocked theme ids instead — a Set compares by
+    // content, so the categories rebuild only when the unlocked set
+    // (or language/labels) actually changes. The snapshot is also
+    // what visibleByCategory consults, so one recomposition always
+    // sees one consistent unlock state.
+    val unlockedIds = CharacterThemes.All
+        .filter { isUnlocked(it) }
+        .map { it.id }
+        .toSet()
+    val categories = remember(unlockedIds, isEnglishUi, categoryLabels) {
+        CharacterThemes.sortCategoriesAlphabetically(
+            CharacterThemes.visibleByCategory { it.id in unlockedIds },
+            english = isEnglishUi
+        ) { category -> categoryLabels[category] ?: category }
+    }
     var expanded by remember {
         mutableStateOf(
             categories.filter { (_, themes) -> themes.any { it.id == activeId } }
@@ -178,20 +203,22 @@ fun CharacterSheet(
                     categories.forEachIndexed { index, (category, themes) ->
                         item(key = "theme-category-$category") {
                             val isOpen = category in expanded
+                            val headerFrom =
+                                MaterialTheme.colorScheme.primaryContainer
+                            val headerTo =
+                                MaterialTheme.colorScheme.surfaceVariant
+                            val headerBrush = remember(headerFrom, headerTo) {
+                                Brush.horizontalGradient(
+                                    listOf(headerFrom, headerTo)
+                                )
+                            }
                             Column {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(top = if (index == 0) 4.dp else 16.dp, bottom = 8.dp)
                                         .clip(RoundedCornerShape(16.dp))
-                                        .background(
-                                            Brush.horizontalGradient(
-                                                listOf(
-                                                    MaterialTheme.colorScheme.primaryContainer,
-                                                    MaterialTheme.colorScheme.surfaceVariant
-                                                )
-                                            )
-                                        )
+                                        .background(headerBrush)
                                         .border(
                                             1.dp,
                                             MaterialTheme.colorScheme.outlineVariant,
@@ -226,18 +253,8 @@ fun CharacterSheet(
                                         )
                                     }
                                     Text(
-                                        text = stringResource(
-                                            when (category) {
-                                                "rezero" ->
-                                                    R.string.theme_category_rezero
-                                                "shadowslave" ->
-                                                    R.string.theme_category_shadowslave
-                                                "monogatari" ->
-                                                    R.string.theme_category_monogatari
-                                                else ->
-                                                    R.string.theme_category_other
-                                            }
-                                        ),
+                                        text = categoryLabels[category]
+                                            ?: categoryLabels.getValue("other"),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -256,7 +273,11 @@ fun CharacterSheet(
                                             color = MaterialTheme.colorScheme.primary
                                         )
                                     }
-                                    val chevron by animateFloatAsState(
+                                    // Deferred read: rotation applied in
+                                    // the graphicsLayer (draw phase), so
+                                    // the chevron animation does not
+                                    // recompose the category header.
+                                    val chevron = animateFloatAsState(
                                         targetValue = if (isOpen) 180f else 0f,
                                         label = "categoryChevron"
                                     )
@@ -264,7 +285,9 @@ fun CharacterSheet(
                                         AppIconKind.ChevronDown,
                                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                         size = 18.dp,
-                                        modifier = Modifier.rotate(chevron)
+                                        modifier = Modifier.graphicsLayer {
+                                            rotationZ = chevron.value
+                                        }
                                     )
                                 }
                                 AnimatedVisibility(

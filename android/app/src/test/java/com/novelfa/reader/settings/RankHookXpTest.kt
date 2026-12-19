@@ -29,13 +29,13 @@ class RankHookXpTest {
         val total = RankHook.migrateXpIfNeeded(repo(), prefs, 0)
         // Library estimate: done 10 XP + bonus 10, reading 3 XP = 23.
         // Old-rank floor: 1 finished non-private book -> old rank 1 -> 100 XP.
-        // Max wins: 100. Level: title 2 (Book Lover), 1 star.
+        // Max wins: 100. Level: title 1 (Library Passerby), 3 stars.
         assertEquals(100, total)
         assertTrue(XpStore(prefs).migrated)
         assertEquals(100, XpStore(prefs).celebratedXp)
         val level = XpRank.levelFor(total)
-        assertEquals(2, level.titleIndex)
-        assertEquals(1, level.stars)
+        assertEquals(1, level.titleIndex)
+        assertEquals(3, level.stars)
         // Migration never celebrates itself.
         assertNull(RankHook.refreshXpRank(repo(), prefs, 0))
         // Second migration is a no-op.
@@ -55,8 +55,8 @@ class RankHookXpTest {
     fun celebration_onlyOnLevelChange_andAcknowledged() = runBlocking {
         val prefs = InMemoryRankPrefs()
         RankHook.migrateXpIfNeeded(repo(), prefs, 0)
-        // Earn XP past the next star boundary (title 2 spans 100..300;
-        // 20% = 40 XP, so 140 XP = 2 stars).
+        // Earn XP past the next star boundary (title 1 spans 50..150;
+        // stars at 50/70/90/110/130, so 110 XP = 4 stars).
         val store = XpStore(prefs)
         // The one-time anti-cheat recompute already ran: refreshXpRank
         // runs it first, and it re-derives total XP from the ledger —
@@ -64,11 +64,11 @@ class RankHookXpTest {
         // (100) before the celebration check ever sees it. Marking it
         // done puts the store in the steady state celebrations run in.
         store.recomputed = true
-        store.totalXp = 140
+        store.totalXp = 110
         val up = RankHook.refreshXpRank(repo(), prefs, 0)!!
-        assertEquals(1, up.fromLevel.stars)
-        assertEquals(2, up.toLevel.stars)
-        assertEquals(140, up.toXp)
+        assertEquals(3, up.fromLevel.stars)
+        assertEquals(4, up.toLevel.stars)
+        assertEquals(110, up.toXp)
         // Still pending until acknowledged: it reappears.
         assertTrue(RankHook.refreshXpRank(repo(), prefs, 0) != null)
         RankHook.acknowledgeXpCelebration(prefs, up.toXp)
@@ -81,7 +81,7 @@ class RankHookXpTest {
         assertEquals("\uD83C\uDF31", XpRank.iconFor(0))
         assertEquals("\uD83D\uDCD6", XpRank.iconFor(2))
         assertEquals("\uD83C\uDF0C", XpRank.iconFor(11))
-        assertEquals("\uD83C\uDF0C", XpRank.iconFor(99))
+        assertEquals("\uD83D\uDE80", XpRank.iconFor(99))
         assertEquals("\uD83C\uDF31", XpRank.iconFor(-1))
         // One icon per eternity mark, count 1-based; clamped at the last.
         assertEquals("", XpRank.eternityIcon(0))
@@ -89,17 +89,17 @@ class RankHookXpTest {
         assertEquals("\uD83C\uDF1F", XpRank.eternityIcon(10))
         assertEquals("\uD83C\uDF1F", XpRank.eternityIcon(99))
         // Level icon: title icon below the cap, mark icon past it.
-        // At exactly 27,000 XP there is no mark yet (0 marks), so the
+        // At exactly 50,000 XP there is no mark yet (0 marks), so the
         // title icon stays; one full mark later it is the mark icon.
         assertEquals("\uD83C\uDF31", XpRank.levelFor(0).icon)
-        assertEquals("\uD83D\uDCD6", XpRank.levelFor(100).icon)
-        assertEquals("\uD83C\uDF0C", XpRank.levelFor(27_000).icon)
-        assertEquals("\uD83D\uDD25", XpRank.levelFor(37_000).icon)
-        assertEquals("\uD83D\uDCA7", XpRank.levelFor(47_000).icon)
-        // "X of Y XP" already ported: 100 XP sits 0 into the 200-XP
-        // step of title 2 (100..300).
-        val level = XpRank.levelFor(100)
+        assertEquals("\uD83D\uDCD6", XpRank.levelFor(150).icon)
+        assertEquals("\uD83D\uDE80", XpRank.levelFor(50_000).icon)
+        assertEquals("\uD83D\uDD25", XpRank.levelFor(60_000).icon)
+        assertEquals("\uD83D\uDCA7", XpRank.levelFor(70_000).icon)
+        // "X of Y XP": 150 XP sits 0 into the 250-XP step of
+        // title 2 (150..400).
+        val level = XpRank.levelFor(150)
         assertEquals(0, level.xpIntoStep)
-        assertEquals(200, level.xpStepTotal)
+        assertEquals(250, level.xpStepTotal)
     }
 }

@@ -277,4 +277,107 @@ class LibraryViewModelTest {
         // MOST_PROGRESS: s2 done (100), s1 in progress, s3 untouched.
         assertEquals(listOf("s2", "s1", "s3"), sortBooks(all, all, SortMode.MOST_PROGRESS).map { it.id })
     }
+
+    @Test
+    fun pinnedFirst_partitionKeepsGroupOrder() {
+        val all = listOf(
+            book("a", "A"),
+            book("b", "B").copy(pinnedAt = 200L),
+            book("c", "C"),
+            book("d", "D").copy(pinnedAt = 100L)
+        )
+        // Pinned lead in their incoming order (not pin-time order);
+        // unpinned keep theirs.
+        assertEquals(listOf("b", "d", "a", "c"), pinnedFirst(all).map { it.id })
+        // No pins: untouched.
+        assertEquals(listOf("a", "c"), pinnedFirst(listOf(all[0], all[2])).map { it.id })
+    }
+
+    @Test
+    fun sortBooks_pinnedLeadEveryMode() {
+        val all = listOf(
+            book("s1", "ب", lastChapterIndex = 1, lastOpenedDate = "2026-01-02T00:00:00Z")
+                .copy(dateAdded = "2026-01-01T00:00:00Z"),
+            book("s2", "الف", lastChapterIndex = 9, lastOpenedDate = "2026-01-03T00:00:00Z")
+                .copy(dateAdded = "2026-01-05T00:00:00Z"),
+            book("s3", "ج", lastChapterIndex = 0, lastOpenedDate = null)
+                .copy(dateAdded = "2026-01-03T00:00:00Z", pinnedAt = 123L)
+        )
+        for (mode in SortMode.entries) {
+            assertEquals(
+                "mode $mode",
+                "s3",
+                sortBooks(all, all, mode).first().id
+            )
+        }
+        // Inside the unpinned group the mode order still decides.
+        assertEquals(
+            listOf("s3", "s2", "s1"),
+            sortBooks(all, all, SortMode.NAME_AZ).map { it.id }
+        )
+    }
+
+    @Test
+    fun filtered_pinnedLeadSearchAndRecent() = runBlocking {
+        val v = vm(
+            listOf(
+                book("r1", "Book One", lastOpenedDate = "2026-01-05T00:00:00Z"),
+                book("r2", "Book Two", lastOpenedDate = "2026-01-01T00:00:00Z")
+                    .copy(pinnedAt = 42L)
+            )
+        )
+        assertEquals(listOf("r2", "r1"), v.filtered(Tab.ALL, "book").first().map { it.id })
+        assertEquals(listOf("r2", "r1"), v.filtered(Tab.RECENT, "").first().map { it.id })
+    }
+
+    @Test
+    fun togglePin_setsAndClears() = runBlocking {
+        val repo = FakeBookRepository(listOf(book("p1", "Pin Me")))
+        val v = LibraryViewModel(repo, pinGate = PinGate { false })
+        v.togglePin(repo.book("p1")!!)
+        assertEquals(true, repo.book("p1")!!.pinnedAt != null)
+        v.togglePin(repo.book("p1")!!)
+        assertEquals(null, repo.book("p1")!!.pinnedAt)
+    }
+
+    @Test
+    fun togglePin_staleSnapshotDoubleTap_togglesFromFreshRow() = runBlocking {
+        val repo = FakeBookRepository(listOf(book("p1", "Pin Me")))
+        val v = LibraryViewModel(repo, pinGate = PinGate { false })
+        // Both taps carry the SAME unpinned UI snapshot (double-tap
+        // before the list re-emits): pin, then unpin — not pin twice.
+        val snapshot = repo.book("p1")!!
+        v.togglePin(snapshot)
+        assertEquals(true, repo.book("p1")!!.pinnedAt != null)
+        v.togglePin(snapshot)
+        assertEquals(null, repo.book("p1")!!.pinnedAt)
+        // A stale snapshot must not write its other fields back over
+        // newer row state either.
+        repo.update(repo.book("p1")!!.copy(isFavorite = true))
+        v.togglePin(snapshot)
+        assertEquals(true, repo.book("p1")!!.pinnedAt != null)
+        assertEquals(true, repo.book("p1")!!.isFavorite)
+        // Deleted in the meantime: no-op, no resurrection.
+        repo.delete(repo.book("p1")!!)
+        v.togglePin(snapshot)
+        assertEquals(null, repo.book("p1"))
+    }
+
+    @Test
+    fun pinnedFirst_noPinsOrAllPinned_returnsSameList() {
+        val unpinned = listOf(book("a", "A"), book("b", "B"))
+        assertEquals(true, pinnedFirst(unpinned) === unpinned)
+        val allPinned = listOf(
+            book("a", "A").copy(pinnedAt = 1L),
+            book("b", "B").copy(pinnedAt = 2L)
+        )
+        assertEquals(true, pinnedFirst(allPinned) === allPinned)
+        // Pin at the head / tail keeps group order.
+        val mixed = listOf(
+            book("a", "A"),
+            book("b", "B"),
+            book("c", "C").copy(pinnedAt = 3L)
+        )
+        assertEquals(listOf("c", "a", "b"), pinnedFirst(mixed).map { it.id })
+    }
 }

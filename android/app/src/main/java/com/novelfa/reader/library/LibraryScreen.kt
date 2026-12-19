@@ -40,6 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
@@ -108,10 +109,15 @@ import com.novelfa.reader.theme.AppIcon
 import com.novelfa.reader.theme.AppIconKind
 import com.novelfa.reader.domain.CharacterTheme
 import com.novelfa.reader.domain.CharacterThemes
+import com.novelfa.reader.theme.AnimatedRankIcon
 import com.novelfa.reader.theme.CelebrationParticles
+import com.novelfa.reader.theme.MysteryAchievementReveal
+import com.novelfa.reader.theme.ThemeUnlockHero
 import com.novelfa.reader.theme.EternityMarkIcon
 import com.novelfa.reader.domain.CelebrationTier
 import com.novelfa.reader.data.PrefsStoreRankPrefs
+import com.novelfa.reader.data.ReaderExtrasStore
+import com.novelfa.reader.domain.ProgressionSnapshot
 import com.novelfa.reader.domain.XpLevel
 import com.novelfa.reader.domain.XpRank
 import com.novelfa.reader.domain.RankService
@@ -123,6 +129,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -133,6 +141,7 @@ import com.novelfa.reader.theme.EmblemWatermark
 import com.novelfa.reader.theme.LocalAppPaletteExtras
 import com.novelfa.reader.theme.ParticleLayer
 import com.novelfa.reader.domain.localizedDigits
+import com.novelfa.reader.domain.prestigeFor
 import com.novelfa.reader.domain.perfProfileOf
 import com.novelfa.reader.domain.particlesAllowed
 import com.novelfa.reader.domain.libraryUiModeOf
@@ -213,7 +222,9 @@ fun LibraryScreen(
     // table lives on CharacterThemes so a port can never drop codes
     // again (2026-11-25: the six d2850b8b codes for otto/julius/gta
     // were missing here, so only the old five could ever fire).
-    var secretUnlocked by remember { mutableStateOf<CharacterTheme?>(null) }
+    // A code may unlock several themes at once (NADE opens both
+    // Nadeko themes), so the celebration carries the whole list.
+    var secretUnlocked by remember { mutableStateOf<List<CharacterTheme>?>(null) }
     val context = LocalContext.current
     // PrefsStore must be built on the application context: the DataStore
     // delegate is process-wide, so an Activity context would leak the
@@ -226,8 +237,9 @@ fun LibraryScreen(
     val rankPrefs = remember(prefs) { PrefsStoreRankPrefs(prefs) }
     fun handleQuery(newQuery: String) {
         query = newQuery
-        val (code, themeId) = CharacterThemes.matchSecretCode(newQuery) ?: return
-        val theme = CharacterThemes.find(themeId) ?: return
+        val (code, themeIds) = CharacterThemes.matchSecretCodes(newQuery) ?: return
+        val themes = themeIds.mapNotNull { CharacterThemes.find(it) }
+        if (themes.isEmpty()) return
         // A matched code ALWAYS unlocks and celebrates (2026-11-25):
         // the old `!isUnlocked` guard swallowed the code whenever the
         // theme was already unlocked — by an earlier code, by finished-
@@ -236,9 +248,9 @@ fun LibraryScreen(
         // xpTitle 99) can never be pre-unlocked, which is why only
         // PEIDE visibly worked. secretUnlock is idempotent, so
         // re-recording an already-known code changes nothing.
-        RankService(rankPrefs).secretUnlock(themeId)
+        themes.forEach { RankService(rankPrefs).secretUnlock(it.id) }
         query = newQuery.dropLast(code.length)
-        secretUnlocked = theme
+        secretUnlocked = themes
     }
     var gridView by rememberSaveable { mutableStateOf(true) }
     // Scroll states for the library grid/list (the import FAB keys its
@@ -639,19 +651,52 @@ fun LibraryScreen(
     var xpRankUp by remember { mutableStateOf<RankHook.XpRankUp?>(null) }
     var xpLevel by remember { mutableStateOf<XpLevel?>(null) }
     var showRanks by remember { mutableStateOf(false) }
+    // Rank progression (achievements/quests): evaluated on the home
+    // screen next to the XP celebration, BEFORE refreshXpRank so a
+    // bonus crossing a star/title boundary celebrates in the same
+    // visit. The snapshot feeds the ranks dialog; the celebration
+    // is set only when something newly paid out, so the duplicate
+    // refresh below (tab + gateTick) never overwrites news with an
+    // empty result.
+    var progressionSnapshot by remember { mutableStateOf<ProgressionSnapshot?>(null) }
+    var progressionCelebration by remember {
+        mutableStateOf<RankHook.ProgressionCelebration?>(null)
+    }
+    // toXp of a celebration dismissed before its async
+    // acknowledgement landed: a refresh racing the ack must not
+    // resurrect the just-dismissed dialog (see dismissXpUp).
+    var xpAckPendingToXp by remember { mutableStateOf<Int?>(null) }
+    // Serializes refreshRankHome: the gateTick effect is
+    // cancelled/relaunched on every trigger, but a refresh
+    // already inside non-cancellable DB work would otherwise
+    // overlap the next run (double progression/XP evaluation).
+    val rankRefreshMutex = remember { Mutex() }
+    suspend fun refreshRankHome() {
+        rankRefreshMutex.withLock {
+            val floor = prefs.getFinishedBooksRestored()
+            val progression = RankHook.refreshProgression(
+                viewModel.repo, rankPrefs, prefs,
+                ReaderExtrasStore(context.applicationContext), floor
+            )
+            progressionSnapshot = progression.snapshot
+            if (progression.hasNews) progressionCelebration = progression
+            RankHook.refreshXpRank(viewModel.repo, rankPrefs, floor, prefs)
+                ?.let { if (it.toXp != xpAckPendingToXp) xpRankUp = it }
+            xpLevel = RankHook.xpLevelNow(viewModel.repo, rankPrefs, floor, prefs)
+        }
+    }
+    // Tab change only bumps gateTick: the LaunchedEffect(gateTick)
+    // below is the single refresh trigger. This effect used to
+    // ALSO call refreshRankHome() directly, so every tab change
+    // (and the first composition) evaluated progression + XP
+    // twice back to back. The first run does not bump: the
+    // gateTick effect's initial run is the first refresh.
+    var tabEffectSeen by remember { mutableStateOf(false) }
     LaunchedEffect(tab) {
-        gateTick++
-        try {
-            RankHook.refreshXpRank(viewModel.repo, rankPrefs, prefs.getFinishedBooksRestored(), prefs)
-                ?.let { xpRankUp = it }
-            xpLevel = RankHook.xpLevelNow(viewModel.repo, rankPrefs, prefs.getFinishedBooksRestored(), prefs)
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // Was runCatching{} with no onFailure: a failing refresh silently
-            // skipped the celebration with nothing in logcat. Log it so a
-            // missing celebration is diagnosable instead of invisible.
-            DiagLog.w("NovelfaXp", "XP celebration refresh failed", e)
+        if (tabEffectSeen) {
+            gateTick++
+        } else {
+            tabEffectSeen = true
         }
     }
     // One-time XP ledger rekeying (UUID -> content key): runs in the
@@ -677,9 +722,7 @@ fun LibraryScreen(
     // effect must NOT increment gateTick itself (that would loop).
     LaunchedEffect(gateTick) {
         try {
-            RankHook.refreshXpRank(viewModel.repo, rankPrefs, prefs.getFinishedBooksRestored(), prefs)
-                ?.let { xpRankUp = it }
-            xpLevel = RankHook.xpLevelNow(viewModel.repo, rankPrefs, prefs.getFinishedBooksRestored(), prefs)
+            refreshRankHome()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -901,6 +944,14 @@ fun LibraryScreen(
     val particleTheme = remember(charThemeId) { CharacterThemes.find(charThemeId) }
     val appThemeKey by prefs.theme.collectAsState(initial = "dark")
 
+    // Ambient particles pause while any celebration / ranks /
+    // about / secret dialog is open: the dialog covers the
+    // library (and runs its own finite burst), so the ambient
+    // 30fps fullscreen Canvas behind the scrim was pure waste
+    // competing with the celebration for the frame budget.
+    val ambientParticlesVisible = xpRankUp == null &&
+        progressionCelebration == null &&
+        !showRanks && !aboutOpen && secretUnlocked == null
     Box(modifier = Modifier.fillMaxSize()) {
         ParticleLayer(
             type = particleType,
@@ -908,7 +959,8 @@ fun LibraryScreen(
                 particlesAllowed(perfProfileOf(perfProfileRaw), lowRamDevice),
             theme = particleTheme,
             light = appThemeKey == "light",
-            lowEnd = particlesLowEnd
+            lowEnd = particlesLowEnd,
+            visible = ambientParticlesVisible
         )
 
         // Emblem watermarks behind the content (Windows ThemeArt parity:
@@ -1448,7 +1500,8 @@ fun LibraryScreen(
         RanksDialog(
             totalXp = xpLevel?.xp ?: 0,
             isEnglishUi = isEnglishUi,
-            onDismiss = { showRanks = false }
+            onDismiss = { showRanks = false },
+            progression = progressionSnapshot
         )
     }
 
@@ -1464,10 +1517,33 @@ fun LibraryScreen(
             CelebrationTier.ETERNITY_FINAL -> R.string.xp_celebration_final_title
         }
         val best = up.bestTheme
-        fun dismissXpUp() {
+        // Dismiss FIRST, acknowledge async: the dialog used to
+        // stay up (particles ticking) until the ack write
+        // landed, so the tap felt laggy. The guard makes a
+        // double-tap / dismiss+confirm race a no-op, and
+        // xpAckPendingToXp stops a racing refresh from
+        // resurrecting this celebration before the ack lands.
+        var xpDismissing by remember { mutableStateOf(false) }
+        fun dismissXpUp(activateTheme: Boolean = false) {
+            if (xpDismissing) return
+            xpDismissing = true
+            xpAckPendingToXp = up.toXp
+            xpRankUp = null
             scope.launch {
-                RankHook.acknowledgeXpCelebration(rankPrefs, up.toXp)
-                xpRankUp = null
+                try {
+                    if (activateTheme && best != null &&
+                        RankService(rankPrefs).isUnlocked(best)
+                    ) {
+                        // Guard (same as SettingsViewModel.setCharTheme):
+                        // best is genuinely unlocked by construction
+                        // (RankHook's fresh filter), but never store
+                        // a theme the unlock check rejects.
+                        prefs.setCharTheme(best.id)
+                    }
+                    RankHook.acknowledgeXpCelebration(rankPrefs, up.toXp)
+                } finally {
+                    if (xpAckPendingToXp == up.toXp) xpAckPendingToXp = null
+                }
             }
         }
         // Custom dialog (not AlertDialog) so the celebration burst
@@ -1487,34 +1563,106 @@ fun LibraryScreen(
                     // as determined by its sibling (the Column),
                     // so the dialog wraps the content height
                     // instead of stretching to the screen.
-                    CelebrationParticles(
-                        tier = up.tier,
-                        modifier = Modifier.matchParentSize()
-                    )
+                    // Theme unlock: the background is the unlocked
+                    // theme's OWN particle kind/palette (finite,
+                    // ~5s, then frozen), not the generic accent
+                    // burst. It is a one-shot celebration, so it
+                    // does not gate on the ambience particles
+                    // preference; low-end still halves the count.
+                    if (best != null && best.particle.isNotBlank()) {
+                        ParticleLayer(
+                            type = best.particle,
+                            enabled = true,
+                            modifier = Modifier.matchParentSize(),
+                            theme = best,
+                            light = appThemeKey == "light",
+                            lowEnd = particlesLowEnd,
+                            finiteDurationMillis = 5000L,
+                            finiteKey = up.toXp,
+                            fillParent = false
+                        )
+                    } else {
+                        CelebrationParticles(
+                            tier = up.tier,
+                            modifier = Modifier.matchParentSize(),
+                            lowEnd = particlesLowEnd,
+                            burstKey = up.toXp
+                        )
+                    }
                     Column(modifier = Modifier.padding(24.dp)) {
-                        // Eternity tiers: the earned mark itself, large
-                        // and gold, with its name underneath — the dialog
-                        // never named which mark was earned before.
-                        // Non-eternity tiers have no mark (mark == null).
+                        // Hero, by what was earned:
+                        // - theme unlock: the theme itself — emblem
+                        //   reveal + name (others from a multi-theme
+                        //   unlock as small emblems under it);
+                        // - otherwise the rank emblem, its evolution
+                        //   (glow/rings/aura/prestige frame) building
+                        //   up once via AnimatedRankIcon;
+                        // - eternity tiers also name the earned mark:
+                        //   beside the rank emblem when there is no
+                        //   theme hero, as a smaller row under the
+                        //   theme hero when there is.
                         val mark = up.toLevel.mark
-                        if (mark != null) {
-                            Column(
+                        if (best != null) {
+                            ThemeUnlockHero(
+                                theme = best,
+                                others = up.newThemes.filter { it.id != best.id },
+                                isEnglishUi = isEnglishUi,
+                                light = appThemeKey == "light"
+                            )
+                            if (mark != null) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    EternityMarkIcon(
+                                        markIndex = mark.index,
+                                        size = 40.dp,
+                                        earned = true
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = mark.displayName(isEnglishUi),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(14.dp))
+                        } else {
+                            Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                EternityMarkIcon(
-                                    markIndex = mark.index,
-                                    size = 72.dp,
-                                    earned = true
+                                AnimatedRankIcon(
+                                    rankIndex = up.toLevel.titleIndex,
+                                    size = if (mark != null) 76.dp else 96.dp,
+                                    evolutionStars = up.toLevel.stars,
+                                    prestigeTier = prestigeFor(up.toXp).frameTier
                                 )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = mark.displayName(isEnglishUi),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    // Same accent as the mark itself.
-                                    color = MaterialTheme.colorScheme.primary
-                                )
+                                if (mark != null) {
+                                    Spacer(modifier = Modifier.width(16.dp))
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        EternityMarkIcon(
+                                            markIndex = mark.index,
+                                            size = 72.dp,
+                                            earned = true
+                                        )
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = mark.displayName(isEnglishUi),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            // Same accent as the mark itself.
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
                             }
                             Spacer(modifier = Modifier.height(14.dp))
                         }
@@ -1539,7 +1687,7 @@ fun LibraryScreen(
                                     R.string.xp_celebration_plain,
                                     up.toLevel.title.displayName(isEnglishUi),
                                     up.toLevel.xpToNext
-                                )
+                                ).localizedDigits(faUi)
                             }
                         )
                         // Drawn stars under the sentence (fractional fill,
@@ -1564,18 +1712,7 @@ fun LibraryScreen(
                                 }
                             }
                             TextButton(onClick = {
-                                scope.launch {
-                                    // Guard (same as SettingsViewModel.setCharTheme):
-                                    // best is genuinely unlocked by
-                                    // construction (RankHook's fresh
-                                    // filter), but never store a theme
-                                    // the unlock check rejects.
-                                    if (best != null && RankService(rankPrefs).isUnlocked(best)) {
-                                        prefs.setCharTheme(best.id)
-                                    }
-                                    RankHook.acknowledgeXpCelebration(rankPrefs, up.toXp)
-                                    xpRankUp = null
-                                }
+                                dismissXpUp(activateTheme = true)
                             }) {
                                 Text(
                                     if (best != null) stringResource(R.string.yes)
@@ -1589,30 +1726,258 @@ fun LibraryScreen(
         }
     }
 
-    // Secret-code unlock celebration (WPF SecretTyped parity).
-    secretUnlocked?.let { theme ->
-        AlertDialog(
-            onDismissRequest = { secretUnlocked = null },
-            title = { Text(stringResource(R.string.new_theme_unlocked)) },
-            text = { Text(stringResource(R.string.secret_theme_message, theme.displayName(isEnglishUi))) },
-            confirmButton = {
-                TextButton(onClick = {
-                    scope.launch {
-                        // Guard (same as SettingsViewModel.setCharTheme):
-                        // the theme was secret-unlocked a moment ago in
-                        // this flow, but never store a theme the unlock
-                        // check rejects.
-                        if (RankService(rankPrefs).isUnlocked(theme)) {
-                            prefs.setCharTheme(theme.id)
-                        }
-                        secretUnlocked = null
-                    }
-                }) { Text(stringResource(R.string.yes)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { secretUnlocked = null }) { Text(stringResource(R.string.no)) }
+    // Achievement/quest celebration (home only, like XP): lists
+    // what this refresh newly unlocked/completed and the bonus XP
+    // paid. Recording already happened in refreshProgression, so
+    // dismissing is final — it never reappears or nags. Waits
+    // behind the XP celebration when both fired in one visit.
+    if (xpRankUp == null) {
+        progressionCelebration?.let { celebration ->
+            // Three weights of celebration:
+            // - quest-only: light — a smaller toast-like card,
+            //   few particles, short burst;
+            // - achievement: the standard card + burst;
+            // - hidden achievement: distinct mystery treatment —
+            //   dark violet card, violet burst, its own title, and
+            //   each hidden row flips from «؟؟؟» to its real name.
+            val questOnly = celebration.newAchievements.isEmpty()
+            val hasHidden = celebration.newAchievements.any { it.def.hidden }
+            // Remembered so the burst's palette identity is
+            // stable across recompositions of the dialog.
+            val mysteryPalette = remember(hasHidden) {
+                if (hasHidden) {
+                    listOf(
+                        Color(0xFFDDD6FE), Color(0xFFA78BFA),
+                        Color(0xFF8B5CF6), Color(0xFF6D28D9),
+                        Color.White
+                    )
+                } else {
+                    null
+                }
             }
-        )
+            val celebrationKey = remember(celebration) {
+                celebration.newAchievements.joinToString(",") { it.def.id } +
+                    "|" + celebration.completedQuests.joinToString(",") { it.id } +
+                    "|" + celebration.xpAwarded
+            }
+            val mysteryCard = Color(0xFF1E1B2E)
+            val mysteryText = Color(0xFFEDE9FE)
+            val mysteryMuted = Color(0xFFC4B5FD)
+            Dialog(onDismissRequest = { progressionCelebration = null }) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(if (questOnly) 0.88f else 1f),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = if (hasHidden) {
+                        CardDefaults.cardColors(
+                            containerColor = mysteryCard,
+                            contentColor = mysteryText
+                        )
+                    } else {
+                        CardDefaults.cardColors()
+                    }
+                ) {
+                    Box {
+                        CelebrationParticles(
+                            tier = if (questOnly) {
+                                CelebrationTier.STAR
+                            } else {
+                                CelebrationTier.TITLE
+                            },
+                            modifier = Modifier.matchParentSize(),
+                            particleCount = if (questOnly) 14 else 70,
+                            durationTicks = if (questOnly) 45 else 90,
+                            paletteOverride = mysteryPalette,
+                            lowEnd = particlesLowEnd,
+                            burstKey = celebrationKey
+                        )
+                        Column(
+                            modifier = Modifier.padding(if (questOnly) 16.dp else 24.dp)
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    when {
+                                        hasHidden ->
+                                            R.string.progression_celebration_hidden_title
+                                        questOnly ->
+                                            R.string.progression_celebration_quest_title
+                                        else ->
+                                            R.string.progression_celebration_title
+                                    }
+                                ),
+                                style = if (questOnly) {
+                                    MaterialTheme.typography.titleMedium
+                                } else {
+                                    MaterialTheme.typography.titleLarge
+                                },
+                                color = if (hasHidden) {
+                                    mysteryText
+                                } else {
+                                    Color.Unspecified
+                                }
+                            )
+                            Spacer(
+                                modifier = Modifier.height(if (questOnly) 10.dp else 16.dp)
+                            )
+                            celebration.newAchievements.forEach { unlock ->
+                                val xpText = stringResource(
+                                    R.string.progression_celebration_xp,
+                                    unlock.rewardXp
+                                ).localizedDigits(faUi)
+                                if (unlock.def.hidden) {
+                                    MysteryAchievementReveal(
+                                        name = unlock.def.displayName(isEnglishUi),
+                                        desc = unlock.def.displayDesc(isEnglishUi),
+                                        xpText = xpText,
+                                        nameColor = mysteryText,
+                                        descColor = mysteryMuted
+                                    )
+                                } else {
+                                    Text(
+                                        text = "✦ " +
+                                            unlock.def.displayName(isEnglishUi) +
+                                            " · " + xpText,
+                                        style = MaterialTheme.typography.bodyLarge
+                                    )
+                                    Text(
+                                        text = unlock.def.displayDesc(isEnglishUi),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
+                            celebration.completedQuests.forEach { quest ->
+                                Text(
+                                    text = "✓ " + quest.displayName(isEnglishUi) +
+                                        " · " + stringResource(
+                                            R.string.progression_celebration_xp,
+                                            quest.rewardXp
+                                        ).localizedDigits(faUi),
+                                    style = if (questOnly) {
+                                        MaterialTheme.typography.bodyMedium
+                                    } else {
+                                        MaterialTheme.typography.bodyLarge
+                                    }
+                                )
+                                Spacer(
+                                    modifier = Modifier.height(if (questOnly) 4.dp else 8.dp)
+                                )
+                            }
+                            Text(
+                                text = stringResource(
+                                    R.string.progression_celebration_xp,
+                                    celebration.xpAwarded
+                                ).localizedDigits(faUi),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (hasHidden) {
+                                    mysteryMuted
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                }
+                            )
+                            Spacer(
+                                modifier = Modifier.height(if (questOnly) 8.dp else 16.dp)
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                TextButton(
+                                    onClick = { progressionCelebration = null }
+                                ) {
+                                    Text(stringResource(R.string.xp_celebration_ok))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Secret-code unlock celebration (WPF SecretTyped parity):
+    // same theme hero as the XP unlock — the first theme (the one
+    // activation applies) big, any others as small emblems, over
+    // the first theme's own finite particle layer.
+    secretUnlocked?.let { themes ->
+        val theme = themes.first()
+        // Dismiss first, activate async (same as dismissXpUp);
+        // guard against double-tap re-entry.
+        var secretDismissing by remember { mutableStateOf(false) }
+        fun dismissSecret(activateTheme: Boolean = false) {
+            if (secretDismissing) return
+            secretDismissing = true
+            secretUnlocked = null
+            if (activateTheme) {
+                scope.launch {
+                    // Guard (same as SettingsViewModel.setCharTheme):
+                    // the theme was secret-unlocked a moment ago in
+                    // this flow, but never store a theme the unlock
+                    // check rejects. A multi-theme code activates
+                    // its first theme.
+                    if (RankService(rankPrefs).isUnlocked(theme)) {
+                        prefs.setCharTheme(theme.id)
+                    }
+                }
+            }
+        }
+        Dialog(onDismissRequest = { dismissSecret() }) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp)
+            ) {
+                Box {
+                    if (theme.particle.isNotBlank()) {
+                        ParticleLayer(
+                            type = theme.particle,
+                            enabled = true,
+                            modifier = Modifier.matchParentSize(),
+                            theme = theme,
+                            light = appThemeKey == "light",
+                            lowEnd = particlesLowEnd,
+                            finiteDurationMillis = 5000L,
+                            finiteKey = themes.joinToString(",") { it.id },
+                            fillParent = false
+                        )
+                    }
+                    Column(modifier = Modifier.padding(24.dp)) {
+                        Text(
+                            text = stringResource(R.string.new_theme_unlocked),
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        ThemeUnlockHero(
+                            theme = theme,
+                            others = themes.drop(1),
+                            isEnglishUi = isEnglishUi,
+                            light = appThemeKey == "light"
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Text(
+                            stringResource(
+                                R.string.secret_theme_message,
+                                themes.joinToString(" + ") {
+                                    it.displayName(isEnglishUi)
+                                }
+                            )
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(onClick = { dismissSecret() }) {
+                                Text(stringResource(R.string.no))
+                            }
+                            TextButton(onClick = {
+                                dismissSecret(activateTheme = true)
+                            }) { Text(stringResource(R.string.yes)) }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // «Start over?» prompt (WPF AskRestart parity): shown when opening an
@@ -1650,6 +2015,10 @@ fun LibraryScreen(
             onDismiss = { menuFor = null },
             onFavorite = {
                 scope.launch { viewModel.toggleFavorite(target) }
+                menuFor = null
+            },
+            onPin = {
+                scope.launch { viewModel.togglePin(target) }
                 menuFor = null
             },
             onCollection = {

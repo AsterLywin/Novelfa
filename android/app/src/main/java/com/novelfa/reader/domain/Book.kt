@@ -83,8 +83,19 @@ data class Book(
      * count FILES (totalChapters = bundleCount,
      * lastChapterIndex = finished inner files), never chapters.
      */
-    val bundleProgress: Int = 0
+    val bundleProgress: Int = 0,
+    /**
+     * Pin-to-top: epoch millis when the user pinned this book,
+     * null = not pinned. Pinned books lead every library list
+     * (see library pinnedFirst); within the pinned group the
+     * active sort still decides, so the timestamp is state,
+     * not a sort key.
+     */
+    val pinnedAt: Long? = null
 )
+
+/** True when the user pinned this book to the top of the library. */
+val Book.isPinned: Boolean get() = pinnedAt != null
 
 /** True when this row is a document-bundle ZIP, not a single book. */
 val Book.isBundle: Boolean get() = bundleCount > 0

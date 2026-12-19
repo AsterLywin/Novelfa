@@ -13,6 +13,7 @@ import com.novelfa.reader.reader.parseSectionPosition
 import com.novelfa.reader.reader.serializeSectionPosition
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.util.Base64
 
@@ -384,8 +385,14 @@ class ReaderExtrasStore(private val context: Context) {
         }
     }
 
-    /** Atomically appends [quote] if no quote for the same range is already saved. */
-    suspend fun addQuote(bookId: String, quote: TextQuote) {
+    /**
+     * Atomically appends [quote] if no quote for the same range is
+     * already saved. Returns true only when a NEW quote landed, so
+     * callers can bump the daily-quote quest counter exactly once
+     * per saved quote (a re-save of the same range bumps nothing).
+     */
+    suspend fun addQuote(bookId: String, quote: TextQuote): Boolean {
+        var added = false
         context.readerExtrasDataStore.edit { prefs ->
             val key = quotesKey(bookId)
             val current = parseQuotes(prefs[key])
@@ -393,7 +400,36 @@ class ReaderExtrasStore(private val context: Context) {
                 return@edit
             }
             prefs[key] = serializeQuotes(current + quote)
+            added = true
         }
+        return added
+    }
+
+    /**
+     * Total saved quotes to total highlights across [bookIds]
+     * (null = every book in the store), for the achievement
+     * counters. One DataStore snapshot, parsed off the caller's
+     * thread by the caller (RankHook runs it on IO): the scan is
+     * one pass over the qt_/hl_ keys, never per-book flows.
+     * Passing the non-private ids keeps private books' quotes and
+     * highlights out of the achievement stats.
+     */
+    suspend fun quoteHighlightCounts(bookIds: Set<String>? = null): Pair<Int, Int> {
+        val prefs = context.readerExtrasDataStore.data.first()
+        var quotes = 0
+        var highlights = 0
+        for ((key, value) in prefs.asMap()) {
+            val raw = value as? String ?: continue
+            when {
+                key.name.startsWith("qt_") &&
+                    (bookIds == null || key.name.removePrefix("qt_") in bookIds) ->
+                    quotes += parseQuotes(raw).size
+                key.name.startsWith("hl_") &&
+                    (bookIds == null || key.name.removePrefix("hl_") in bookIds) ->
+                    highlights += parseHighlights(raw).size
+            }
+        }
+        return quotes to highlights
     }
 
     /** Atomically removes any quote matching [quote]'s range. */

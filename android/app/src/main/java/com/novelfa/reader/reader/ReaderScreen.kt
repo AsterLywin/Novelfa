@@ -192,6 +192,8 @@ import coil.compose.AsyncImage
 import com.novelfa.reader.domain.CharacterThemes
 import com.novelfa.reader.theme.ParticleLayer
 import com.novelfa.reader.data.PrefsStoreRankPrefs
+import com.novelfa.reader.domain.ProgressionStore
+import com.novelfa.reader.domain.ReadingStats
 import com.novelfa.reader.domain.XpContentKeyResolver
 import com.novelfa.reader.domain.XpStore
 import com.novelfa.reader.theme.characterPages
@@ -1114,7 +1116,23 @@ fun ReaderScreen(
         if (text.isEmpty()) return
         if (quotes.none { it.chapter == chap && it.start == s && it.end == e }) {
             val q = TextQuote(chap, s, e, text, System.currentTimeMillis())
-            scope.launch { extrasStore.addQuote(bookId, q) }
+            scope.launch {
+                // Daily-quote quest counter: only a genuinely new
+                // quote in a non-private book counts (same privacy
+                // rule as XP credits). awaitLoaded first so the
+                // counter read-modify-write never clobbers the
+                // stored counters from a cold cache.
+                if (extrasStore.addQuote(bookId, q) &&
+                    repo.book(bookId)?.isPrivate != true
+                ) {
+                    val rankPrefs = PrefsStoreRankPrefs(prefs)
+                    rankPrefs.awaitLoaded()
+                    ProgressionStore(rankPrefs).bumpCounter(
+                        ProgressionStore.COUNTER_QUOTES,
+                        ReadingStats.dateKey(java.util.Calendar.getInstance())
+                    )
+                }
+            }
         }
         clearSelection()
         scope.launch { snackbar.showSnackbar(quoteSavedMsg) }

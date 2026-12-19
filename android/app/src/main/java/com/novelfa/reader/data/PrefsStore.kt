@@ -33,6 +33,12 @@ class PrefsStore(private val context: Context) {
         // pre-star-gate unlocks + one-time migration flag.
         val GRANDFATHERED_THEMES = stringPreferencesKey("GrandfatheredThemes")
         val STAR_GATE_MIGRATED = stringPreferencesKey("StarGateMigrated")
+        // One-time 75-step grandfather latch (RankService.STEP75_KEY).
+        // Must be a real DataStore key: without it the bridge had no
+        // persist branch, the latch lived only in the in-memory cache,
+        // and the migration re-ran (re-grandfathering by the old
+        // 60-step table) on every cold start.
+        val STEP75_MIGRATED = stringPreferencesKey("Step75Migrated")
         // XP rank system additive keys (XpStore, same cache pattern).
         val TOTAL_XP = stringPreferencesKey("TotalXp")
         val XP_LEDGER = stringPreferencesKey("XpLedger")
@@ -41,6 +47,24 @@ class PrefsStore(private val context: Context) {
         val XP_CELEBRATED = stringPreferencesKey("XpCelebratedXp")
         val XP_REKEYED = stringPreferencesKey("XpRekeyed")
         val XP_RECOMPUTED = stringPreferencesKey("XpRecomputedV1")
+        // Rank progression (prestige/achievements/quests): same
+        // RankPrefs string-store pattern, key names owned by
+        // ProgressionStore in domain/RankProgression.kt.
+        val PROGRESSION_ACHIEVEMENTS = stringPreferencesKey("ProgressionAchievements")
+        val PROGRESSION_QUESTS = stringPreferencesKey("ProgressionQuests")
+        val PROGRESSION_COUNTERS = stringPreferencesKey("ProgressionCounters")
+        val LIFETIME_READING_MINUTES = stringPreferencesKey("LifetimeReadingMinutes")
+        // Monotonic max-seen date (yyyy-MM-dd) for quest evaluation:
+        // a rewound clock must not re-open already-claimed daily/
+        // weekly quest periods (ProgressionStore.MAX_SEEN_DATE_KEY).
+        val PROGRESSION_MAX_SEEN_DATE = stringPreferencesKey("ProgressionMaxSeenDate")
+        // Lifetime reading SECONDS, accumulated in the same
+        // transaction that adds to the per-day history (see
+        // addTodayReadSeconds): the history prunes at 90 days and
+        // the readers add 30 s chunks, so minutes alone would lose
+        // both the pruned days and every sub-minute remainder.
+        // RankHook folds seconds/60 into LifetimeReadingMinutes.
+        val LIFETIME_READING_SECONDS = longPreferencesKey("LifetimeReadingSeconds")
 
         // Task 8 additive keys (PIN hash, support counter, locale, reader defaults).
         val PIN_HASH = stringPreferencesKey("pinHash")
@@ -385,11 +409,32 @@ class PrefsStore(private val context: Context) {
             prefs[SMART_TODAY_SECONDS] = minOf(86_400, cur + deltaSec)
             val hist = com.novelfa.reader.domain.ReadingStats.parse(prefs[READING_HISTORY])
             val seeded = if (hist.isEmpty() && cur > 0) mapOf(today to cur) else hist
-            prefs[READING_HISTORY] = com.novelfa.reader.domain.ReadingStats.serialize(
-                com.novelfa.reader.domain.ReadingStats.add(seeded, today, deltaSec)
-            )
+            val newHist = com.novelfa.reader.domain.ReadingStats.add(seeded, today, deltaSec)
+            prefs[READING_HISTORY] =
+                com.novelfa.reader.domain.ReadingStats.serialize(newHist)
+            // Lifetime seconds (seed + increment, never double-counted):
+            // the first add after this key exists seeds from the
+            // history as it stood BEFORE this delta (the seeded map,
+            // today included), then only the seconds this call
+            // actually landed in the history (cap-aware: a day
+            // already at 86,400 s adds 0) are incremented. Later
+            // adds only increment, so the 90-day prune can never
+            // rewind or re-add a day. A backup restore that merges
+            // history without touching this key is folded in by
+            // RankHook's seed (max of history minutes vs lifetime).
+            val landed = ((newHist[today] ?: 0) - (seeded[today] ?: 0))
+                .coerceAtLeast(0)
+            val lifetimeBefore = prefs[LIFETIME_READING_SECONDS]
+                ?: seeded.values.sum().toLong()
+            prefs[LIFETIME_READING_SECONDS] = lifetimeBefore + landed
         }
     }
+
+    /** Lifetime reading seconds (see [LIFETIME_READING_SECONDS]); 0 when never seeded. */
+    suspend fun lifetimeReadingSeconds(): Long =
+        context.dataStore.data.map {
+            (it[LIFETIME_READING_SECONDS] ?: 0L).coerceAtLeast(0L)
+        }.first()
 
     /** Merge a backup's reading history (per-day max wins). */
     suspend fun mergeReadingHistory(raw: String) {

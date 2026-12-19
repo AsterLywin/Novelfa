@@ -166,6 +166,44 @@ class ThemesTest {
     }
 
     @Test
+    fun categories_alphabeticalByLocalizedLabel() {
+        // Aster, 2026-12-18: picker categories alphabetical in the
+        // UI language; themes inside keep their defined order.
+        val grouped = CharacterThemes.visibleByCategory { true }
+        val faLabels = mapOf(
+            "rezero" to "ری:زیرو",
+            "shadowslave" to "برده‌ی سایه",
+            "monogatari" to "مونوگاتاری",
+            "other" to "سایر"
+        )
+        val fa = CharacterThemes.sortCategoriesAlphabetically(
+            grouped, english = false
+        ) { faLabels.getValue(it) }
+        assertEquals(
+            listOf("shadowslave", "rezero", "other", "monogatari"),
+            fa.map { it.first }
+        )
+        val enLabels = mapOf(
+            "rezero" to "Re:Zero",
+            "shadowslave" to "Shadow Slave",
+            "monogatari" to "Monogatari",
+            "other" to "Other"
+        )
+        val en = CharacterThemes.sortCategoriesAlphabetically(
+            grouped, english = true
+        ) { enLabels.getValue(it) }
+        assertEquals(
+            listOf("monogatari", "other", "rezero", "shadowslave"),
+            en.map { it.first }
+        )
+        // Inner theme order untouched by the category sort.
+        assertEquals(
+            grouped.first { it.first == "shadowslave" }.second.map { it.id },
+            fa.first { it.first == "shadowslave" }.second.map { it.id }
+        )
+    }
+
+    @Test
     fun newThemes_upstream_07f935c() {
         // 29 new themes, none secret-only (upstream rank 0), but
         // none grandfather-eligible at 0 XP either: requiredRank
@@ -189,12 +227,13 @@ class ThemesTest {
         }
         val satella = CharacterThemes.find("satella")!!
         assertEquals("unseen_shadows", satella.particle)
-        assertEquals(9 to 3, satella.stepTitle to satella.stepStar)
+        assertEquals(13 to 3, satella.stepTitle to satella.stepStar)
         val shinobu = CharacterThemes.find("shinobu")!!
         assertEquals("kissshot_blood", shinobu.particle)
-        assertEquals(8 to 4, shinobu.stepTitle to shinobu.stepStar)
-        // General themes sit on the earliest empty steps.
-        assertEquals(5, XpRank.xpForStep(
+        assertEquals(12 to 5, shinobu.stepTitle to shinobu.stepStar)
+        // 75-step table (2026-12-18): candle is the first
+        // earnable theme, at 250 XP.
+        assertEquals(250, XpRank.xpForStep(
             CharacterThemes.find("candle")!!.stepTitle,
             CharacterThemes.find("candle")!!.stepStar
         ))
@@ -206,15 +245,15 @@ class ThemesTest {
     fun starGate_everyThemeUniqueStep() {
         // Aster 2026-12-17: one theme per step, never two.
         val steps = CharacterThemes.All.map { it.stepTitle to it.stepStar }
-        // 47 of the 60 steps carry a theme (18 + 29 upstream).
+        // 47 of the 75 steps carry a theme (18 + 29 upstream).
         assertEquals(47, steps.size)
         assertEquals(steps.size, steps.toSet().size)
-        assertTrue(steps.all { (t, st) -> t in 0..11 && st in 1..5 })
+        assertTrue(steps.all { (t, st) -> t in 0..14 && st in 1..5 })
         // Free default at step 0; secret themes late and unique.
         assertEquals(0 to 1, CharacterThemes.find("subaru")!!.let {
             it.stepTitle to it.stepStar
         })
-        assertEquals(11 to 5, CharacterThemes.find("throne")!!.let {
+        assertEquals(14 to 5, CharacterThemes.find("throne")!!.let {
             it.stepTitle to it.stepStar
         })
         // Thresholds strictly increase with step index.
@@ -223,7 +262,21 @@ class ThemesTest {
         assertEquals(needs.sorted(), needs)
         assertEquals(needs.size, needs.toSet().size)
         assertEquals(0, needs.first())
-        assertEquals(35_000, needs.last())
+        assertEquals(50_000, needs.last())
+        // 75-step table (Aster, 2026-12-18): subaru is the free
+        // starter; 28 steps stay empty so the first earnable
+        // theme needs 250 XP and unlocks stay sparse.
+        val empty = (0..74).toSet() -
+            CharacterThemes.All.map { it.stepIndex }.toSet()
+        assertEquals(28, empty.size)
+        assertEquals(250, needs[1])
+        // Median theme (24th of 47, shaula) sits at 9,000 XP.
+        assertEquals(9_000, needs[23])
+        // No two adjacent unlocks closer than 50 XP (after the
+        // free starter), and gaps grow up the curve.
+        val gaps = needs.zipWithNext { a, b -> b - a }
+        assertTrue(gaps.drop(1).all { it >= 50 })
+        assertEquals(5_000, gaps.last())
     }
 
     @Test

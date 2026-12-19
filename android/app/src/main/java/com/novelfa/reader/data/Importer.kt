@@ -449,7 +449,10 @@ class Importer(
             !book.contentHash.isNullOrBlank() -> readingRecordFor(book, book.contentHash, null)
             else -> null
         } ?: return@withContext
-        recordStore.upsert(record)
+        // The book is still present, so its pin state is
+        // authoritative: capturing an unpinned book must clear a
+        // stale pinned orphan, or re-import would resurrect the pin.
+        recordStore.upsert(record, authoritativePin = true)
     }
 
     /**

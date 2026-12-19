@@ -184,4 +184,77 @@ class BackupRoundTripTest {
         )
         assertEquals(14, prefs.getFinishedBooksRestored())
     }
+
+    @Test
+    fun export_wipe_apply_restoresProgression() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val app = context.applicationContext as NovelfaApplication
+        val prefs = PrefsStore(context.applicationContext)
+        val dao = app.db.bookDao()
+        val rankPrefs = PrefsStoreRankPrefs(prefs)
+        val service = BackupService(context.applicationContext, prefs, dao, rankPrefs)
+
+        // Seed progression state, then export.
+        rankPrefs.awaitLoaded()
+        val store = com.novelfa.reader.domain.ProgressionStore(rankPrefs)
+        store.recordUnlocks(listOf("finished:0", "streak:1"))
+        store.recordClaims(listOf("daily_minutes_15@2026-12-17"))
+        store.ensureLifetimeReadingMinutesAtLeast(1234)
+        rankPrefs.flush()
+
+        val out = ByteArrayOutputStream()
+        service.exportBackup(out)
+        val bytes = out.toByteArray()
+
+        // Wipe progression (fresh install): keys out of DataStore,
+        // bridge cache cleared so nothing stale is read back.
+        rankPrefs.flush()
+        @Suppress("UNCHECKED_CAST")
+        val dataStore = Class.forName("com.novelfa.reader.data.PrefsStoreKt")
+            .getDeclaredMethod("getDataStore", Context::class.java)
+            .apply { isAccessible = true }
+            .invoke(null, context.applicationContext) as DataStore<Preferences>
+        dataStore.edit { p ->
+            p.remove(PrefsStore.PROGRESSION_ACHIEVEMENTS)
+            p.remove(PrefsStore.PROGRESSION_QUESTS)
+            p.remove(PrefsStore.LIFETIME_READING_MINUTES)
+            p.remove(PrefsStore.LIFETIME_READING_SECONDS)
+        }
+        clearBridgeSharedCache()
+
+        val preview = when (val r = service.inspectBackup(ByteArrayInputStream(bytes))) {
+            is InspectResult.Ok -> r.preview
+            is InspectResult.Failed -> throw AssertionError("inspect failed: ${r.error}")
+        }
+        assertEquals(
+            setOf("finished:0", "streak:1"), preview.achievements.toSet()
+        )
+        assertEquals(listOf("daily_minutes_15@2026-12-17"), preview.claimedQuests)
+        assertEquals(1234, preview.lifetimeReadingMinutes)
+
+        service.applyBackup(preview)
+        val restoredPrefs = PrefsStoreRankPrefs(prefs)
+        restoredPrefs.awaitLoaded()
+        val restored = com.novelfa.reader.domain.ProgressionStore(restoredPrefs)
+        assertEquals(
+            setOf("finished:0", "streak:1"), restored.unlockedAchievements
+        )
+        assertEquals(
+            setOf("daily_minutes_15@2026-12-17"), restored.claimedQuests
+        )
+        assertEquals(1234, restored.lifetimeReadingMinutes)
+
+        // Leave no progression behind: the suite shares one
+        // DataStore + bridge cache, and a leftover bonus floor
+        // would raise totals in later backup tests.
+        restoredPrefs.flush()
+        dataStore.edit { p ->
+            p.remove(PrefsStore.PROGRESSION_ACHIEVEMENTS)
+            p.remove(PrefsStore.PROGRESSION_QUESTS)
+            p.remove(PrefsStore.PROGRESSION_COUNTERS)
+            p.remove(PrefsStore.LIFETIME_READING_MINUTES)
+            p.remove(PrefsStore.LIFETIME_READING_SECONDS)
+        }
+        clearBridgeSharedCache()
+    }
 }
