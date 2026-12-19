@@ -2810,98 +2810,22 @@ fun ReaderScreen(
                         modifier = Modifier.padding(16.dp)
                     )
                 } else {
-                    @Suppress("UNUSED_EXPRESSION")
-                    rev
-                    val chapterListState = rememberLazyListState()
-                    // Land on the chapter being read when the drawer
-                    // opens — with long books the current row can be far
-                    // off-screen otherwise.
-                    LaunchedEffect(drawerState.isOpen) {
-                        if (drawerState.isOpen && v.chapters.isNotEmpty()) {
-                            val target = v.index.coerceIn(0, v.chapters.size - 1)
-                            // Only pull the list when the current
-                            // chapter is actually off-screen — yanking
-                            // it on every open feels like a jump when
-                            // the list was being browsed by hand.
-                            val visible = chapterListState.layoutInfo.visibleItemsInfo
-                            if (visible.none { it.index == target }) {
-                                chapterListState.scrollToItem(target)
-                            }
+                    ReaderChapterList(
+                        vm = v,
+                        rev = rev,
+                        drawerOpen = drawerState.isOpen,
+                        onChapterClick = { i ->
+                            // Close at once, concurrent with the
+                            // load: the drawer used to stay open
+                            // until the chapter finished building,
+                            // so a second tap during a slow load
+                            // launched a second jump and the reader
+                            // landed on the wrong chapter (see
+                            // gotoChapter's guard).
+                            scope.launch { drawerState.close() }
+                            scope.launch { gotoChapter(v, i) }
                         }
-                    }
-                    LazyColumn(state = chapterListState) {
-                        itemsIndexed(v.chapters, key = { _, c -> c.file.absolutePath }) { i, c ->
-                            val selected = i == v.index
-                            // Selection is a thin accent bar + accent
-                            // title + filled number chip — deliberately
-                            // NOT a full-width background pill: the old
-                            // NavigationDrawerItem selected pill was a
-                            // big rounded rectangle that dominated the
-                            // row (2026-11-05: "not appropriate").
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 52.dp)
-                                    .clickable {
-                                        // Close at once, concurrent with
-                                        // the load: the drawer used to stay
-                                        // open until the chapter finished
-                                        // building, so a second tap during
-                                        // a slow load launched a second
-                                        // jump and the reader landed on
-                                        // the wrong chapter (see
-                                        // gotoChapter's guard).
-                                        scope.launch { drawerState.close() }
-                                        scope.launch { gotoChapter(v, i) }
-                                    }
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(3.dp)
-                                        .height(28.dp)
-                                        .clip(RoundedCornerShape(2.dp))
-                                        .background(
-                                            if (selected) MaterialTheme.colorScheme.primary
-                                            else Color.Transparent
-                                        )
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                // Number chip (same avatar-chip language
-                                // as the character rows): bare numeric
-                                // titles no longer leave the row looking
-                                // empty, and titled chapters gain their
-                                // number.
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (selected) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.surfaceVariant
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = String.format("%d", i + 1),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimary
-                                        else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = c.title,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (selected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
+                    )
                 }
             }
         }
@@ -3206,34 +3130,21 @@ fun ReaderScreen(
                 contentAlignment = Alignment.Center
             ) {
                 when {
-                    loadError && vm == null -> {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(openErr)
-                            loadErrorDetail?.let { detail ->
-                                Spacer(Modifier.height(8.dp))
-                                Text(detail, style = MaterialTheme.typography.bodySmall)
-                            }
-                            TextButton(onClick = { closeReader() }) { Text(stringResource(R.string.close)) }
-                        }
-                    }
-                    pageHtml.isEmpty() -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator()
-                        if (preparingFile) {
-                            Spacer(Modifier.height(16.dp))
-                            Text(stringResource(R.string.reader_preparing_file))
-                        }
-                        // A bare spinner cannot tell "slow" from
-                        // "stuck": show the live conversion progress
-                        // whenever the open path reports it.
-                        convertProgress?.let { (done, total) ->
-                            Spacer(Modifier.height(16.dp))
-                            Text(stringResource(R.string.reader_convert_progress, done, total))
-                        }
-                    }
-                    else -> ReaderWebView(
+                    loadError && vm == null -> ReaderLoadErrorContent(
+                        openErr = openErr,
+                        loadErrorDetail = loadErrorDetail,
+                        onClose = { closeReader() }
+                    )
+                    pageHtml.isEmpty() -> ReaderLoadingContent(
+                        preparingFile = preparingFile,
+                        convertProgress = convertProgress
+                    )
+                    else -> ReaderWebContent(
                         html = pageHtml,
                         baseUrl = pageBase,
                         bridge = bridge,
+                        vm = vm,
+                        fullscreenUi = fullscreenUi,
                         // Paged-mode image tap (native hit test): the
                         // paged document holds only the current
                         // chapter, so its index is the chapter.
@@ -3455,54 +3366,6 @@ fun ReaderScreen(
                                 }
                             }
                         },
-                        onSwipeLeft = {
-                            val v = vm
-                            if (v != null && v.readingMode == ReadingMode.PAGED_HORIZONTAL) {
-                                // Paged mode, strip math (show() uses
-                                // tx = -physLeft): LTR next pages sit to
-                                // the right, so a leftward swipe (content
-                                // dragged left) advances; RTL next pages
-                                // sit to the left, so a leftward swipe
-                                // goes back. The old mapping had this
-                                // backwards for both directions (never
-                                // noticed because onDown killed swipes).
-                                turnPage(v, forward = v.isEnglish)
-                            }
-                        },
-                        onSwipeRight = {
-                            val v = vm
-                            if (v != null && v.readingMode == ReadingMode.PAGED_HORIZONTAL) {
-                                // Mirror of the above: RTL next pages sit
-                                // to the left, so a rightward swipe
-                                // (content dragged right) advances.
-                                turnPage(v, forward = !v.isEnglish)
-                            }
-                        },
-                        // Native tap edges (see ReaderWebView): the
-                        // position-to-direction map is the JS tap-zone
-                        // map, NOT the swipe map — tapping the side a
-                        // page sits on turns to it. RTL: left = forward,
-                        // right = back. LTR: the mirror.
-                        onTapLeftEdge = {
-                            chromeTick++
-                            val v = vm
-                            if (fullscreenUi) {
-                                // Hidden chrome: any tap only
-                                // brings the bars back.
-                                fullscreenUi = false
-                            } else if (v != null && v.readingMode == ReadingMode.PAGED_HORIZONTAL) {
-                                turnPage(v, forward = !v.isEnglish)
-                            }
-                        },
-                        onTapRightEdge = {
-                            chromeTick++
-                            val v = vm
-                            if (fullscreenUi) {
-                                fullscreenUi = false
-                            } else if (v != null && v.readingMode == ReadingMode.PAGED_HORIZONTAL) {
-                                turnPage(v, forward = v.isEnglish)
-                            }
-                        },
                         // Fast-path tap turn: plain outer-zone taps
                         // turn inside the hit-test eval (one JS
                         // round-trip). Disabled in fullscreen (a
@@ -3516,27 +3379,16 @@ fun ReaderScreen(
                         ) {
                             !(vm?.isEnglish ?: false)
                         } else null,
-                        onPagedTurnResult = { forward, payload ->
-                            chromeTick++
+                        onChromeTick = { chromeTick++ },
+                        onFullscreenUiChange = { fullscreenUi = it },
+                        onChromeFadingChange = { chromeFading = it },
+                        onTurnPage = { v, forward -> turnPage(v, forward) },
+                        onPagedTurnActivity = {
                             readerActivity[0] =
                                 android.os.SystemClock.uptimeMillis()
-                            val v = vm
-                            if (v != null &&
-                                v.readingMode == ReadingMode.PAGED_HORIZONTAL
-                            ) {
-                                handleTurnResult(v, forward, 0, payload)
-                            }
                         },
-                        // Middle tap (both modes, native-viewer parity):
-                        // toggles fullscreen — the top/bottom bars and
-                        // the system bars hide or come back, exactly as
-                        // the top-bar fullscreen button does. The
-                        // floating exit button stays as the other way
-                        // out while fullscreen is on.
-                        onTapMiddle = {
-                            chromeTick++
-                            if (fullscreenUi) fullscreenUi = false
-                            else chromeFading = true
+                        onHandleTurnResult = { v, forward, payload ->
+                            handleTurnResult(v, forward, 0, payload)
                         }
                     )
                 }
@@ -3545,156 +3397,48 @@ fun ReaderScreen(
                 // the footnote bubble; touches pass through to the
                 // WebView below (a plain Box consumes nothing).
                 EyeCareOverlay(warmth = smartEyeWarmth, brightness = brightnessDraft ?: smartBrightness)
-                // Paged mode: ComicScreen-style page-move preview,
-                // text edition — a small "page X of Y" pill, so a turn
-                // is never a blind jump and a stuck pager (frozen
-                // number) is visible at a glance. Hidden while the
-                // pager is still building (0/0) and in fullscreen.
-                if (modeNow == ReadingMode.PAGED_HORIZONTAL && !fullscreenUi &&
-                    pagedPageCount > 0 && pagedPage in 1..pagedPageCount
-                ) {
-                    // Book-wide numbers (ReadEra-style) when the
-                    // cache can calibrate them: the current page
-                    // across the whole book, not just this chapter.
-                    // "~" marks an estimated total (some chapters
-                    // not yet counted); without any calibration the
-                    // pill falls back to the chapter-local numbers.
-                    val bookNumbers = chromePageNumbers
-                    Text(
-                        text = when (val n = bookNumbers) {
-                            null -> stringResource(R.string.page_indicator, pagedPage, pagedPageCount).localizedDigits(faUi)
-                            else -> if (n.exact) stringResource(R.string.page_indicator, n.page, n.total).localizedDigits(faUi)
-                            else stringResource(R.string.page_indicator_approx, n.page, n.total).localizedDigits(faUi)
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 132.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
-                            )
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-                // Paged mode, pager still building: the page pill
-                // above is hidden (0/0), so show a "preparing" pill
-                // in the same spot instead of a blank reader.
-                if (modeNow == ReadingMode.PAGED_HORIZONTAL && !fullscreenUi &&
-                    pagerBuilding && pagedPageCount == 0
-                ) {
-                    Text(
-                        text = stringResource(R.string.pager_building),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 132.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
-                            )
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-                // Vertical mode: book-wide numbers from summed
-                // chapter heights (see verticalBookPageNumbers).
-                // NO document-geometry fallback: the old fallback
-                // showed ceil(stitchedDocHeight / viewport), which
-                // grew with every chapter stitched in while
-                // scrolling — exactly the reported bug
-                // (2026-12-13). Until heights can calibrate (a
-                // second or so after open), no pill is better than
-                // a wrong, growing one.
-                val verticalBookNumbers = chromePageNumbers
-                if (modeNow == ReadingMode.CONTINUOUS_VERTICAL && !fullscreenUi &&
-                    verticalBookNumbers != null
-                ) {
-                    Text(
-                        text = when (val n = verticalBookNumbers) {
-                            null -> ""
-                            else -> if (n.exact) stringResource(R.string.page_indicator, n.page, n.total).localizedDigits(faUi)
-                            else stringResource(R.string.page_indicator_approx, n.page, n.total).localizedDigits(faUi)
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 132.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
-                            )
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-                // Vertical mode: the next chapter is stitched in on
-                // scroll, so show a thin bar while an append/prepend is
-                // in flight — the user sees "loading" instead of a dead
-                // end at the bottom of the page.
-                if (modeNow == ReadingMode.CONTINUOUS_VERTICAL && vm?.isAppending == true) {
-                    LinearProgressIndicator(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 132.dp)
-                            .fillMaxWidth()
-                    )
-                }
-                // Footnote bubble, Moon+ Reader style (see
-                // handleFootnoteTap and FootnoteBubble): a bubble in
-                // Novelfa's UI surfaces, anchored to the tap point,
-                // with a triangle tail pointing at it, popping in
-                // with a spring scale pivoting at the tail. The
-                // transparent layer over
-                // the page dismisses it on any tap outside; a scroll,
-                // back key, chapter/page change or fullscreen toggle
-                // closes it too (see the onScroll clear, BackHandler
-                // and the LaunchedEffect above). The layer vanishes
-                // instantly on dismiss while the bubble scales out.
-                if (footnoteNote != null) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clickable { footnoteNote = null }
-                    )
-                }
-                if (footnoteNote != null || footnoteScale.value > 0.001f) {
-                    val note = footnoteNote ?: lastFootnoteNote
-                    if (note != null) {
-                        val v = vm
-                        FootnoteBubble(
-                            note = note,
-                            tap = footnoteTap,
-                            areaSize = footnoteAreaSize,
-                            bubbleSize = footnoteBubbleSize,
-                            onBubbleSize = { footnoteBubbleSize = it },
-                            scale = footnoteScale.value,
-                            linkColor = hexToColor(
-                                (Themes.findStatic(readerThemeKey) ?: Themes.DARK).link
-                            ),
-                            fontSizeSp = v?.fontSize ?: 18,
-                            lineHeight = (v?.lineHeight ?: 1.8).toFloat(),
-                            onOpen = {
-                                footnoteNote = null
-                                val vv = vm ?: return@FootnoteBubble
-                                scope.launch {
-                                    if (note.chapterIdx == vv.index) {
-                                        if (note.fragment.isNotBlank()) jumpToAnchor(vv, note.fragment)
-                                    } else {
-                                        if (note.fragment.isNotBlank()) pendingAnchor = note.fragment
-                                        gotoChapter(vv, note.chapterIdx)
-                                    }
-                                }
-                            },
-                            onNoteLink = { href, label -> openFootnoteLink(href, note, label) },
-                            onCopy = {
-                                clipboard.setText(AnnotatedString(note.text))
-                                scope.launch { snackbar.showSnackbar(copiedMsg) }
+                ReaderPagePills(
+                    modeNow = modeNow,
+                    fullscreenUi = fullscreenUi,
+                    pagedPage = pagedPage,
+                    pagedPageCount = pagedPageCount,
+                    pagerBuilding = pagerBuilding,
+                    chromePageNumbers = chromePageNumbers,
+                    faUi = faUi,
+                    isAppending = vm?.isAppending == true
+                )
+                ReaderFootnoteOverlay(
+                    footnoteNote = footnoteNote,
+                    lastFootnoteNote = lastFootnoteNote,
+                    footnoteTap = footnoteTap,
+                    footnoteAreaSize = footnoteAreaSize,
+                    footnoteBubbleSize = footnoteBubbleSize,
+                    onBubbleSizeChange = { footnoteBubbleSize = it },
+                    footnoteScale = footnoteScale.value,
+                    readerThemeKey = readerThemeKey,
+                    fontSizeSp = vm?.fontSize ?: 18,
+                    lineHeight = (vm?.lineHeight ?: 1.8).toFloat(),
+                    onDismiss = { footnoteNote = null },
+                    onOpen = { note ->
+                        footnoteNote = null
+                        val vv = vm ?: return@ReaderFootnoteOverlay
+                        scope.launch {
+                            if (note.chapterIdx == vv.index) {
+                                if (note.fragment.isNotBlank()) jumpToAnchor(vv, note.fragment)
+                            } else {
+                                if (note.fragment.isNotBlank()) pendingAnchor = note.fragment
+                                gotoChapter(vv, note.chapterIdx)
                             }
-                        )
+                        }
+                    },
+                    onOpenFootnoteLink = { href, note, label ->
+                        openFootnoteLink(href, note, label)
+                    },
+                    onCopy = { note ->
+                        clipboard.setText(AnnotatedString(note.text))
+                        scope.launch { snackbar.showSnackbar(copiedMsg) }
                     }
-                }
+                )
                 // Whole-book search bar (top of the reading area, so it
                 // works in fullscreen too once opened): query field,
                 // recent searches below it while nothing is searched,
@@ -3704,212 +3448,82 @@ fun ReaderScreen(
                 // match. There is no chapter-only scope: every
                 // search covers the whole book.
                 if (searchOpen && vm != null && pageHtml.isNotEmpty()) {
-                    // Focus the field (and raise the keyboard) when the
-                    // bar opens, so the user types straight away.
-                    LaunchedEffect(searchOpen) {
-                        searchFocusRequester.requestFocus()
-                        keyboardController?.show()
-                    }
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth()
-                            // Opaque, not 0.97 alpha: on a dark reader
-                            // theme the book text bled through the
-                            // near-white bar as unreadable ghost
-                            // lines (phone video 2026-12-13).
-                            .shadow(8.dp)
-                            .background(MaterialTheme.colorScheme.surface)
-                            // Constant status inset (overlay layout:
-                            // this bar sits at the very top, over
-                            // the chrome bar, in both states).
-                            .windowInsetsPadding(
-                                WindowInsets.statusBarsIgnoringVisibility
-                            )
-                            .padding(8.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(
-                                value = searchQuery,
-                                onValueChange = {
-                                    searchQuery = it
-                                    // The shown results belong to the
-                                    // old query: hide them while the
-                                    // user edits, so the list never
-                                    // disagrees with the field (the
-                                    // history shows again instead).
-                                    if (searchBookShown) searchBookShown = false
-                                },
-                                singleLine = true,
-                                placeholder = { Text(stringResource(R.string.search_hint)) },
-                                modifier = Modifier.weight(1f).focusRequester(searchFocusRequester),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(
-                                    onSearch = {
-                                        searchWholeBook()
-                                        // Submitting must not close the
-                                        // keyboard: the user refines the
-                                        // query right after, without
-                                        // tapping the field again.
-                                        searchFocusRequester.requestFocus()
-                                        keyboardController?.show()
-                                    }
-                                )
-                            )
-                            IconButton(onClick = {
-                                searchWholeBook()
-                                // The tap moves focus to the button and
-                                // hides the keyboard — put it back on
-                                // the field, same as the IME action.
-                                searchFocusRequester.requestFocus()
-                                keyboardController?.show()
-                            }) {
-                                AppIcon(AppIconKind.Search, tint = LocalContentColor.current, size = 18.dp)
+                    ReaderSearchBar(
+                        searchOpen = searchOpen,
+                        searchQuery = searchQuery,
+                        onSearchQueryChange = {
+                            searchQuery = it
+                            // The shown results belong to the old
+                            // query: hide them while the user edits,
+                            // so the list never disagrees with the
+                            // field (the history shows again instead).
+                            if (searchBookShown) searchBookShown = false
+                        },
+                        searchCount = searchCount,
+                        searchIndex = searchIndex,
+                        searchChap = searchChap,
+                        searchBookShown = searchBookShown,
+                        searchBookBusy = searchBookBusy,
+                        searchBookResults = searchBookResults,
+                        searchHistory = searchHistory,
+                        searchFocusRequester = searchFocusRequester,
+                        annotatedSnippet = { annotatedSnippet(it) },
+                        chapterTitle = { chapter ->
+                            vm?.chapters?.getOrNull(chapter)?.title ?: ""
+                        },
+                        onOpened = {
+                            searchFocusRequester.requestFocus()
+                            keyboardController?.show()
+                        },
+                        onSubmitSearch = {
+                            searchWholeBook()
+                            // Submitting must not close the
+                            // keyboard: the user refines the query
+                            // right after, without tapping the
+                            // field again. (The search icon tap
+                            // moves focus to the button and hides
+                            // the keyboard — put it back on the
+                            // field, same as the IME action.)
+                            searchFocusRequester.requestFocus()
+                            keyboardController?.show()
+                        },
+                        onCloseSearch = { clearSearch(); searchOpen = false },
+                        onPrevMatch = {
+                            if (searchIndex > 0) goToSearchMatch(searchIndex - 1)
+                        },
+                        onNextMatch = {
+                            if (searchIndex < searchCount - 1) {
+                                goToSearchMatch(searchIndex + 1)
                             }
-                            IconButton(onClick = { clearSearch(); searchOpen = false }) {
-                                AppIcon(AppIconKind.Close, tint = LocalContentColor.current, size = 16.dp)
-                            }
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = if (searchCount > 0) {
-                                    stringResource(R.string.search_count, searchIndex + 1, searchCount)
-                                } else if (searchQuery.isNotBlank() && searchChap >= 0) {
-                                    stringResource(R.string.search_no_match)
-                                } else {
-                                    ""
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(
-                                onClick = { if (searchIndex > 0) goToSearchMatch(searchIndex - 1) },
-                                enabled = searchCount > 0
-                            ) {
-                                Text(stringResource(R.string.search_prev))
-                            }
-                            TextButton(
-                                onClick = { if (searchIndex < searchCount - 1) goToSearchMatch(searchIndex + 1) },
-                                enabled = searchCount > 0
-                            ) {
-                                Text(stringResource(R.string.search_next))
-                            }
-                        }
-                        if (searchBookShown) {
-                            if (searchBookBusy) {
-                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                            } else if (searchBookResults.isEmpty()) {
-                                Text(
-                                    stringResource(R.string.search_no_match),
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            } else {
-                                // Lazy: up to 500 result rows, only
-                                // the visible ones compose (the old
-                                // Column composed all 500 + their
-                                // annotated snippets up front).
-                                LazyColumn(
-                                    modifier = Modifier.heightIn(max = 320.dp)
-                                ) {
-                                    items(
-                                        searchBookResults,
-                                        key = { it.chapter to it.matchIndex }
-                                    ) { result ->
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable {
-                                                    val vv = vm ?: return@clickable
-                                                    if (result.chapter == vv.index) {
-                                                        // Already there: the marks from
-                                                        // the submit are live, jump to
-                                                        // this exact match.
-                                                        runInChapterSearch(searchQuery, result.matchIndex)
-                                                    } else {
-                                                        scope.launch {
-                                                            pendingSearchQuery = searchQuery
-                                                            pendingSearchIndex = result.matchIndex
-                                                            pendingSearchChapter = result.chapter
-                                                            gotoChapter(vv, result.chapter)
-                                                        }
-                                                    }
-                                                }
-                                                .padding(horizontal = 4.dp, vertical = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = annotatedSnippet(result),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            Text(
-                                                // Paged mode: the page inside
-                                                // the chapter (1-based). No
-                                                // page yet — or vertical mode,
-                                                // which has no pages — shows
-                                                // the chapter title instead.
-                                                text = result.page?.toString()
-                                                    ?: (vm?.chapters?.getOrNull(result.chapter)?.title ?: ""),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.padding(start = 8.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                        },
+                        onResultClick = { result ->
+                        val vv = vm ?: return@ReaderSearchBar
+                        if (result.chapter == vv.index) {
+                            // Already there: the marks from
+                            // the submit are live, jump to
+                            // this exact match.
+                            runInChapterSearch(searchQuery, result.matchIndex)
                         } else {
-                            // Recent searches for this book (newest
-                            // first, live-filtered by the field):
-                            // tap re-runs, long-press deletes one.
-                            val historyFiltered = if (searchQuery.isBlank()) {
-                                searchHistory
-                            } else {
-                                searchHistory.filter { it.contains(searchQuery, ignoreCase = true) }
-                            }
-                            if (historyFiltered.isNotEmpty()) {
-                                Column(
-                                    modifier = Modifier
-                                        .heightIn(max = 200.dp)
-                                        .verticalScroll(rememberScrollState())
-                                ) {
-                                    historyFiltered.forEach { past ->
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .combinedClickable(
-                                                    onClick = {
-                                                        searchQuery = past
-                                                        searchWholeBook()
-                                                        searchFocusRequester.requestFocus()
-                                                        keyboardController?.show()
-                                                    },
-                                                    onLongClick = {
-                                                        scope.launch {
-                                                            extrasStore.removeSearchHistory(bookId, past)
-                                                        }
-                                                    }
-                                                )
-                                                .padding(horizontal = 4.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            AppIcon(
-                                                AppIconKind.Clock,
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                size = 16.dp
-                                            )
-                                            Text(
-                                                text = past,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                modifier = Modifier.padding(start = 12.dp)
-                                            )
-                                        }
-                                    }
-                                }
+                            scope.launch {
+                                pendingSearchQuery = searchQuery
+                                pendingSearchIndex = result.matchIndex
+                                pendingSearchChapter = result.chapter
+                                gotoChapter(vv, result.chapter)
                             }
                         }
-                    }
+                        },
+                        onHistoryClick = { past ->
+                            searchQuery = past
+                            searchWholeBook()
+                            searchFocusRequester.requestFocus()
+                            keyboardController?.show()
+                        },
+                        onHistoryLongClick = { past ->
+                            scope.launch {
+                                extrasStore.removeSearchHistory(bookId, past)
+                            }
+                        }
+                    )
                 }
                 // Highlight bar: while text is selected, one tap on a
                 // color wraps the selection in that highlight color
@@ -3921,86 +3535,14 @@ fun ReaderScreen(
                 // instead of clicking, so the tap dialog never
                 // opened for it.
                 if (selectionActive && vm != null) {
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            // Opaque like the search bar: 0.97 alpha
-                            // let dark-theme text ghost through.
-                            .shadow(8.dp)
-                            .background(MaterialTheme.colorScheme.surface)
-                            .windowInsetsPadding(
-                                WindowInsets.navigationBarsIgnoringVisibility
-                            )
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                    ) {
-                    // Quote-card action above the highlight colors
-                    // (2026-12-13: burying it in the floating
-                    // ActionMode overflow made it hard to find; the
-                    // selection bar is where the hand already is).
-                    // The ActionMode item stays for those who use it.
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextButton(
-                            onClick = {
-                                handleSelectionAction(SelectionMenuAction.QUOTE_CARD)
-                            }
-                        ) {
-                            AppIcon(
-                                AppIconKind.Quote,
-                                tint = MaterialTheme.colorScheme.primary,
-                                size = 18.dp
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.selection_quote_card))
-                        }
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(R.string.highlight_label),
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        for (color in HIGHLIGHT_COLORS) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(hexToColor(color))
-                                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                                    .clickable { createHighlight(color) }
-                            )
-                        }
-                        // Delete is ALWAYS in the bar (phone report
-                        // 2026-12-13: re-selecting highlighted text
-                        // offered no way to remove it — the button
-                        // only appeared when the selectionchange
-                        // report had identified the mark, which
-                        // evidently does not always happen). The
-                        // target is queried from the live selection
-                        // at tap time; no overlap = a notice.
-                        IconButton(
-                            onClick = { removeSelectedHighlight() },
-                            modifier = Modifier.semantics {
-                                contentDescription = highlightRemoveMsg
-                            }
-                        ) {
-                            AppIcon(
-                                AppIconKind.Trash,
-                                tint = MaterialTheme.colorScheme.error,
-                                size = 20.dp
-                            )
-                        }
-                    }
-                    }
+                    ReaderHighlightBar(
+                        highlightRemoveMsg = highlightRemoveMsg,
+                        onQuoteCard = {
+                            handleSelectionAction(SelectionMenuAction.QUOTE_CARD)
+                        },
+                        onCreateHighlight = { color -> createHighlight(color) },
+                        onRemoveHighlight = { removeSelectedHighlight() }
+                    )
                 }
             }
         }

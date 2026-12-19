@@ -16,7 +16,7 @@ Same package, pure moves (private -> internal where cross-file):
 The remaining bulk is one giant composable per file; extracting its UI
 sections as parameterized composables is Phase 2.
 
-## Phase 2 — extract composable sections (dialogs done)
+## Phase 2 — extract composable sections (done)
 Dialog sections extracted with explicit parameters/callbacks, guards and
 state ownership stay at call sites, UI moved verbatim:
 - NativeImageBookViewer.kt 6846 -> 6577; NativeViewerDialogs.kt (444):
@@ -26,11 +26,18 @@ state ownership stay at call sites, UI moved verbatim:
 Chrome/settings extraction (done):
 - NativeImageBookViewer.kt 6577 -> 6125; NativeViewerChrome.kt (656):
   top chrome (overflow menu, Koma panel) + bottom chrome (slider/thumbs,
-  buttons, auto-scroll). Native settings sheet (~1646 lines) still inline.
+  buttons, auto-scroll).
 - ReaderScreen.kt 5283 -> 4469; ReaderScreenChrome.kt (535): top/bottom
   chrome; ReaderScreenSettingsSheet.kt (578): gear settings panel.
-Remaining Phase 2 work: Native settings sheet (piecewise) and strip/paged
-content from the two giant composables.
+Settings sheet + content extraction (done):
+- NativeImageBookViewer.kt 6125 -> 4048; NativeViewerSettingsSheet.kt (546)
+  + NativeViewerSettingsSections.kt (1488): native settings sheet in pieces;
+  NativeViewerContent.kt (739): strip/paged/horizontal content + thumbs strip.
+- ReaderScreen.kt 4469 -> 4011; ReaderScreenContent.kt (632): WebView content,
+  page pills, footnote overlay, search/highlight bars, load states;
+  ReaderScreenLists.kt (176): chapter list + search-results list.
+Phase 2 complete. Remaining bulk in both reader files is the state/logic core
+of the giant composables; Phase 3 moves code into Gradle modules.
 
 ## Phase 3 — Gradle modules
 `:core:domain`, `:core:data`, `:feature:reader`, `:feature:library`,
