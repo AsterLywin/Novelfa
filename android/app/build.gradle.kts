@@ -69,6 +69,7 @@ android {
     // everything else works).
 }
 dependencies {
+    implementation(project(":core:domain")); implementation(project(":core:common")); implementation(project(":core:parser")); implementation(project(":core:data")); implementation(project(":core:ui")); implementation(project(":feature:reader")); implementation(project(":feature:library")); implementation(project(":feature:settings"))
     val composeBom = platform("androidx.compose:compose-bom:2024.10.00")
     implementation(composeBom); androidTestImplementation(composeBom)
     implementation("androidx.core:core-ktx:1.15.0")
@@ -123,7 +124,6 @@ dependencies {
     // the committed schema JSONs from androidTest assets.
     androidTestImplementation("androidx.room:room-testing:2.6.1")
 }
-ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
 // Robolectric fetches its android-all jars at test runtime with its
 // own HTTP client (not through Gradle's repositories), so it cannot
@@ -141,31 +141,3 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     )
 }
 
-// App UI fonts (Vazirmatn): the TTFs already ship in src/main/assets/fonts,
-// so a build-time task copies + renames them into a generated res/font dir.
-// R.font.vazirmatn_regular / R.font.vazirmatn_bold then resolve like normal
-// resources, with no binary duplication in the repo (the GitHub connector
-// can't push binaries, so res/font can't be checked in directly).
-android {
-    sourceSets {
-        getByName("main") {
-            res.srcDirs("${layout.buildDirectory.get()}/generated/ui-fonts/res")
-        }
-    }
-}
-
-val copyUiFonts by tasks.registering(Copy::class) {
-    from("src/main/assets/fonts") {
-        include("Vazirmatn-Regular.ttf")
-        rename("Vazirmatn-Regular.ttf", "vazirmatn_regular.ttf")
-    }
-    from("src/main/assets/fonts") {
-        include("Vazirmatn-Bold.ttf")
-        rename("Vazirmatn-Bold.ttf", "vazirmatn_bold.ttf")
-    }
-    into(layout.buildDirectory.dir("generated/ui-fonts/res/font"))
-}
-
-tasks.named("preBuild") {
-    dependsOn(copyUiFonts)
-}

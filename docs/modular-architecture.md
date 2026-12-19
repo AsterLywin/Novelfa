@@ -39,9 +39,25 @@ Settings sheet + content extraction (done):
 Phase 2 complete. Remaining bulk in both reader files is the state/logic core
 of the giant composables; Phase 3 moves code into Gradle modules.
 
-## Phase 3 — Gradle modules
-`:core:domain`, `:core:data`, `:feature:reader`, `:feature:library`,
-`:feature:settings`, parsers; app module becomes composition root.
+## Phase 3 — Gradle modules (done locally, push pending binary route)
+Module graph (packages unchanged; only file placement moved):
+- `:core:domain` (pure Kotlin/JVM): domain + model + SectionPosition + PinGate.
+- `:core:common` (Android, namespace com.novelfa.reader): resources, assets,
+  DiagLog, findActivity, generated ui-fonts task.
+- `:core:parser`: parser engine + jniLibs + PdfiumLock; depends domain+common.
+- `:core:data`: Room/DataStore/backup/import + Collection/Pin/RankHook/
+  SupportTracker + AppDb; depends domain+common+parser.
+- `:core:ui`: theme/particles/celebrations + PinDialog + SupportDialog +
+  BundleScreen; depends domain+common+data+parser.
+- `:feature:reader` / `:feature:library` (+widget) / `:feature:settings`:
+  depend on core modules only, never on each other.
+- `:app`: composition root (MainActivity, NavGraph, Application, routes).
+Cross-module `internal` declarations became public (same behavior, wider API).
+Verified: :app:compileBetaDebugKotlin + compileBetaReleaseKotlin green;
+targeted unit tests green (PrefsRankBridgeTest, XpRankTest).
+Push note: ~161 moved .kt files plus binary res/assets/jniLibs cannot go
+through the text push-files tool (no deletions, no binaries); needs a real
+git push or browser upload so old paths are deleted, not duplicated.
 
 ## Rules
 - Behavior-preserving moves only; behavior fixes go to master first.
