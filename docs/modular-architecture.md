@@ -16,9 +16,15 @@ Same package, pure moves (private -> internal where cross-file):
 The remaining bulk is one giant composable per file; extracting its UI
 sections as parameterized composables is Phase 2.
 
-## Phase 2 — extract composable sections
-Top/bottom chrome, settings sheets, dialogs, strip/paged content from the
-two giant composables, each with explicit parameters and no captured state.
+## Phase 2 — extract composable sections (dialogs done)
+Dialog sections extracted with explicit parameters/callbacks, guards and
+state ownership stay at call sites, UI moved verbatim:
+- NativeImageBookViewer.kt 6846 -> 6577; NativeViewerDialogs.kt (444):
+  chapters, page-jump, bookmarks, overview, password, crop-save, crop-editor.
+- ReaderScreen.kt 5541 -> 5283; ReaderScreenDialogs.kt (384):
+  highlight, bookmarks, quotes, archive-choice, font.
+Remaining Phase 2 work: top/bottom chrome, settings sheets, strip/paged
+content from the two giant composables.
 
 ## Phase 3 — Gradle modules
 `:core:domain`, `:core:data`, `:feature:reader`, `:feature:library`,

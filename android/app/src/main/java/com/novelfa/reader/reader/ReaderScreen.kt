@@ -2,18 +2,7 @@ package com.novelfa.reader.reader
 
 import android.annotation.SuppressLint
 import android.content.Intent
-import android.graphics.Typeface
 import android.net.Uri
-import android.text.Html
-import android.text.Spanned
-import android.text.style.ForegroundColorSpan
-import android.text.style.RelativeSizeSpan
-import android.text.style.StrikethroughSpan
-import android.text.style.StyleSpan
-import android.text.style.SubscriptSpan
-import android.text.style.SuperscriptSpan
-import android.text.style.URLSpan
-import android.text.style.UnderlineSpan
 import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -32,7 +21,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -52,7 +40,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
@@ -62,7 +49,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.CircularProgressIndicator
@@ -74,7 +60,6 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -102,19 +87,15 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.lifecycle.Lifecycle
@@ -122,17 +103,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -165,7 +141,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import com.novelfa.reader.theme.AppIcon
 import com.novelfa.reader.theme.AppIconKind
-import com.novelfa.reader.theme.ContrastIcon
 import com.novelfa.reader.theme.Themes
 import com.novelfa.reader.theme.hexToColor
 import com.novelfa.reader.theme.ThemePreviewCard
@@ -4396,251 +4371,64 @@ fun ReaderScreen(
         }
     }
 
-    // Tapped highlight: change its color or remove it (DOM mark and
-    // stored list move together; a stale mark with no stored entry
-    // still unwraps from the page on Remove).
     if (tappedHighlightId != null) {
         val hlId = tappedHighlightId!!
         val existing = parseHighlightId(hlId)
-        AlertDialog(
-            onDismissRequest = { tappedHighlightId = null },
-            title = { Text(stringResource(R.string.highlight_title)) },
-            text = {
-                Column {
-                    Text(
-                        stringResource(R.string.highlight_change_color),
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        for (color in HIGHLIGHT_COLORS) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(hexToColor(color))
-                                    .border(
-                                        if (existing?.color == color) 3.dp else 1.dp,
-                                        if (existing?.color == color) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.outline,
-                                        CircleShape
-                                    )
-                                    .clickable {
-                                        val h = existing ?: return@clickable
-                                        scope.launch {
-                                            extrasStore.upsertHighlight(bookId, h.copy(color = color))
-                                        }
-                                        val safeHlId = HtmlText.escapeForJs(hlId)
-                                        webView?.evaluateJavascript(
-                                            "window.rdrSetHighlightColor('$safeHlId', '$color');", null
-                                        )
-                                        tappedHighlightId = null
-                                    }
-                            )
-                        }
-                    }
+        ReaderHighlightDialog(
+            existing = existing,
+            onDismiss = { tappedHighlightId = null },
+            onChangeColor = { h, color ->
+                scope.launch {
+                    extrasStore.upsertHighlight(bookId, h.copy(color = color))
                 }
+                val safeHlId = HtmlText.escapeForJs(hlId)
+                webView?.evaluateJavascript(
+                    "window.rdrSetHighlightColor('$safeHlId', '$color');", null
+                )
+                tappedHighlightId = null
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    removeHighlight(hlId)
-                    tappedHighlightId = null
-                }) {
-                    Text(stringResource(R.string.highlight_remove))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { tappedHighlightId = null }) {
-                    Text(stringResource(R.string.close))
-                }
+            onRemove = {
+                removeHighlight(hlId)
+                tappedHighlightId = null
             }
         )
     }
 
-    // Bookmarks: the per-chapter marks from the top-bar toggle,
-    // same dialog shape as the native viewer's list. Tapping a
-    // row jumps to that position (jumpToBookmark closes the
-    // drawer too); the trash button deletes that one bookmark.
-    // The current chapter's row is accented, like the drawer.
-    // An empty list states it plainly instead of showing a
-    // blank dialog.
     if (bookmarksOpen) {
-        AlertDialog(
-            onDismissRequest = { bookmarksOpen = false },
-            title = { Text(stringResource(R.string.reader_bookmarks)) },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    if (textBookmarks.isEmpty()) {
-                        Text(stringResource(R.string.reader_no_bookmarks))
-                    } else {
-                        textBookmarks.forEach { bm ->
-                            val isCurrent = bm.chapter == vm?.index
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { jumpToBookmark(bm) }
-                                    .padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = vm?.chapters?.getOrNull(bm.chapter)?.title
-                                        ?.takeIf { it.isNotBlank() }
-                                        ?: stringResource(
-                                            R.string.chapter_fallback, bm.chapter + 1
-                                        ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = if (isCurrent) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        LocalContentColor.current
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                val removeBookmarkDesc = stringResource(
-                                    R.string.reader_bookmark_remove
-                                )
-                                IconButton(
-                                    onClick = {
-                                        scope.launch {
-                                            extrasStore.removeTextBookmark(bookId, bm.chapter)
-                                        }
-                                    },
-                                    modifier = Modifier.semantics {
-                                        contentDescription = removeBookmarkDesc
-                                    }
-                                ) {
-                                    AppIcon(
-                                        AppIconKind.Trash,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        size = 18.dp
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+        ReaderBookmarksDialog(
+            textBookmarks = textBookmarks,
+            currentChapter = vm?.index,
+            chapterTitle = { chapter ->
+                vm?.chapters?.getOrNull(chapter)?.title
+                    ?.takeIf { it.isNotBlank() }
             },
-            confirmButton = {
-                TextButton(onClick = { bookmarksOpen = false }) {
-                    Text(stringResource(R.string.close))
+            onDismiss = { bookmarksOpen = false },
+            onJumpToBookmark = { bm -> jumpToBookmark(bm) },
+            onRemoveBookmark = { bm ->
+                scope.launch {
+                    extrasStore.removeTextBookmark(bookId, bm.chapter)
                 }
             }
         )
     }
 
-    // Quotes list (selection menu → Quote): the saved passages
-    // for this book. A row tap jumps to the passage (same
-    // chapter-turn + landing the bookmarks dialog uses); the
-    // trash deletes that one quote. Same dialog shape as
-    // Bookmarks, opened from the same drawer row.
     if (quotesOpen) {
-        AlertDialog(
-            onDismissRequest = { quotesOpen = false },
-            title = { Text(stringResource(R.string.quotes_title)) },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    if (quotes.isEmpty()) {
-                        Text(stringResource(R.string.quotes_empty))
-                    } else {
-                        quotes.forEach { q ->
-                            val isCurrent = q.chapter == vm?.index
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { jumpToQuote(q) }
-                                    .padding(vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = q.text,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        color = if (isCurrent) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            LocalContentColor.current
-                                        }
-                                    )
-                                    Text(
-                                        text = vm?.chapters?.getOrNull(q.chapter)?.title
-                                            ?.takeIf { it.isNotBlank() }
-                                            ?: stringResource(
-                                                R.string.chapter_fallback, q.chapter + 1
-                                            ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                val quoteCardDesc = stringResource(
-                                    R.string.quote_card_title
-                                )
-                                IconButton(
-                                    onClick = { openQuoteCard(q.text) },
-                                    modifier = Modifier.semantics {
-                                        contentDescription = quoteCardDesc
-                                    }
-                                ) {
-                                    AppIcon(
-                                        AppIconKind.Quote,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        size = 18.dp
-                                    )
-                                }
-                                val removeQuoteDesc = stringResource(
-                                    R.string.quote_remove
-                                )
-                                IconButton(
-                                    onClick = {
-                                        scope.launch {
-                                            extrasStore.removeQuote(bookId, q)
-                                        }
-                                    },
-                                    modifier = Modifier.semantics {
-                                        contentDescription = removeQuoteDesc
-                                    }
-                                ) {
-                                    AppIcon(
-                                        AppIconKind.Trash,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        size = 18.dp
-                                    )
-                                }
-                            }
-                        }
-                    }
+        ReaderQuotesDialog(
+            quotes = quotes,
+            currentChapter = vm?.index,
+            chapterTitle = { chapter ->
+                vm?.chapters?.getOrNull(chapter)?.title
+                    ?.takeIf { it.isNotBlank() }
+            },
+            onDismiss = { quotesOpen = false },
+            onJumpToQuote = { q -> jumpToQuote(q) },
+            onOpenQuoteCard = { text -> openQuoteCard(text) },
+            onRemoveQuote = { q ->
+                scope.launch {
+                    extrasStore.removeQuote(bookId, q)
                 }
             },
-            confirmButton = {
-                TextButton(onClick = { quotesOpen = false }) {
-                    Text(stringResource(R.string.close))
-                }
-            },
-            dismissButton = {
-                if (quotes.isNotEmpty()) {
-                    Row {
-                        TextButton(onClick = {
-                            shareQuotesExport(markdown = true)
-                        }) { Text(stringResource(R.string.quotes_export_md)) }
-                        TextButton(onClick = {
-                            shareQuotesExport(markdown = false)
-                        }) { Text(stringResource(R.string.quotes_export_txt)) }
-                    }
-                }
-            }
+            onShareQuotesExport = { markdown -> shareQuotesExport(markdown = markdown) }
         )
     }
 
@@ -5200,31 +4988,11 @@ fun ReaderScreen(
         SupportDialog(onDismiss = { supportOpen = false })
     }
 
-    // Archive choice for a ZIP holding several books (ReadEra's
-    // ARCHIVE_COLLISION, as a choice instead of an error): the
-    // candidate names are book data from inside the archive, never
-    // translated text, so only the dialog title needs a string.
-    // Dismissing without a choice closes the reader — there is no
-    // book to show until one is chosen.
     if (zipCandidates != null && zipCandidate == null) {
-        AlertDialog(
-            onDismissRequest = { closeReader() },
-            title = { Text(stringResource(R.string.archive_choose_book)) },
-            text = {
-                Column {
-                    zipCandidates!!.forEach { candidate ->
-                        TextButton(onClick = { zipCandidate = candidate }) {
-                            Text(candidate.displayName)
-                        }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { closeReader() }) {
-                    Text(stringResource(R.string.close))
-                }
-            }
+        ReaderArchiveChoiceDialog(
+            candidates = zipCandidates!!,
+            onSelectCandidate = { candidate -> zipCandidate = candidate },
+            onClose = { closeReader() }
         )
     }
 
@@ -5458,50 +5226,24 @@ fun ReaderScreen(
 
     if (fontOpen) {
         val v = vm
-        // Disk I/O off the composition: load the family list once on IO.
-        // No Tahoma entry: it does not exist on Android and only ever
-        // fell through to the phone's system font.
-        var families by remember { mutableStateOf(emptyList<String>()) }
-        LaunchedEffect(fontOpen) {
-            families = withContext(Dispatchers.IO) {
-                val store = FontStore(context)
-                store.list()
-                    .map { it.nameWithoutExtension }
-                    .filter { it.isNotBlank() }
-                    .distinct()
-            }
-        }
-        AlertDialog(
-            onDismissRequest = { fontOpen = false },
-            title = { Text(stringResource(R.string.choose_font)) },
-            text = {
-                LazyColumn {
-                    items(families.size) { i ->
-                        val family = families[i]
-                        TextButton(onClick = {
-                            scope.launch {
-                                val store = FontStore(context)
-                                val files = withContext(Dispatchers.IO) {
-                                    store.list().filter {
-                                        it.nameWithoutExtension.contains(family, ignoreCase = true)
-                                    }
-                                }
-                                if (v?.changeFontFamily(family, files) == true) {
-                                    pageHtml = v.html
-                                    pageBase = v.baseUrl
-                                    rev++
-                                }
-                                fontOpen = false
-                            }
-                        }) {
-                            Text(family)
+        ReaderFontDialog(
+            context = context,
+            fontOpen = fontOpen,
+            onDismiss = { fontOpen = false },
+            onSelectFamily = { family ->
+                scope.launch {
+                    val store = FontStore(context)
+                    val files = withContext(Dispatchers.IO) {
+                        store.list().filter {
+                            it.nameWithoutExtension.contains(family, ignoreCase = true)
                         }
                     }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { fontOpen = false }) {
-                    Text(stringResource(R.string.cancel))
+                    if (v?.changeFontFamily(family, files) == true) {
+                        pageHtml = v.html
+                        pageBase = v.baseUrl
+                        rev++
+                    }
+                    fontOpen = false
                 }
             }
         )

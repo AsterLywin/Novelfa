@@ -3,11 +3,9 @@ package com.novelfa.reader.reader
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
-import android.graphics.Bitmap
 import android.os.BatteryManager
 import android.view.WindowManager
 import android.graphics.drawable.Animatable
-import android.widget.ImageView
 import com.novelfa.reader.findActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -50,12 +48,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -65,8 +58,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -85,7 +76,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -110,11 +100,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -139,7 +124,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -153,7 +137,6 @@ import androidx.compose.ui.unit.dp
 import com.novelfa.reader.R
 import com.novelfa.reader.data.BookRepository
 import com.novelfa.reader.data.DiagLog
-import com.novelfa.reader.data.InPlaceSource
 import com.novelfa.reader.domain.Book
 import com.novelfa.reader.domain.ReadingStatus
 import com.novelfa.reader.domain.effectiveReadingStatus
@@ -174,13 +157,11 @@ import com.novelfa.reader.domain.ReadingStats
 import com.novelfa.reader.domain.XpContentKeyResolver
 import com.novelfa.reader.domain.XpSessionTracker
 import com.novelfa.reader.domain.XpStore
-import android.content.Context
 import android.net.Uri
 import java.io.File
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -4824,326 +4805,76 @@ DropdownMenuItem(
         }
     }
 
-    // Chapter list: a plain dialog, not a drawer — the native
-    // viewer has no drawer, and a dialog needs no new strings
-    // (the existing section-list title and close labels are
-    // reused). Tapping a chapter jumps to its first page through
-    // the same jump the slider uses, so zoom, the slider and the
-    // reading mode are untouched: the reader lands on the
-    // chapter's first page in exactly the state it was in.
     if (showChapters) {
-        val currentChapter = chapters.indexOfLast { it.firstPageIndex <= currentPage }
-        AlertDialog(
-            onDismissRequest = { showChapters = false },
-            title = { Text(stringResource(R.string.chapters)) },
-            text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth()
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    chapters.forEachIndexed { i, chapter ->
-                        TextButton(
-                            onClick = {
-                                showChapters = false
-                                jumpTo(chapter.firstPageIndex, animate = true)
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = chapter.title,
-                                modifier = Modifier.fillMaxWidth(),
-                                textAlign = TextAlign.Start,
-                                color = if (i == currentChapter) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    LocalContentColor.current
-                                }
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showChapters = false }) {
-                    Text(stringResource(R.string.close))
-                }
-            }
+        NativeViewerChaptersDialog(
+            chapters = chapters,
+            currentPage = currentPage,
+            onDismiss = { showChapters = false },
+            onJump = { jumpTo(it, animate = true) }
         )
     }
 
-    // Direct page jump (Windows parity: cur/tot input + Enter):
-    // tap the "page N of M" indicator, type the number, jump.
-    // jumpTo clamps, so an out-of-range number lands on the
-    // nearest page instead of erroring.
     if (showPageJump) {
-        var pageText by remember { mutableStateOf((currentPage + 1).toString()) }
-        AlertDialog(
-            onDismissRequest = { showPageJump = false },
-            title = { Text(stringResource(R.string.page_jump_title)) },
-            text = {
-                TextField(
-                    value = pageText,
-                    onValueChange = { pageText = it.filter { ch -> ch.isDigit() } },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    placeholder = {
-                        Text(
-                            stringResource(
-                                R.string.page_indicator, currentPage + 1, pageCount
-                            ).localizedDigits(faUi)
-                        )
-                    }
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val n = pageText.toIntOrNull()
-                    showPageJump = false
-                    if (n != null) jumpTo(n - 1, animate = true)
-                }) {
-                    Text(stringResource(R.string.page_jump_go))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPageJump = false }) {
-                    Text(stringResource(R.string.close))
-                }
-            }
+        NativeViewerPageJumpDialog(
+            currentPage = currentPage,
+            pageCount = pageCount,
+            faUi = faUi,
+            onDismiss = { showPageJump = false },
+            onJump = { jumpTo(it, animate = true) }
         )
     }
 
-    // Bookmarks: the per-page marks from the top-bar toggle.
-    // Tapping one jumps to that page (same jump as the
-    // slider); removing one is the toggle on that page. An
-    // empty list states it plainly instead of showing a
-    // blank dialog.
     if (showBookmarks) {
-        AlertDialog(
-            onDismissRequest = { showBookmarks = false },
-            title = { Text(stringResource(R.string.comic_bookmarks)) },
-            text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth()
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    if (bookmarks.isEmpty()) {
-                        Text(stringResource(R.string.comic_no_bookmarks))
-                    } else {
-                        bookmarks.sorted().forEach { page ->
-                            TextButton(
-                                onClick = {
-                                    showBookmarks = false
-                                    jumpTo(page, animate = true)
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = stringResource(
-                                        R.string.page_indicator, page + 1, pageCount
-                                    ).localizedDigits(faUi),
-                                    modifier = Modifier.fillMaxWidth(),
-                                    textAlign = TextAlign.Start,
-                                    color = if (page == currentPage) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        LocalContentColor.current
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showBookmarks = false }) {
-                    Text(stringResource(R.string.close))
-                }
-            }
+        NativeViewerBookmarksDialog(
+            bookmarks = bookmarks,
+            currentPage = currentPage,
+            pageCount = pageCount,
+            faUi = faUi,
+            onDismiss = { showBookmarks = false },
+            onJump = { jumpTo(it, animate = true) }
         )
     }
 
-    // Page overview: a thumbnail grid of the whole book, tap
-    // to jump. Cells decode their own cheap thumbnails on
-    // composition (like the scrub preview) and recycle them on
-    // dispose, so a 500-page book never holds 500 bitmaps —
-    // only the visible cells do. The current page gets a
-    // primary border.
     if (showOverview && source != null) {
-        val overviewSource = source!!
-        AlertDialog(
-            onDismissRequest = { showOverview = false },
-            title = { Text(stringResource(R.string.comic_overview)) },
-            text = {
-                val overviewState = rememberLazyGridState()
-                LaunchedEffect(showOverview) {
-                    if (showOverview && pageCount > 0) {
-                        overviewState.scrollToItem(
-                            progressPage.coerceIn(0, pageCount - 1)
-                        )
-                    }
-                }
-                LazyVerticalGrid(
-                    state = overviewState,
-                    columns = GridCells.Fixed(3),
-                    modifier = Modifier.fillMaxWidth()
-                        .heightIn(max = 420.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    items(pageCount, key = { it }) { page ->
-                        Box(
-                            modifier = Modifier.fillMaxWidth()
-                                .aspectRatio(0.7f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .border(
-                                    width = if (page == progressPage) 2.dp else 0.dp,
-                                    color = if (page == progressPage) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        Color.Transparent
-                                    },
-                                    shape = RoundedCornerShape(8.dp)
-                                )
-                                .clickable {
-                                    showOverview = false
-                                    jumpTo(page, animate = true)
-                                }
-                        ) {
-                            PageThumbnail(
-                                source = overviewSource,
-                                page = page,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showOverview = false }) {
-                    Text(stringResource(R.string.close))
-                }
-            }
+        NativeViewerOverviewDialog(
+            showOverview = showOverview,
+            source = source!!,
+            pageCount = pageCount,
+            progressPage = progressPage,
+            onDismiss = { showOverview = false },
+            onJump = { jumpTo(it, animate = true) }
         )
     }
 
-    // Book password dialog: shown when the open probe fails
-    // (ZIP) or a PDF open fails with needsPassword (no
-    // password yet, or a wrong one). Submitting restarts the
-    // open with the password; cancelling lands on the error
-    // screen instead of a spinner that never ends. The PDF
-    // strings are the import dialog's own strings (title +
-    // book title + Unlock), reused here so no new strings
-    // and no hardcoded text are needed; the ZIP strings
-    // stay exactly as before for archives.
     if (showPasswordDialog) {
-        var passwordText by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = {
+        NativeViewerPasswordDialog(
+            isPdf = isPdf,
+            bookTitle = book.title,
+            passwordWrong = passwordWrong,
+            onCancel = {
                 showPasswordDialog = false
                 openError = true
             },
-            title = {
-                Text(
-                    stringResource(
-                        if (isPdf) R.string.pdf_password_title
-                        else R.string.comic_zip_password
-                    )
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (isPdf) {
-                        Text(
-                            text = stringResource(
-                                R.string.pdf_password_message, book.title
-                            )
-                        )
-                    }
-                    if (passwordWrong) {
-                        Text(
-                            text = stringResource(
-                                if (isPdf) R.string.pdf_password_wrong
-                                else R.string.comic_password_wrong
-                            ),
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                    TextField(
-                        value = passwordText,
-                        onValueChange = { passwordText = it },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Password
-                        )
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = passwordText.isNotEmpty(),
-                    onClick = {
-                        bookPassword = passwordText.toCharArray()
-                        showPasswordDialog = false
-                    }
-                ) {
-                    Text(
-                        stringResource(
-                            if (isPdf) R.string.pdf_password_unlock
-                            else R.string.ok
-                        )
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showPasswordDialog = false
-                    openError = true
-                }) {
-                    Text(stringResource(R.string.cancel))
-                }
+            onSubmit = {
+                bookPassword = it
+                showPasswordDialog = false
             }
         )
     }
 
-    // Manual crop editor (ComicScreen's CropActivity, as a
-    // full-screen dialog instead of an activity): the current
-    // page, its saved rect (or the full frame), corner drags
-    // to resize, inside drags to move. Apply saves the rect
-    // (persisted per page, unlike ComicScreen's session-only
-    // view tag); Reset clears the saved rect.
-    // Crop-save: professional frame over the page(s); the old
-    // one-tap full-page save lives inside it as a button.
     if (showCropSave) {
         val cropSource = source
         if (cropSource != null) {
-            val spread = if (isPaged && dualPage && dualPairs != null) {
-                val pair = dualPairs!!.getOrNull(
-                    pairIndexForPage(dualPairs!!, currentPage)
-                )
-                when (pair) {
-                    is DualPair.Pair -> if (effectiveRtl) {
-                        listOf(pair.secondPage, pair.firstPage)
-                    } else {
-                        listOf(pair.firstPage, pair.secondPage)
-                    }
-                    else -> listOf(currentPage)
-                }
-            } else {
-                listOf(currentPage)
-            }
-            CropSaveDialog(
+            NativeViewerCropSaveDialog(
                 source = cropSource,
-                pageCount = pageCount,
-                startPage = currentPage,
                 isPaged = isPaged,
-                spreadPages = spread,
-                gapDp = pageGapDp,
-                background = pageBg,
+                dualPage = dualPage,
+                dualPairs = dualPairs,
+                effectiveRtl = effectiveRtl,
+                currentPage = currentPage,
+                pageCount = pageCount,
+                pageGapDp = pageGapDp,
+                pageBg = pageBg,
                 bookTitle = book.title,
                 onCancel = { showCropSave = false },
                 onSaveFullPage = {
@@ -5171,9 +4902,9 @@ DropdownMenuItem(
     if (showCropEditor) {
         val cropSource = source
         if (cropSource != null) {
-            CropEditorDialog(
+            NativeViewerCropEditorDialog(
                 source = cropSource,
-                page = currentPage,
+                currentPage = currentPage,
                 screenWidthPx = screenWidthPx,
                 initialRect = manualCropRects[currentPage],
                 onApply = { rect ->
