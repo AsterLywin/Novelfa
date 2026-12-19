@@ -42,8 +42,7 @@ jobs:
           :feature:reader:testReleaseUnitTest
           :feature:library:testReleaseUnitTest
           :feature:settings:testReleaseUnitTest
-          --no-daemon -Djava.net.preferIPv4Stack=true
-          -Pkotlin.daemon.jvmargs=-Xmx4g
+          --no-daemon -Djava.net.preferIPv4Stack=true -Pkotlin.daemon.jvmargs=-Xmx4g
 
       - name: Lint (beta flavor + modules)
         working-directory: android
@@ -56,10 +55,9 @@ jobs:
           :feature:reader:lintRelease
           :feature:library:lintRelease
           :feature:settings:lintRelease
-          --no-daemon -Djava.net.preferIPv4Stack=true
-          -Pkotlin.daemon.jvmargs=-Xmx4g
+          --no-daemon -Djava.net.preferIPv4Stack=true -Pkotlin.daemon.jvmargs=-Xmx4g
 
-      - name: Upload test & lint reports
+      - name: Upload test and lint reports
         if: failure()
         uses: actions/upload-artifact@v4
         with:
