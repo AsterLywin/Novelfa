@@ -1,0 +1,23 @@
+name: apply-fix
+on:
+  push:
+    branches: [refactor/modular-architecture]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refactor/modular-architecture
+      - name: Apply modular audit fixes
+        run: |
+          rm -rf android docs
+          unzip -q -o phase3_fix.zip
+          rm phase3_fix.zip .github/workflows/apply-fix.yml
+          git config user.name "AsterLywin"
+          git config user.email "salimianmatin@gmail.com"
+          git add -A
+          git commit -m "refactor: modular audit fixes, dependency hygiene, CI module coverage"
+          git push origin refactor/modular-architecture
