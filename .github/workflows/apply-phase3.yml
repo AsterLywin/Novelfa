@@ -1,0 +1,21 @@
+name: apply-phase3
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refactor/modular-architecture
+      - name: Replace android and docs with archive
+        run: |
+          rm -rf android docs
+          unzip -q phase3_tree.zip
+          rm phase3_tree.zip .github/workflows/apply-phase3.yml
+          git config user.name "AsterLywin"
+          git config user.email "salimianmatin@gmail.com"
+          git add -A
+          git commit -m "refactor(phase3): Gradle modules core/feature, app composition root"
+          git push origin refactor/modular-architecture
