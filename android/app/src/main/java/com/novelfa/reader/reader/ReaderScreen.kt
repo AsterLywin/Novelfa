@@ -3132,430 +3132,65 @@ fun ReaderScreen(
             // off-screen (measured size unchanged, hit area gone,
             // so touches reach the WebView) + semantics cleared.
             topBar = {
-                val v = vm
-                @Suppress("UNUSED_EXPRESSION")
-                rev
-                val bookmarked = v?.index?.let { idx ->
-                    textBookmarks.any { it.chapter == idx }
-                } == true
-                // ReadEra layout, Novelfa style: icon row, then book
-                // title + section/page subtitle, then the collapsible
-                // brightness row. All colors/shapes/typography come
-                // from the Novelfa (character) theme.
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .offset(y = if (fullscreenUi) (-400).dp else 0.dp)
-                        .graphicsLayer { alpha = chromeAlpha }
-                        .then(
-                            if (fullscreenUi) Modifier.clearAndSetSemantics {}
-                            else Modifier
-                        )
-                        .then(chromeTouchReset)
-                        .background(MaterialTheme.colorScheme.surface)
-                        // IgnoringVisibility: padding stays constant
-                        // while the system bars hide/show, so the
-                        // bar itself never jumps mid-toggle.
-                        .windowInsetsPadding(
-                            WindowInsets.statusBarsIgnoringVisibility
-                        )
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(onClick = { closeReader() }) {
-                            AppIcon(
-                                if (faUi) AppIconKind.ArrowForward else AppIconKind.ArrowBack,
-                                tint = MaterialTheme.colorScheme.onSurface, size = 20.dp
-                            )
-                        }
-                        Spacer(Modifier.weight(1f))
-                        // No TTS in Novelfa: auto-scroll takes the
-                        // speaker slot (play/pause the existing engine).
-                        IconButton(
-                            onClick = {
-                                if (autoScrollRunning) {
-                                    autoScrollRunning = false
-                                } else {
-                                    if (smartAutoScrollMode == "off") {
-                                        scope.launch { prefs.setSmartAutoScrollMode("smooth") }
-                                    }
-                                    autoScrollRunning = true
-                                }
-                            },
-                            enabled = v != null,
-                            modifier = Modifier.semantics {
-                                contentDescription = "auto-scroll"
-                            }
-                        ) {
-                            AppIcon(
-                                if (autoScrollRunning) AppIconKind.Pause else AppIconKind.Play,
-                                tint = if (autoScrollRunning) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurface,
-                                size = 20.dp
-                            )
-                        }
-                        IconButton(onClick = { searchOpen = true }, enabled = v != null) {
-                            AppIcon(AppIconKind.Search, tint = MaterialTheme.colorScheme.onSurface, size = 20.dp)
-                        }
-                        IconButton(
-                            onClick = { scope.launch { drawerState.open() } },
-                            enabled = v != null
-                        ) {
-                            AppIcon(AppIconKind.List, tint = MaterialTheme.colorScheme.onSurface, size = 20.dp)
-                        }
-                        IconButton(onClick = { settingsPanelOpen = true }, enabled = v != null) {
-                            AppIcon(AppIconKind.Gear, tint = MaterialTheme.colorScheme.onSurface, size = 20.dp)
-                        }
-                        IconButton(onClick = { fontOpen = true }, enabled = v != null) {
-                            AppIcon(AppIconKind.Font, tint = MaterialTheme.colorScheme.onSurface, size = 20.dp)
-                        }
-                        IconButton(onClick = { spacingOpen = true }, enabled = v != null) {
-                            AppIcon(AppIconKind.Spacing, tint = MaterialTheme.colorScheme.onSurface, size = 20.dp)
-                        }
-                        IconButton(onClick = { chromeFading = true }, enabled = v != null) {
-                            AppIcon(AppIconKind.Fullscreen, tint = MaterialTheme.colorScheme.onSurface, size = 20.dp)
-                        }
-                        Box {
-                            IconButton(onClick = { overflowOpen = true }) {
-                                AppIcon(AppIconKind.DotsVertical, tint = MaterialTheme.colorScheme.onSurface, size = 20.dp)
-                            }
-                            DropdownMenu(
-                                expanded = overflowOpen,
-                                onDismissRequest = { overflowOpen = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.reader_fullscreen)) },
-                                    onClick = { overflowOpen = false; chromeFading = true }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.reader_bookmarks)) },
-                                    onClick = { overflowOpen = false; bookmarksOpen = true }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.quotes_title)) },
-                                    onClick = { overflowOpen = false; quotesOpen = true }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.spacing_settings)) },
-                                    onClick = { overflowOpen = false; spacingOpen = true }
-                                )
-                            }
-                        }
+                ReaderTopChrome(
+                    vm = vm,
+                    rev = rev,
+                    textBookmarks = textBookmarks,
+                    fullscreenUi = fullscreenUi,
+                    chromeAlpha = chromeAlpha,
+                    chromeTouchReset = chromeTouchReset,
+                    faUi = faUi,
+                    autoScrollRunning = autoScrollRunning,
+                    smartAutoScrollMode = smartAutoScrollMode,
+                    chromePageNumbers = chromePageNumbers,
+                    overflowOpen = overflowOpen,
+                    brightnessRowOpen = brightnessRowOpen,
+                    brightnessDraft = brightnessDraft,
+                    smartBrightness = smartBrightness,
+                    onClose = { closeReader() },
+                    onAutoScrollRunningChange = { autoScrollRunning = it },
+                    onEnableSmartAutoScroll = {
+                        scope.launch { prefs.setSmartAutoScrollMode("smooth") }
+                    },
+                    onOpenSearch = { searchOpen = true },
+                    onOpenDrawer = { scope.launch { drawerState.open() } },
+                    onOpenSettingsPanel = { settingsPanelOpen = true },
+                    onOpenFont = { fontOpen = true },
+                    onOpenSpacing = { spacingOpen = true },
+                    onStartChromeFade = { chromeFading = true },
+                    onOverflowOpenChange = { overflowOpen = it },
+                    onOpenBookmarks = { bookmarksOpen = true },
+                    onOpenQuotes = { quotesOpen = true },
+                    onBrightnessRowOpenChange = { brightnessRowOpen = it },
+                    onBrightnessDraftChange = { brightnessDraft = it },
+                    onPersistBrightness = {
+                        scope.launch { prefs.setSmartBrightness(it) }
                     }
-                    Text(
-                        text = v?.bookTitle?.takeIf { it.isNotBlank() } ?: "",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 16.dp)
-                    )
-                    val subtitle = when {
-                        v == null -> ""
-                        chromePageNumbers != null -> stringResource(
-                            R.string.reader_section_page,
-                            v.index + 1, chromePageNumbers.page, chromePageNumbers.total
-                        ).localizedDigits(faUi)
-                        else -> stringResource(
-                            R.string.reader_section_of, v.index + 1, v.chapters.size
-                        ).localizedDigits(faUi)
-                    }
-                    if (subtitle.isNotEmpty()) {
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
-                        )
-                    }
-                    Box(
-                        Modifier.fillMaxWidth().height(1.dp)
-                            .background(
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                            )
-                    )
-                    if (brightnessRowOpen) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier.size(24.dp).clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    "A",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            }
-                            Slider(
-                                value = (brightnessDraft ?: smartBrightness).toFloat(),
-                                onValueChange = { brightnessDraft = it.roundToInt() },
-                                onValueChangeFinished = {
-                                    val v = brightnessDraft
-                                    if (v != null && v != smartBrightness) {
-                                        scope.launch { prefs.setSmartBrightness(v) }
-                                    }
-                                },
-                                valueRange = 45f..100f,
-                                modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
-                                    .semantics { contentDescription = "reader brightness" },
-                                thumb = {
-                                    Box(
-                                        Modifier.size(16.dp)
-                                            .background(
-                                                MaterialTheme.colorScheme.primary,
-                                                CircleShape
-                                            )
-                                            .border(
-                                                2.dp,
-                                                MaterialTheme.colorScheme.surface,
-                                                CircleShape
-                                            )
-                                    )
-                                },
-                                track = { state ->
-                                    val range = state.valueRange
-                                    val fraction =
-                                        if (range.endInclusive > range.start) {
-                                            ((state.value - range.start) /
-                                                (range.endInclusive - range.start))
-                                                .coerceIn(0f, 1f)
-                                        } else 0f
-                                    Box(
-                                        Modifier.fillMaxWidth().height(4.dp)
-                                            .clip(RoundedCornerShape(50))
-                                            .background(
-                                                MaterialTheme.colorScheme.surfaceVariant
-                                                    .copy(alpha = 0.45f)
-                                            )
-                                    ) {
-                                        Box(
-                                            Modifier.fillMaxHeight()
-                                                .fillMaxWidth(fraction)
-                                                .align(Alignment.CenterStart)
-                                                .background(
-                                                    MaterialTheme.colorScheme.primary
-                                                )
-                                        )
-                                    }
-                                }
-                            )
-                            IconButton(onClick = { brightnessRowOpen = false }) {
-                                AppIcon(
-                                    AppIconKind.ChevronDown,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 18.dp
-                                )
-                            }
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth()
-                                .clickable { brightnessRowOpen = true }
-                                .padding(horizontal = 12.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            AppIcon(
-                                AppIconKind.Sun,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 16.dp
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                stringResource(R.string.smart_brightness),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
+                )
             },
             bottomBar = {
-                val v = vm
-                @Suppress("UNUSED_EXPRESSION")
-                rev
-                val bookmarked = v?.index?.let { idx ->
-                    textBookmarks.any { it.chapter == idx }
-                } == true
-                val bookmarkDescription = stringResource(
-                    if (bookmarked) R.string.reader_bookmark_remove
-                    else R.string.reader_bookmark_add
+                ReaderBottomChrome(
+                    vm = vm,
+                    rev = rev,
+                    textBookmarks = textBookmarks,
+                    fullscreenUi = fullscreenUi,
+                    chromeAlpha = chromeAlpha,
+                    chromeTouchReset = chromeTouchReset,
+                    faUi = faUi,
+                    chromePageNumbers = chromePageNumbers,
+                    modeNow = modeNow,
+                    seekFraction = seekFraction,
+                    pagedPage = pagedPage,
+                    pagedPageCount = pagedPageCount,
+                    verticalSection = verticalSection,
+                    onToggleBookmark = { toggleCurrentBookmark() },
+                    onJumpChapter = { target, delta -> jumpChapter(target, delta) },
+                    onOpenMode = { modeOpen = true },
+                    onSeekFractionChange = { seekFraction = it },
+                    onSeekToChapter = { target, index ->
+                        scope.launch { gotoChapter(target, index) }
+                    }
                 )
-                // ReadEra layout, Novelfa style: bookmark / prev /
-                // page X of Y / next / mode, then the progress slider
-                // with one tick per section. Seeking jumps to that
-                // section through the existing gotoChapter path.
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .offset(y = if (fullscreenUi) 400.dp else 0.dp)
-                        .graphicsLayer { alpha = chromeAlpha }
-                        .then(
-                            if (fullscreenUi) Modifier.clearAndSetSemantics {}
-                            else Modifier
-                        )
-                        .then(chromeTouchReset)
-                        .background(MaterialTheme.colorScheme.surface)
-                        .windowInsetsPadding(
-                            WindowInsets.navigationBarsIgnoringVisibility
-                        )
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                ) {
-                    Box(
-                        Modifier.fillMaxWidth().height(1.dp)
-                            .background(
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                            )
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(
-                            onClick = { toggleCurrentBookmark() },
-                            enabled = v != null,
-                            modifier = Modifier.semantics {
-                                contentDescription = bookmarkDescription
-                            }
-                        ) {
-                            AppIcon(
-                                if (bookmarked) AppIconKind.BookmarkCheck
-                                else AppIconKind.Bookmark,
-                                tint = if (bookmarked) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurface,
-                                size = 20.dp
-                            )
-                        }
-                        IconButton(
-                            onClick = { v?.let { jumpChapter(it, -1) } },
-                            enabled = v != null && v.index > 0,
-                            modifier = Modifier.semantics {
-                                contentDescription = "previous"
-                            }
-                        ) {
-                            AppIcon(
-                                if (faUi) AppIconKind.ChevronForward else AppIconKind.ChevronBack,
-                                tint = MaterialTheme.colorScheme.onSurface, size = 20.dp
-                            )
-                        }
-                        Text(
-                            text = chromePageNumbers?.let { n ->
-                                if (n.exact) stringResource(R.string.page_indicator, n.page, n.total)
-                                else stringResource(R.string.page_indicator_approx, n.page, n.total)
-                            }?.localizedDigits(faUi) ?: "",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(
-                            onClick = { v?.let { jumpChapter(it, 1) } },
-                            enabled = v != null && v.index < v.chapters.size - 1,
-                            modifier = Modifier.semantics {
-                                contentDescription = "next"
-                            }
-                        ) {
-                            AppIcon(
-                                if (faUi) AppIconKind.ChevronBack else AppIconKind.ChevronForward,
-                                tint = MaterialTheme.colorScheme.onSurface, size = 20.dp
-                            )
-                        }
-                        IconButton(onClick = { modeOpen = true }, enabled = v != null) {
-                            AppIcon(
-                                if (modeNow == ReadingMode.PAGED_HORIZONTAL) AppIconKind.DualPage
-                                else AppIconKind.FitPage,
-                                tint = MaterialTheme.colorScheme.onSurface, size = 20.dp
-                            )
-                        }
-                    }
-                    val chapterCount = v?.chapters?.size ?: 0
-                    val progress = seekFraction ?: if (chapterCount > 1 && v != null) {
-                        val within = if (modeNow == ReadingMode.PAGED_HORIZONTAL) {
-                            if (pagedPageCount > 0) (pagedPage - 1).toFloat() / pagedPageCount else 0f
-                        } else {
-                            verticalSection?.takeIf { it.chapter == v.index }?.fraction ?: 0f
-                        }
-                        ((v.index + within.coerceIn(0f, 1f)) / (chapterCount - 1))
-                            .coerceIn(0f, 1f)
-                    } else 0f
-                    Box(modifier = Modifier.fillMaxWidth().height(24.dp)) {
-                        val tickColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                        Canvas(modifier = Modifier.fillMaxWidth().height(24.dp)) {
-                            if (chapterCount > 1) {
-                                for (i in 0 until chapterCount) {
-                                    val x = size.width * i / (chapterCount - 1)
-                                    drawLine(
-                                        color = tickColor,
-                                        start = Offset(x, size.height / 2 - 4f),
-                                        end = Offset(x, size.height / 2 + 4f),
-                                        strokeWidth = 1.5f
-                                    )
-                                }
-                            }
-                        }
-                        Slider(
-                            value = progress,
-                            onValueChange = { seekFraction = it },
-                            onValueChangeFinished = {
-                                val frac = seekFraction
-                                seekFraction = null
-                                if (frac != null && v != null && chapterCount > 1) {
-                                    val target = (frac * (chapterCount - 1)).roundToInt()
-                                        .coerceIn(0, chapterCount - 1)
-                                    if (target != v.index) {
-                                        scope.launch { gotoChapter(v, target) }
-                                    }
-                                }
-                            },
-                            enabled = v != null && chapterCount > 1,
-                            modifier = Modifier.fillMaxWidth(),
-                                thumb = {
-                                    Box(
-                                        Modifier.size(16.dp)
-                                            .background(
-                                                MaterialTheme.colorScheme.primary,
-                                                CircleShape
-                                            )
-                                            .border(
-                                                2.dp,
-                                                MaterialTheme.colorScheme.surface,
-                                                CircleShape
-                                            )
-                                    )
-                                },
-                                track = { state ->
-                                    val range = state.valueRange
-                                    val fraction =
-                                        if (range.endInclusive > range.start) {
-                                            ((state.value - range.start) /
-                                                (range.endInclusive - range.start))
-                                                .coerceIn(0f, 1f)
-                                        } else 0f
-                                    Box(
-                                        Modifier.fillMaxWidth().height(4.dp)
-                                            .clip(RoundedCornerShape(50))
-                                            .background(
-                                                MaterialTheme.colorScheme.surfaceVariant
-                                                    .copy(alpha = 0.45f)
-                                            )
-                                    ) {
-                                        Box(
-                                            Modifier.fillMaxHeight()
-                                                .fillMaxWidth(fraction)
-                                                .align(Alignment.CenterStart)
-                                                .background(
-                                                    MaterialTheme.colorScheme.primary
-                                                )
-                                        )
-                                    }
-                                }
-                        )
-                    }
-                }
             }
         ) { _ ->
             // Scaffold padding deliberately ignored: content is
@@ -4454,483 +4089,34 @@ fun ReaderScreen(
     if (settingsPanelOpen) {
         val v = vm
         if (v != null) {
-            @Suppress("UNUSED_EXPRESSION")
-            rev
-            var expandedRow by remember { mutableStateOf<String?>(null) }
-            var panelFamilies by remember { mutableStateOf(emptyList<String>()) }
-            var lastMargin by remember {
-                mutableIntStateOf(v.sideMargin.takeIf { it > 0 } ?: 24)
-            }
-            LaunchedEffect(settingsPanelOpen) {
-                panelFamilies = withContext(Dispatchers.IO) {
-                    FontStore(context).list()
-                        .map { it.nameWithoutExtension }
-                        .filter { it.isNotBlank() }
-                        .distinct()
-                }
-            }
-            val allThemes = remember { Themes.ALL + characterPages() }
-            Dialog(onDismissRequest = { settingsPanelOpen = false }) {
-                Card(
-                    shape = MaterialTheme.shapes.extraLarge,
-                    colors = androidx.compose.material3.CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    ),
-                    modifier = Modifier.fillMaxWidth().widthIn(max = 360.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .heightIn(max = 640.dp)
-                            .verticalScroll(rememberScrollState())
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            stringResource(R.string.reader_settings_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(bottom = 2.dp)
-                        )
-
-                        @Composable
-                        fun panelRow(
-                            key: String,
-                            label: String,
-                            value: String,
-                            icon: AppIconKind? = when (key) { "mode" -> if (modeNow == ReadingMode.PAGED_HORIZONTAL) AppIconKind.DualPage else AppIconKind.FitPage; "font" -> AppIconKind.Font; "spacing" -> AppIconKind.Spacing; "autoscroll" -> AppIconKind.Scroll; "theme" -> AppIconKind.Sparkle; else -> null },
-                            content: @Composable () -> Unit
-                        ) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth()
-                                    .clip(MaterialTheme.shapes.large)
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth()
-                                        .clickable {
-                                            expandedRow = if (expandedRow == key) null else key
-                                        },
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (icon != null) {
-                                        AppIcon(
-                                            icon,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            size = 20.dp
-                                        )
-                                        Spacer(Modifier.width(10.dp))
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            label,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Text(
-                                            value,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Box(
-                                        Modifier.graphicsLayer {
-                                            rotationZ = if (expandedRow == key) 180f else 0f
-                                        }
-                                    ) {
-                                        AppIcon(
-                                            AppIconKind.ChevronDown,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            size = 18.dp
-                                        )
-                                    }
-                                }
-                                if (expandedRow == key) content()
-                            }
-                        }
-
-                        @Composable
-                        fun optionRow(label: String, selected: Boolean, onClick: () -> Unit) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth()
-                                    .clip(MaterialTheme.shapes.medium)
-                                    .background(
-                                        if (selected) {
-                                            MaterialTheme.colorScheme.primaryContainer
-                                                .copy(alpha = 0.4f)
-                                        } else Color.Transparent
-                                    )
-                                    .clickable { onClick() }
-                                    .padding(horizontal = 10.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    label,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (selected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (selected) {
-                                    AppIcon(
-                                        AppIconKind.Check,
-                                        tint = MaterialTheme.colorScheme.primary, size = 16.dp
-                                    )
-                                }
-                            }
-                        }
-
-                        @Composable
-                        fun stepperRow(
-                            label: String,
-                            value: String,
-                            onMinus: () -> Unit,
-                            onPlus: () -> Unit
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth()
-                                    .clip(MaterialTheme.shapes.large)
-                                    .background(
-                                        MaterialTheme.colorScheme.surfaceVariant
-                                            .copy(alpha = 0.45f)
-                                    )
-                                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    label,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .border(
-                                            1.dp,
-                                            MaterialTheme.colorScheme.outlineVariant
-                                                .copy(alpha = 0.6f),
-                                            RoundedCornerShape(50)
-                                        )
-                                        .padding(horizontal = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    IconButton(
-                                        onClick = onMinus,
-                                        modifier = Modifier.size(36.dp)
-                                    ) {
-                                        AppIcon(
-                                            AppIconKind.Minus,
-                                            tint = MaterialTheme.colorScheme.onSurface,
-                                            size = 16.dp
-                                        )
-                                    }
-                                    Text(
-                                        value,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier.widthIn(min = 44.dp)
-                                    )
-                                    IconButton(
-                                        onClick = onPlus,
-                                        modifier = Modifier.size(36.dp)
-                                    ) {
-                                        AppIcon(
-                                            AppIconKind.Plus,
-                                            tint = MaterialTheme.colorScheme.onSurface,
-                                            size = 16.dp
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        panelRow(
-                            "mode",
-                            stringResource(R.string.reader_page_turn),
-                            stringResource(
-                                if (modeNow == ReadingMode.PAGED_HORIZONTAL) R.string.mode_horizontal
-                                else R.string.mode_vertical_continuous
-                            )
-                        ) {
-                            optionRow(
-                                stringResource(R.string.mode_horizontal),
-                                modeNow == ReadingMode.PAGED_HORIZONTAL
-                            ) { setMode(ReadingMode.PAGED_HORIZONTAL); expandedRow = null }
-                            optionRow(
-                                stringResource(R.string.mode_vertical_continuous),
-                                modeNow == ReadingMode.CONTINUOUS_VERTICAL
-                            ) { setMode(ReadingMode.CONTINUOUS_VERTICAL); expandedRow = null }
-                        }
-
-                        panelRow(
-                            "theme",
-                            stringResource(R.string.reader_color_mode),
-                            ReaderViewModel.themeDisplayName(v.theme.key, !faUi)
-                        ) {
-                            // Palette swatches (bg + text + accent
-                            // preview, selected ring) — same cards
-                            // as the theme dialog, not a text list.
-                            LazyVerticalGrid(
-                                columns = GridCells.Fixed(2),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.height(330.dp)
-                                    .padding(top = 10.dp)
-                            ) {
-                                items(allThemes, key = { it.key }) { t ->
-                                    ThemePreviewCard(
-                                        theme = t,
-                                        selected = t.key == v.theme.key,
-                                        onClick = {
-                                            scope.launch {
-                                                if (v.applyTheme(t)) {
-                                                    pageHtml = v.html
-                                                    pageBase = v.baseUrl
-                                                    rev++
-                                                    withContext(Dispatchers.IO) {
-                                                        prefs.setReaderTheme(bookId, t.key)
-                                                    }
-                                                } else {
-                                                    snackbar.showSnackbar(themeErr)
-                                                }
-                                            }
-                                            expandedRow = null
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        panelRow(
-                            "font",
-                            stringResource(R.string.reader_font_type),
-                            v.fontFamily.ifBlank { stringResource(R.string.reader_font_default) }
-                        ) {
-                            if (panelFamilies.isEmpty()) {
-                                Text(
-                                    stringResource(R.string.reader_no_fonts),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(vertical = 8.dp)
-                                )
-                            } else {
-                                Column(
-                                    modifier = Modifier.heightIn(max = 220.dp)
-                                        .verticalScroll(rememberScrollState())
-                                ) {
-                                    panelFamilies.forEach { family ->
-                                        optionRow(family, family == v.fontFamily) {
-                                            scope.launch {
-                                                val files = withContext(Dispatchers.IO) {
-                                                    FontStore(context).list().filter {
-                                                        it.nameWithoutExtension.contains(
-                                                            family, ignoreCase = true
-                                                        )
-                                                    }
-                                                }
-                                                if (v.changeFontFamily(family, files)) {
-                                                    pageHtml = v.html
-                                                    pageBase = v.baseUrl
-                                                    rev++
-                                                }
-                                            }
-                                            expandedRow = null
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Settings steppers: live JS apply per tap,
-                        // debounced persistence, NO document reload
-                        // (see PendingReaderSettings). Displayed
-                        // values are pending ?: ViewModel.
-                        stepperRow(
-                            stringResource(R.string.reader_font_size),
-                            (pendingSettings.fontSize ?: v.fontSize)
-                                .toString().localizedDigits(faUi),
-                            onMinus = {
-                                val cur = pendingSettings.fontSize ?: v.fontSize
-                                if (cur <= 10) {
-                                    scope.launch { snackbar.showSnackbar(fontMinMsg) }
-                                } else {
-                                    pendingSettings.fontSize = cur - 2
-                                    applySettingsChange(v)
-                                }
-                            },
-                            onPlus = {
-                                val cur = pendingSettings.fontSize ?: v.fontSize
-                                if (cur >= 72) {
-                                    scope.launch { snackbar.showSnackbar(fontMaxMsg) }
-                                } else {
-                                    pendingSettings.fontSize = cur + 2
-                                    applySettingsChange(v)
-                                }
-                            }
-                        )
-
-                        stepperRow(
-                            stringResource(R.string.line_spacing),
-                            String.format(
-                                Locale.US, "%.1f",
-                                pendingSettings.lineHeight ?: v.lineHeight
-                            ).localizedDigits(faUi),
-                            onMinus = {
-                                pendingSettings.lineHeight =
-                                    ((pendingSettings.lineHeight ?: v.lineHeight) - 0.1)
-                                        .coerceIn(1.2, 3.0)
-                                applySettingsChange(v)
-                            },
-                            onPlus = {
-                                pendingSettings.lineHeight =
-                                    ((pendingSettings.lineHeight ?: v.lineHeight) + 0.1)
-                                        .coerceIn(1.2, 3.0)
-                                applySettingsChange(v)
-                            }
-                        )
-
-                        stepperRow(
-                            stringResource(R.string.paragraph_spacing),
-                            String.format(
-                                Locale.US, "%.1f",
-                                pendingSettings.paragraphSpacing ?: v.paragraphSpacing
-                            ).localizedDigits(faUi),
-                            onMinus = {
-                                pendingSettings.paragraphSpacing =
-                                    ((pendingSettings.paragraphSpacing
-                                        ?: v.paragraphSpacing) - 0.1)
-                                        .coerceIn(0.0, 2.5)
-                                applySettingsChange(v)
-                            },
-                            onPlus = {
-                                pendingSettings.paragraphSpacing =
-                                    ((pendingSettings.paragraphSpacing
-                                        ?: v.paragraphSpacing) + 0.1)
-                                        .coerceIn(0.0, 2.5)
-                                applySettingsChange(v)
-                            }
-                        )
-
-                        panelRow(
-                            "footnote",
-                            stringResource(R.string.footnote_display),
-                            stringResource(
-                                if (v.footnotePopup) R.string.footnote_display_popup
-                                else R.string.footnote_display_navigate
-                            )
-                        ) {
-                            optionRow(
-                                stringResource(R.string.footnote_display_popup),
-                                v.footnotePopup
-                            ) {
-                                scope.launch { applyFootnoteDisplay(v, true) }
-                                expandedRow = null
-                            }
-                            optionRow(
-                                stringResource(R.string.footnote_display_navigate),
-                                !v.footnotePopup
-                            ) {
-                                scope.launch { applyFootnoteDisplay(v, false) }
-                                expandedRow = null
-                            }
-                        }
-
-                        panelRow(
-                            "autoscroll",
-                            stringResource(R.string.smart_autoscroll),
-                            stringResource(
-                                when (smartAutoScrollMode) {
-                                    "step" -> R.string.smart_autoscroll_step
-                                    "smooth" -> R.string.smart_autoscroll_smooth
-                                    else -> R.string.smart_autoscroll_off
-                                }
-                            )
-                        ) {
-                            optionRow(
-                                stringResource(R.string.smart_autoscroll_off),
-                                smartAutoScrollMode == "off"
-                            ) {
-                                scope.launch { prefs.setSmartAutoScrollMode("off") }
-                                autoScrollRunning = false
-                                expandedRow = null
-                            }
-                            optionRow(
-                                stringResource(R.string.smart_autoscroll_step),
-                                smartAutoScrollMode == "step"
-                            ) {
-                                scope.launch { prefs.setSmartAutoScrollMode("step") }
-                                autoScrollRunning = true
-                                expandedRow = null
-                            }
-                            optionRow(
-                                stringResource(R.string.smart_autoscroll_smooth),
-                                smartAutoScrollMode == "smooth"
-                            ) {
-                                scope.launch { prefs.setSmartAutoScrollMode("smooth") }
-                                autoScrollRunning = true
-                                expandedRow = null
-                            }
-                            etaMinutes?.let { mins ->
-                                if (mins > 0) {
-                                    Text(
-                                        stringResource(R.string.smart_eta_section, mins)
-                                            .localizedDigits(faUi),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(vertical = 4.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth()
-                                .clip(MaterialTheme.shapes.large)
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                stringResource(R.string.reader_page_margin),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Switch(
-                                checked = (pendingSettings.sideMargin
-                                    ?: v.sideMargin) > 0,
-                                onCheckedChange = { on ->
-                                    if (on) {
-                                        pendingSettings.sideMargin = lastMargin
-                                    } else {
-                                        val cur = pendingSettings.sideMargin
-                                            ?: v.sideMargin
-                                        if (cur > 0) lastMargin = cur
-                                        pendingSettings.sideMargin = 0
-                                    }
-                                    applySettingsChange(v)
-                                }
-                            )
-                        }
-
-                        TextButton(
-                            onClick = {
-                                pendingSettings.lineHeight = 1.8
-                                pendingSettings.sideMargin = 24
-                                pendingSettings.paragraphSpacing = 0.0
-                                applySettingsChange(v)
-                            },
-                            modifier = Modifier.align(Alignment.End)
-                        ) {
-                            Text(stringResource(R.string.reset_to_default))
-                        }
-                    }
-                }
-            }
+            ReaderSettingsPanel(
+                v = v,
+                rev = rev,
+                settingsPanelOpen = settingsPanelOpen,
+                context = context,
+                modeNow = modeNow,
+                faUi = faUi,
+                scope = scope,
+                prefs = prefs,
+                bookId = bookId,
+                snackbar = snackbar,
+                themeErr = themeErr,
+                fontMinMsg = fontMinMsg,
+                fontMaxMsg = fontMaxMsg,
+                pendingSettings = pendingSettings,
+                smartAutoScrollMode = smartAutoScrollMode,
+                etaMinutes = etaMinutes,
+                onDismiss = { settingsPanelOpen = false },
+                onSetMode = { setMode(it) },
+                onPageHtmlChange = { pageHtml = it },
+                onPageBaseChange = { pageBase = it },
+                onRevIncrement = { rev++ },
+                onApplySettingsChange = { applySettingsChange(it) },
+                onApplyFootnoteDisplay = { target, popup ->
+                    applyFootnoteDisplay(target, popup)
+                },
+                onAutoScrollRunningChange = { autoScrollRunning = it }
+            )
         }
     }
 

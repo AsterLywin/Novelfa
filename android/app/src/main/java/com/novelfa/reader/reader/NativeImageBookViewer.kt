@@ -59,8 +59,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
@@ -114,7 +112,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
@@ -3133,523 +3130,74 @@ internal fun NativeImageBookViewer(
                     )
             )
         }
-        // Standard chrome overlay (2026-11-02, no
-        // Scaffold): bars are plain overlay Boxes in
-        // this same outer Box, top and bottom only.
-        // The middle area has NO layout node above
-        // the page at all, so page touches reach the
-        // pager/list/Zoomable directly. Bar taps are
-        // swallowed by each bar's own clickable
-        // (empty onClick, no indication), so a tap
-        // on a bar never falls through to the page.
-        Box(
-            modifier = Modifier.fillMaxSize()
-                .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            contentAlignment = Alignment.TopCenter
-        ) {
-                AnimatedVisibility(
-                    visible = chromeVisible,
-                    modifier = Modifier.fillMaxWidth()
-                        .pointerInput(Unit) {
-                            // Press only: ticking on every pointer
-                            // event recomposed the viewer and
-                            // relaunched the auto-hide timer per
-                            // move event of a slider drag.
-                            awaitPointerEventScope {
-                                while (true) {
-                                    val event =
-                                        awaitPointerEvent(PointerEventPass.Initial)
-                                    if (event.type == PointerEventType.Press) {
-                                        chromeTick++
-                                    }
-                                }
-                            }
-                        }
-                        .clickable(interactionSource = chromeTapSource, indication = null) {},
-                    enter = slideInVertically(tween(220), initialOffsetY = { -it }) + fadeIn(tween(220)),
-                    exit = slideOutVertically(tween(180), targetOffsetY = { -it }) + fadeOut(tween(180))
-                ) {
-                    // Koma-style single-row floating panel,
-                    // Novelfa theme colors: hamburger
-                    // (chapters), grouped folder/bookmarks +
-                    // library/overview, title, page chip,
-                    // settings sliders, overflow for the
-                    // secondary actions (mode, crop, padding,
-                    // PDF search, close) so nothing is lost.
-                    val panelShape = RoundedCornerShape(20.dp)
-                    var overflowOpen by remember { mutableStateOf(false) }
-                    Row(
-                        // Opaque, no shadow: a translucent panel
-                        // with a 12dp shadow over the scrolling
-                        // page re-blends/re-rasters every frame.
-                        modifier = Modifier.fillMaxWidth()
-                            .clip(panelShape)
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(
-                                1.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                                panelShape
-                            )
-                            .padding(horizontal = 6.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(
-                            modifier = Modifier.size(40.dp),
-                            onClick = { showDrawer = true }
-                        ) {
-                            AppIcon(AppIconKind.List, tint = MaterialTheme.colorScheme.onSurface, size = 20.dp)
-                        }
-                        // Grouped buttons (Koma): folder+chevron
-                        // = bookmarks list, library = overview.
-                        Row(
-                            modifier = Modifier.clip(RoundedCornerShape(12.dp))
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-                                .clickable { showBookmarks = true }
-                                .padding(horizontal = 8.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            AppIcon(AppIconKind.Folder, tint = MaterialTheme.colorScheme.primary, size = 18.dp)
-                            AppIcon(AppIconKind.ChevronDown, tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 14.dp)
-                        }
-                        Spacer(Modifier.width(6.dp))
-                        Box(
-                            modifier = Modifier.clip(RoundedCornerShape(12.dp))
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-                                .clickable { showOverview = true }
-                                .padding(horizontal = 9.dp, vertical = 8.dp)
-                        ) {
-                            AppIcon(AppIconKind.Reading, tint = MaterialTheme.colorScheme.onSurface, size = 18.dp)
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = currentChapter?.title ?: book.title,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        if (showPageNumbers && pageCount > 0) {
-                            Text(
-                                text = "\u2066${progressPage + 1} / $pageCount\u2069".localizedDigits(faUi),
-                                modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f))
-                                    .clickable { showPageJump = true }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1
-                            )
-                        }
-                        IconButton(
-                            modifier = Modifier.size(40.dp),
-                            onClick = { showViewSettings = true }
-                        ) {
-                            AppIcon(AppIconKind.Sliders, tint = MaterialTheme.colorScheme.onSurface, size = 20.dp)
-                        }
-                        Box {
-                            IconButton(
-                                modifier = Modifier.size(40.dp),
-                                onClick = { overflowOpen = true }
-                            ) {
-                                AppIcon(AppIconKind.DotsVertical, tint = MaterialTheme.colorScheme.onSurface, size = 20.dp)
-                            }
-                            DropdownMenu(
-                                expanded = overflowOpen,
-                                onDismissRequest = { overflowOpen = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(if (isPaged) R.string.mode_horizontal else R.string.mode_vertical_continuous)) },
-                                    leadingIcon = { AppIcon(if (isPaged) AppIconKind.DualPage else AppIconKind.FitPage, tint = MaterialTheme.colorScheme.onSurface, size = 18.dp) },
-                                    onClick = { overflowOpen = false; toggleMode() }
-                                )
-                                                                if (!isPdf) {
-DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.comic_cut_margin)) },
-                                    leadingIcon = { AppIcon(AppIconKind.Crop, tint = if (cutMargin) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, size = 18.dp) },
-                                    onClick = { overflowOpen = false; scope.launch { prefs.setComicCutMargin(!cutMargin) } }
-                                )
-                                }
-
-                                                                if (!isPdf) {
-DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.comic_page_margin)) },
-                                    leadingIcon = { AppIcon(AppIconKind.Padding, tint = if (paddingEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, size = 18.dp) },
-                                    onClick = { overflowOpen = false; scope.launch { prefs.setComicPaddingEnabled(!paddingEnabled) } }
-                                )
-                                }
-
-                                if (isPdf) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.pdf_page_text)) },
-                                        leadingIcon = { AppIcon(AppIconKind.Font, tint = MaterialTheme.colorScheme.onSurface, size = 18.dp) },
-                                        onClick = {
-                                            overflowOpen = false
-                                            openPdfPageText()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.search_hint)) },
-                                        leadingIcon = { AppIcon(AppIconKind.Search, tint = MaterialTheme.colorScheme.onSurface, size = 18.dp) },
-                                        onClick = {
-                                            overflowOpen = false
-                                            if (pdfSearchAvailable) pdfUi.open = true
-                                            else scope.launch { snackbar.showSnackbar(context.getString(R.string.pdf_search_unavailable)) }
-                                        }
-                                    )
-                                }
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.opening_back_to_library)) },
-                                    leadingIcon = { AppIcon(if (LocalLayoutDirection.current == LayoutDirection.Rtl) AppIconKind.ArrowForward else AppIconKind.ArrowBack, tint = MaterialTheme.colorScheme.onSurface, size = 18.dp) },
-                                    onClick = { overflowOpen = false; closeViewer() }
-                                )
-                            }
-                        }
-                    }
+        NativeViewerTopChrome(
+            chromeVisible = chromeVisible,
+            chromeTapSource = chromeTapSource,
+            onChromePress = { chromeTick++ },
+            onOpenDrawer = { showDrawer = true },
+            onOpenBookmarks = { showBookmarks = true },
+            onOpenOverview = { showOverview = true },
+            title = currentChapter?.title ?: book.title,
+            showPageNumbers = showPageNumbers,
+            progressPage = progressPage,
+            pageCount = pageCount,
+            faUi = faUi,
+            onOpenPageJump = { showPageJump = true },
+            onOpenViewSettings = { showViewSettings = true },
+            isPaged = isPaged,
+            onToggleMode = { toggleMode() },
+            isPdf = isPdf,
+            cutMargin = cutMargin,
+            onToggleCutMargin = { scope.launch { prefs.setComicCutMargin(!cutMargin) } },
+            paddingEnabled = paddingEnabled,
+            onTogglePadding = { scope.launch { prefs.setComicPaddingEnabled(!paddingEnabled) } },
+            onOpenPdfPageText = { openPdfPageText() },
+            onOpenPdfSearch = {
+                if (pdfSearchAvailable) pdfUi.open = true
+                else scope.launch { snackbar.showSnackbar(context.getString(R.string.pdf_search_unavailable)) }
+            },
+            onCloseViewer = { closeViewer() }
+        )
+        NativeViewerBottomChrome(
+            chromeVisible = chromeVisible,
+            pageCount = pageCount,
+            chromeTapSource = chromeTapSource,
+            onChromePress = { chromeTick++ },
+            sliderPreview = sliderPreview,
+            source = source,
+            showPageNumbers = showPageNumbers,
+            progressPage = progressPage,
+            faUi = faUi,
+            onOpenPageJump = { showPageJump = true },
+            directionRtl = directionRtl,
+            isPaged = isPaged,
+            stripPosition = stripPosition,
+            haptic = haptic,
+            onSliderPreviewChange = { sliderPreview = it },
+            onJumpTo = { jumpTo(it, animate = true) },
+            chapters = chapters,
+            prevChapter = prevChapter,
+            nextChapter = nextChapter,
+            canPrev = canPrev,
+            canNext = canNext,
+            currentPage = currentPage,
+            onStepTo = { stepTo(it) },
+            showThumbs = showThumbs,
+            onToggleThumbs = { showThumbs = !showThumbs },
+            bookmarks = bookmarks,
+            onToggleBookmark = {
+                scope.launch {
+                    extras.toggleBookmark(book.id, currentPage)
                 }
-        }
-        Box(
-            modifier = Modifier.fillMaxSize()
-                .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            contentAlignment = Alignment.BottomCenter
-        ) {
-                AnimatedVisibility(
-                    visible = chromeVisible && pageCount > 0,
-                    modifier = Modifier.fillMaxWidth()
-                        .pointerInput(Unit) {
-                            // Press only: ticking on every pointer
-                            // event recomposed the viewer and
-                            // relaunched the auto-hide timer per
-                            // move event of a slider drag.
-                            awaitPointerEventScope {
-                                while (true) {
-                                    val event =
-                                        awaitPointerEvent(PointerEventPass.Initial)
-                                    if (event.type == PointerEventType.Press) {
-                                        chromeTick++
-                                    }
-                                }
-                            }
-                        }
-                        .clickable(interactionSource = chromeTapSource, indication = null) {},
-                    enter = slideInVertically(tween(220), initialOffsetY = { it }) + fadeIn(tween(220)),
-                    exit = slideOutVertically(tween(180), targetOffsetY = { it }) + fadeOut(tween(180))
-                ) {
-                    // Koma-style two-row glass panel, Novelfa
-                    // theme: row1 page chip + slider, row2
-                    // chapter/page chevrons at the ends and
-                    // rotate / thumbnails / bookmark /
-                    // chapters / speed / play in the middle.
-                    val panelShape = RoundedCornerShape(20.dp)
-                    Column(
-                        // Opaque, no shadow: a translucent panel
-                        // with a 12dp shadow over the scrolling
-                        // page re-blends/re-rasters every frame.
-                        modifier = Modifier.fillMaxWidth()
-                            .clip(panelShape)
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(
-                                1.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                                panelShape
-                            )
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        val preview = sliderPreview
-                        if (preview != null) {
-                            PageThumbnail(
-                                source = source,
-                                page = preview,
-                                modifier = Modifier.width(120.dp)
-                                    .heightIn(max = 160.dp)
-                                    .clip(RoundedCornerShape(8.dp)),
-                                contentScale = ContentScale.Fit
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (showPageNumbers) {
-                                Text(
-                                    text = "\u2066${(preview ?: progressPage) + 1} / $pageCount\u2069"
-                                        .localizedDigits(faUi),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(
-                                            MaterialTheme.colorScheme.surfaceVariant
-                                                .copy(alpha = 0.85f)
-                                        )
-                                        .clickable { showPageJump = true }
-                                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (preview != null) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                    maxLines = 1
-                                )
-                                Spacer(Modifier.width(8.dp))
-                            }
-                            Box(modifier = Modifier.weight(1f)) {
-                                CompositionLocalProvider(
-                                    LocalLayoutDirection provides
-                                        if (directionRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
-                                ) {
-                                    Slider(
-                                        value = sliderPreview?.toFloat()
-                                            ?: if (isPaged) progressPage.toFloat() else stripPosition,
-                                        onValueChange = { v ->
-                                            val next = v.toInt().coerceIn(0, pageCount - 1)
-                                            if (next != sliderPreview) {
-                                                haptic.performHapticFeedback(
-                                                    HapticFeedbackType.TextHandleMove
-                                                )
-                                            }
-                                            sliderPreview = next
-                                        },
-                                        onValueChangeFinished = {
-                                            val target = sliderPreview
-                                            sliderPreview = null
-                                            if (target != null) jumpTo(target, animate = true)
-                                        },
-                                        valueRange = 0f..(pageCount - 1).coerceAtLeast(0).toFloat(),
-                                        steps = (pageCount - 2).coerceIn(0, 1000),
-                                        thumb = {
-                                            Box(
-                                                Modifier.size(20.dp)
-                                                    .background(
-                                                        MaterialTheme.colorScheme.primary,
-                                                        CircleShape
-                                                    )
-                                            )
-                                        },
-                                        track = { state ->
-                                            val range = state.valueRange
-                                            val fraction =
-                                                if (range.endInclusive > range.start) {
-                                                    ((state.value - range.start) /
-                                                        (range.endInclusive - range.start))
-                                                        .coerceIn(0f, 1f)
-                                                } else {
-                                                    0f
-                                                }
-                                            Box(
-                                                Modifier.fillMaxWidth().height(6.dp)
-                                                    .clip(RoundedCornerShape(50))
-                                                    .background(
-                                                        MaterialTheme.colorScheme.surfaceVariant
-                                                    )
-                                            ) {
-                                                Box(
-                                                    Modifier.fillMaxHeight()
-                                                        .fillMaxWidth(fraction)
-                                                        .align(Alignment.CenterStart)
-                                                        .background(
-                                                            MaterialTheme.colorScheme.primary
-                                                        )
-                                                )
-                                            }
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            // Reading-start end: prev chapter/page.
-                            if (chapters.size > 1) {
-                                val prevChapterDescription =
-                                    stringResource(R.string.previous_chapter)
-                                IconButton(
-                                    modifier = Modifier.size(38.dp).semantics {
-                                        contentDescription = prevChapterDescription
-                                    },
-                                    enabled = prevChapter != null,
-                                    onClick = {
-                                        prevChapter?.let {
-                                            jumpTo(it.firstPageIndex, animate = true)
-                                        }
-                                    }
-                                ) {
-                                    AppIcon(
-                                        if (faUi) AppIconKind.ChevronsForward else AppIconKind.ChevronsBack,
-                                        tint = if (prevChapter != null) MaterialTheme.colorScheme.onSurface
-                                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
-                                        size = 18.dp
-                                    )
-                                }
-                            }
-                            IconButton(
-                                modifier = Modifier.size(38.dp),
-                                enabled = canPrev,
-                                onClick = { stepTo(currentPage - 1) }
-                            ) {
-                                AppIcon(
-                                    if (faUi) AppIconKind.ChevronForward else AppIconKind.ChevronBack,
-                                    tint = if (canPrev) MaterialTheme.colorScheme.onSurface
-                                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
-                                    size = 18.dp
-                                )
-                            }
-                            Spacer(Modifier.weight(1f))
-                            IconButton(
-                                modifier = Modifier.size(38.dp),
-                                onClick = { showThumbs = !showThumbs }
-                            ) {
-                                AppIcon(
-                                    AppIconKind.Images,
-                                    tint = if (showThumbs) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurface,
-                                    size = 19.dp
-                                )
-                            }
-                            if (pageCount > 0) {
-                                val bookmarked = currentPage in bookmarks
-                                val bookmarkDescription =
-                                    stringResource(R.string.comic_bookmark)
-                                IconButton(
-                                    modifier = Modifier.size(38.dp).semantics {
-                                        contentDescription = bookmarkDescription
-                                    },
-                                    onClick = {
-                                        scope.launch {
-                                            extras.toggleBookmark(book.id, currentPage)
-                                        }
-                                    }
-                                ) {
-                                    AppIcon(
-                                        if (bookmarked) AppIconKind.BookmarkCheck else AppIconKind.Bookmark,
-                                        tint = if (bookmarked) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onSurface,
-                                        size = 19.dp
-                                    )
-                                }
-                            }
-                            IconButton(
-                                modifier = Modifier.size(38.dp),
-                                onClick = { if (showChapterList) showChapters = true else showBookmarks = true }
-                            ) {
-                                AppIcon(AppIconKind.Bookmarks, tint = MaterialTheme.colorScheme.onSurface, size = 19.dp)
-                            }
-                            // Auto-scroll speed + play/pause grouped in
-                            // one stroked container: they control the
-                            // same feature, so they read as one unit.
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .border(
-                                        width = 1.dp,
-                                        color = MaterialTheme.colorScheme.outlineVariant,
-                                        shape = RoundedCornerShape(14.dp)
-                                    )
-                                    .padding(horizontal = 2.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                // Auto-scroll speed: tap cycles presets.
-                                Text(
-                                    text = autoScrollSpeed.toString().localizedDigits(faUi),
-                                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            val speeds = listOf(40, 60, 90, 140, 200, 300)
-                                            val next = speeds.firstOrNull { it > autoScrollSpeed }
-                                                ?: speeds.first()
-                                            scope.launch { prefs.setComicAutoScrollSpeed(next) }
-                                        }
-                                        .padding(horizontal = 6.dp, vertical = 6.dp),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1
-                                )
-                                // Play/pause, highlighted while playing.
-                                val autoScrollDescription = stringResource(
-                                    if (autoScrollPlaying) R.string.comic_auto_scroll_pause
-                                    else R.string.comic_auto_scroll_play
-                                )
-                                Box(
-                                    modifier = Modifier.size(40.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(
-                                            if (autoScrollPlaying) {
-                                                MaterialTheme.colorScheme.primaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-                                            }
-                                        )
-                                        .clickable(enabled = !isPaged) {
-                                            autoScrollPlaying = !autoScrollPlaying
-                                        }
-                                        .semantics {
-                                            contentDescription = autoScrollDescription
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    AppIcon(
-                                        if (autoScrollPlaying) AppIconKind.Pause else AppIconKind.Play,
-                                        tint = if (isPaged) {
-                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
-                                        } else if (autoScrollPlaying) {
-                                            MaterialTheme.colorScheme.onPrimaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        },
-                                        size = 19.dp
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.weight(1f))
-                            // Reading-end: next page/chapter.
-                            IconButton(
-                                modifier = Modifier.size(38.dp),
-                                enabled = canNext,
-                                onClick = { stepTo(currentPage + 1) }
-                            ) {
-                                AppIcon(
-                                    if (faUi) AppIconKind.ChevronBack else AppIconKind.ChevronForward,
-                                    tint = if (canNext) MaterialTheme.colorScheme.onSurface
-                                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
-                                    size = 18.dp
-                                )
-                            }
-                            if (chapters.size > 1) {
-                                val nextChapterDescription =
-                                    stringResource(R.string.next_chapter)
-                                IconButton(
-                                    modifier = Modifier.size(38.dp).semantics {
-                                        contentDescription = nextChapterDescription
-                                    },
-                                    enabled = nextChapter != null,
-                                    onClick = {
-                                        nextChapter?.let {
-                                            jumpTo(it.firstPageIndex, animate = true)
-                                        }
-                                    }
-                                ) {
-                                    AppIcon(
-                                        if (faUi) AppIconKind.ChevronsBack else AppIconKind.ChevronsForward,
-                                        tint = if (nextChapter != null) MaterialTheme.colorScheme.onSurface
-                                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
-                                        size = 18.dp
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-        }
+            },
+            onOpenChaptersOrBookmarks = {
+                if (showChapterList) showChapters = true else showBookmarks = true
+            },
+            autoScrollSpeed = autoScrollSpeed,
+            onSetAutoScrollSpeed = { scope.launch { prefs.setComicAutoScrollSpeed(it) } },
+            autoScrollPlaying = autoScrollPlaying,
+            onToggleAutoScrollPlaying = { autoScrollPlaying = !autoScrollPlaying }
+        )
         // End-of-section card on the last paged page (the
         // strip carries it as its last item instead). Shown
         // with the chrome so it never covers reading; a tap

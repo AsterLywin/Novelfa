@@ -23,7 +23,13 @@ state ownership stay at call sites, UI moved verbatim:
   chapters, page-jump, bookmarks, overview, password, crop-save, crop-editor.
 - ReaderScreen.kt 5541 -> 5283; ReaderScreenDialogs.kt (384):
   highlight, bookmarks, quotes, archive-choice, font.
-Remaining Phase 2 work: top/bottom chrome, settings sheets, strip/paged
+Chrome/settings extraction (done):
+- NativeImageBookViewer.kt 6577 -> 6125; NativeViewerChrome.kt (656):
+  top chrome (overflow menu, Koma panel) + bottom chrome (slider/thumbs,
+  buttons, auto-scroll). Native settings sheet (~1646 lines) still inline.
+- ReaderScreen.kt 5283 -> 4469; ReaderScreenChrome.kt (535): top/bottom
+  chrome; ReaderScreenSettingsSheet.kt (578): gear settings panel.
+Remaining Phase 2 work: Native settings sheet (piecewise) and strip/paged
 content from the two giant composables.
 
 ## Phase 3 — Gradle modules
