@@ -15,6 +15,7 @@ import com.novelfa.reader.data.MIGRATION_4_5
 import com.novelfa.reader.data.MIGRATION_5_6
 import com.novelfa.reader.data.MIGRATION_6_7
 import com.novelfa.reader.data.MIGRATION_7_8
+import com.novelfa.reader.data.AppDb
 import com.novelfa.reader.data.ReaderDb
 import com.novelfa.reader.data.RecommendedFonts
 import com.novelfa.reader.data.PrefsStore
@@ -51,6 +52,7 @@ class NovelfaApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        AppDb.provider = { db }
         // Local diagnostic log (stability item 1): the app is offline
         // with no channel home, so this file is the only way to debug a
         // user's report. Init first, so a crash anywhere after this
@@ -113,8 +115,9 @@ class NovelfaApplication : Application(), ImageLoaderFactory {
             // their (UUID-titled) generated cover with the real title.
             // Idempotent: once the title is no longer UUID-like, this
             // branch never runs for that book again.
-            if (book.originalFileName != null && isUuidLikeTitle(book.title)) {
-                val clean = book.originalFileName.substringBeforeLast('.')
+            val originalFileName = book.originalFileName
+            if (originalFileName != null && isUuidLikeTitle(book.title)) {
+                val clean = originalFileName.substringBeforeLast('.')
                     .takeIf { it.isNotBlank() && !isUuidLikeTitle(it) } ?: continue
                 var coverPath = book.coverPath
                 val ext = File(book.filePath).extension.lowercase()

@@ -4,7 +4,7 @@
 (فارسی در رابط فارسی، انگلیسی در رابط انگلیسی). این سند الگوریتم دقیق را
 مشخص می‌کند تا نسخه‌ی ویندوز (WPF) هم بتواند عیناً همان ترتیب را پیاده
 کند. پیاده‌سازی مرجع در اندروید:
-`android/app/src/main/java/com/novelfa/reader/domain/CategoryOrder.kt`
+`android/core/domain/src/main/java/com/novelfa/reader/domain/CategoryOrder.kt`
 (منطق خالص، بدون وابستگی به اندروید یا Collator سیستم‌عامل).
 
 Theme categories in the theme picker sort alphabetically in the UI

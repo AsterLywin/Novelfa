@@ -28,7 +28,12 @@ class BookFormatTest {
         assertEquals(BookFormat.RAR, BookFormat.fromExtension("book.rar"))
         assertEquals(BookFormat.RAR, BookFormat.fromExtension("book.RAR"))
         assertNull(BookFormat.fromExtension("noext"))
-        assertNull(BookFormat.fromExtension("book.cb7"))
+        assertEquals(BookFormat.CB7, BookFormat.fromExtension("book.cb7"))
+        assertEquals(BookFormat.SEVEN_Z, BookFormat.fromExtension("book.7z"))
+        assertEquals(BookFormat.CBT, BookFormat.fromExtension("book.cbt"))
+        assertEquals(BookFormat.TAR, BookFormat.fromExtension("book.tar"))
+        assertEquals(BookFormat.MOBI, BookFormat.fromExtension("book.mobi"))
+        assertEquals(BookFormat.AZW3, BookFormat.fromExtension("book.azw3"))
     }
 
     @Test
