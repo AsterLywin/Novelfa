@@ -96,6 +96,21 @@ object InPlaceSource {
         ) {
             return BookFormat.PDF
         }
+        if (BookFormat.isSevenZMagic(head, headLen)) {
+            return BookFormat.fromExtension(displayName)
+                ?.takeIf { it == BookFormat.CB7 || it == BookFormat.SEVEN_Z }
+                ?: BookFormat.CB7
+        }
+        if (headLen >= 68 && String(head, 60, 8, Charsets.ISO_8859_1) == "BOOKMOBI") {
+            return BookFormat.fromExtension(displayName)
+                ?.takeIf { it == BookFormat.MOBI || it == BookFormat.AZW3 }
+                ?: BookFormat.MOBI
+        }
+        if (headLen >= 265 && String(head, 257, 5, Charsets.ISO_8859_1) == "ustar") {
+            return BookFormat.fromExtension(displayName)
+                ?.takeIf { it == BookFormat.CBT || it == BookFormat.TAR }
+                ?: BookFormat.CBT
+        }
         if (BookFormat.isRarMagic(head, headLen)) {
             return BookFormat.fromExtension(displayName)
                 ?.takeIf { it == BookFormat.CBR || it == BookFormat.RAR }

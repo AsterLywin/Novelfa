@@ -59,7 +59,7 @@
     <string name="import_error_not_valid_epub">The selected file is not a valid EPUB book.</string>
     <string name="import_error_bad_structure">The book\'s internal structure is damaged.</string>
     <string name="import_error_incomplete_archive">This file looks incomplete — it may be an interrupted download. Download it again and try once more.</string>
-    <string name="import_error_wrong_archive_type">This file is not a ZIP archive (file type: %1$s). Novelfa only opens CBZ (ZIP) files.</string>
+    <string name="import_error_wrong_archive_type">This file is a %1$s archive, not the type its name claims. Rename it to match its real type and import it again.</string>
     <string name="import_error_rar_unavailable">This RAR comic needs the RAR engine, which is missing from this build. Other formats are unaffected.</string>
     <string name="import_error_cbr_is_zip">This file is actually a ZIP archive, not a RAR archive. Rename it to .cbz and import it again.</string>
     <string name="import_error_old_format">This old book format is not supported.</string>
@@ -225,6 +225,13 @@
     <string name="import_format_zip">ZIP</string>
     <string name="import_format_cbr">CBR</string>
     <string name="import_format_rar">RAR</string>
+    <string name="import_format_cb7">CB7</string>
+    <string name="import_format_7z">7Z</string>
+    <string name="import_format_cbt">CBT</string>
+    <string name="import_format_tar">TAR</string>
+    <string name="import_format_mobi">MOBI</string>
+    <string name="import_format_azw3">AZW3</string>
+    <string name="import_error_mobi_drm">This MOBI/AZW3 book is DRM-protected, so Novelfa cannot open it. Only DRM-free MOBI/AZW3 books are supported.</string>
     <string name="import_format_fb2">FB2</string>
     <string name="import_format_rtf">RTF</string>
         <string name="import_large_files_note">Large files may take a moment; you can stop the import with Cancel.</string>
@@ -331,7 +338,7 @@
     <string name="platform_windows">Windows</string>
     <string name="import_error_too_large">The file is larger than the allowed size.</string>
     <string name="import_error_no_readable_sections">This file has no readable sections.</string>
-    <string name="import_error_unsupported_format">This file format is not supported. Novelfa opens EPUB, TXT, PDF, Markdown and Word (.docx) files.</string>
+    <string name="import_error_unsupported_format">This file format is not supported. Novelfa opens EPUB, MOBI, AZW3, TXT, PDF, Markdown, Word (.docx), FB2, RTF and comic archives (CBZ, CBR, CB7, CBT, ZIP, RAR, 7z, TAR).</string>
     <string name="import_error_pdf_encrypted">This PDF is locked (encrypted) and cannot be opened.</string>
     <string name="import_error_damaged">This file appears to be damaged and could not be opened.</string>
     <string name="pdf_password_title">Password-protected PDF</string>

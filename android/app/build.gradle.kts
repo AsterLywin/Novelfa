@@ -105,6 +105,9 @@ dependencies {
     implementation("com.vladsch.flexmark:flexmark-ext-definition:0.64.8")
     implementation("com.vladsch.flexmark:flexmark-ext-superscript:0.64.8")
     testImplementation("junit:junit:4.13.2")
+    // Real 7z/TAR fixtures in tests (same libs the parser ships)
+    testImplementation("org.apache.commons:commons-compress:1.27.1")
+    testImplementation("org.tukaani:xz:1.9")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     // Robolectric end-to-end tests (standing rule, 2026-11-25):
     // the real app code runs under a simulated Android and is

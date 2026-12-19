@@ -82,7 +82,7 @@ enum class FormatFilter(val extensions: Set<String>) {
     ALL(emptySet()),
     EPUB(setOf("epub")),
     PDF(setOf("pdf")),
-    COMIC(setOf("cbz", "cbr", "zip", "rar", "cb7", "7z")),
+    COMIC(setOf("cbz", "cbr", "zip", "rar", "cb7", "7z", "cbt", "tar")),
     MARKDOWN(setOf("md", "markdown")),
     TXT(setOf("txt")),
     DOCX(setOf("docx")),

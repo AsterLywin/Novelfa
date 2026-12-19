@@ -9,6 +9,9 @@ import com.novelfa.reader.parser.NestedArchive
 import com.shockwave.pdfium.PdfiumCore
 import com.novelfa.reader.parser.engine.CbzEngine
 import com.novelfa.reader.parser.engine.RarEngine
+import com.novelfa.reader.parser.engine.SevenZEngine
+import com.novelfa.reader.parser.engine.TarEngine
+import com.novelfa.reader.parser.engine.MobiEngine
 import com.novelfa.reader.parser.engine.DocxEngine
 import com.novelfa.reader.parser.engine.EpubEngine
 import com.novelfa.reader.parser.engine.ZipEngine
@@ -57,7 +60,8 @@ object CoverBackfill {
                 if (!book.isInPlace()) return@runCatching
                 if (InPlaceSource.sourceScheme(book.sourceUri) != "content") return@runCatching
                 val current = dao.getById(book.id) ?: return@runCatching
-                val format = BookFormat.detect(resolvedFile) ?: return@runCatching
+                val format = BookFormat.detectStrongContent(resolvedFile)
+                    ?: BookFormat.detect(resolvedFile) ?: return@runCatching
                 // Scratch lives in cacheDir, NOT in the reader's
                 // chapter cache (epub_open/<id>): a stray cover
                 // file there would sit inside the extracted book
@@ -79,6 +83,15 @@ object CoverBackfill {
                     }.getOrNull()
                     BookFormat.CBR, BookFormat.RAR -> runCatching {
                         RarEngine.metadata(resolvedFile, current.title, scratchDir) {}.coverFile
+                    }.getOrNull()
+                    BookFormat.CB7, BookFormat.SEVEN_Z -> runCatching {
+                        SevenZEngine.metadata(resolvedFile, current.title, scratchDir) {}.coverFile
+                    }.getOrNull()
+                    BookFormat.CBT, BookFormat.TAR -> runCatching {
+                        TarEngine.metadata(resolvedFile, current.title, scratchDir) {}.coverFile
+                    }.getOrNull()
+                    BookFormat.MOBI, BookFormat.AZW3 -> runCatching {
+                        MobiEngine.metadata(resolvedFile, current.title, scratchDir) {}.coverFile
                     }.getOrNull()
                     BookFormat.PDF -> runCatching {
                         val pfd = ParcelFileDescriptor.open(

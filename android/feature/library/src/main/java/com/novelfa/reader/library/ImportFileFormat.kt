@@ -20,6 +20,12 @@ enum class ImportFileFormat {
     RAR,
     FB2,
     RTF,
+    CB7,
+    SEVEN_Z,
+    CBT,
+    TAR,
+    MOBI,
+    AZW3,
     UNKNOWN
 }
 
@@ -42,6 +48,12 @@ fun importFormatOfFileName(name: String?): ImportFileFormat {
         "rar" -> ImportFileFormat.RAR
         "fb2", "fbz" -> ImportFileFormat.FB2
         "rtf" -> ImportFileFormat.RTF
+        "cb7" -> ImportFileFormat.CB7
+        "7z" -> ImportFileFormat.SEVEN_Z
+        "cbt" -> ImportFileFormat.CBT
+        "tar" -> ImportFileFormat.TAR
+        "mobi" -> ImportFileFormat.MOBI
+        "azw3", "azw" -> ImportFileFormat.AZW3
         else -> ImportFileFormat.UNKNOWN
     }
 }

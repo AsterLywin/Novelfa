@@ -82,7 +82,7 @@ object CbzBook {
     fun archiveKind(zipFile: File): String {
         return try {
             FileInputStream(zipFile).use { fis ->
-                val head = ByteArray(8)
+                val head = ByteArray(512)
                 var read = 0
                 while (read < head.size) {
                     val n = fis.read(head, read, head.size - read)
@@ -100,6 +100,8 @@ object CbzBook {
                     head[4] == 0x27.toByte() && head[5] == 0x1C.toByte()
                 ) {
                     "7Z"
+                } else if (read >= 265 && String(head, 257, 5, Charsets.ISO_8859_1) == "ustar") {
+                    "TAR"
                 } else if (read >= 4 && head[0] == '%'.code.toByte() && head[1] == 'P'.code.toByte() &&
                     head[2] == 'D'.code.toByte() && head[3] == 'F'.code.toByte()
                 ) {

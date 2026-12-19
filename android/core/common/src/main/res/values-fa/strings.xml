@@ -59,7 +59,7 @@
     <string name="import_error_not_valid_epub">فایل انتخاب‌شده یک کتاب EPUB معتبر نیست.</string>
     <string name="import_error_bad_structure">ساختار داخلی کتاب آسیب دیده است.</string>
     <string name="import_error_incomplete_archive">به نظر می‌رسد این فایل ناقص است (دانلود نیمه‌کاره؟). دوباره دانلودش کنید و دوباره تلاش کنید.</string>
-    <string name="import_error_wrong_archive_type">این فایل یک آرشیو ZIP نیست (نوع فایل: %1$s). نولفا فقط فایل‌های CBZ (ZIP) را باز می‌کند.</string>
+    <string name="import_error_wrong_archive_type">این فایل یک آرشیو %1$s است، نه آن نوعی که نامش می‌گوید. نامش را با نوع واقعی‌اش هماهنگ کنید و دوباره وارد کنید.</string>
     <string name="import_error_rar_unavailable">این کمیک RAR به موتور RAR نیاز دارد که در این نسخه وجود ندارد. قالب‌های دیگر تحت تأثیر قرار نمی‌گیرند.</string>
     <string name="import_error_cbr_is_zip">این فایل در واقع یک آرشیو ZIP است، نه RAR. آن را به .cbz تغییر نام دهید و دوباره وارد کنید.</string>
     <string name="import_error_old_format">این قالب قدیمی کتاب پشتیبانی نمی‌شود.</string>
@@ -225,6 +225,13 @@
     <string name="import_format_zip">ZIP</string>
     <string name="import_format_cbr">CBR</string>
     <string name="import_format_rar">RAR</string>
+    <string name="import_format_cb7">CB7</string>
+    <string name="import_format_7z">7Z</string>
+    <string name="import_format_cbt">CBT</string>
+    <string name="import_format_tar">TAR</string>
+    <string name="import_format_mobi">MOBI</string>
+    <string name="import_format_azw3">AZW3</string>
+    <string name="import_error_mobi_drm">این کتاب MOBI/AZW3 دارای DRM است و ناول‌فا نمی‌تواند آن را باز کند. فقط کتاب‌های MOBI/AZW3 بدون DRM پشتیبانی می‌شوند.</string>
     <string name="import_format_fb2">FB2</string>
     <string name="import_format_rtf">RTF</string>
         <string name="import_large_files_note">برای فایل‌های بزرگ ممکن است کمی طول بکشد؛ با «انصراف» می‌توانید ایمپورت را متوقف کنید.</string>
@@ -331,7 +338,7 @@
     <string name="platform_windows">ویندوز</string>
     <string name="import_error_too_large">حجم فایل بیش از حد مجاز است.</string>
     <string name="import_error_no_readable_sections">این فایل هیچ بخش قابل خواندنی ندارد.</string>
-    <string name="import_error_unsupported_format">این قالب فایل پشتیبانی نمی‌شود. ناول‌فا فایل‌های EPUB ،TXT ،PDF ،Markdown و Word (.docx) را باز می‌کند.</string>
+    <string name="import_error_unsupported_format">این قالب فایل پشتیبانی نمی‌شود. ناول‌فا فایل‌های EPUB ،MOBI ،AZW3 ،TXT ،PDF ،Markdown ،Word (.docx) ،FB2 ،RTF و آرشیوهای کمیک (CBZ ،CBR ،CB7 ،CBT ،ZIP ،RAR ،7z ،TAR) را باز می‌کند.</string>
     <string name="import_error_pdf_encrypted">این فایل PDF قفل‌شده است و باز نمی‌شود.</string>
     <string name="import_error_damaged">به نظر می‌رسد این فایل آسیب دیده است و باز نمی‌شود.</string>
     <string name="pdf_password_title">PDF رمزدار</string>

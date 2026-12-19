@@ -77,9 +77,14 @@ object EngineRegistry {
         ZipEngine,
         Fb2Engine,
         RtfEngine,
-        RarEngine
+        RarEngine,
+        SevenZEngine,
+        TarEngine,
+        MobiEngine
     ).associateBy { it.format } + (BookFormat.MARKDOWN to TxtEngine) +
-        (BookFormat.FBZ to Fb2Engine) + (BookFormat.RAR to RarEngine)
+        (BookFormat.FBZ to Fb2Engine) + (BookFormat.RAR to RarEngine) +
+        (BookFormat.SEVEN_Z to SevenZEngine) + (BookFormat.TAR to TarEngine) +
+        (BookFormat.AZW3 to MobiEngine)
 
     fun engineFor(format: BookFormat): BookEngine =
         engines[format] ?: throw IllegalArgumentException(

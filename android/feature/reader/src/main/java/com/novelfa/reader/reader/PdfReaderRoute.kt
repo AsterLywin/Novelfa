@@ -54,6 +54,21 @@ import kotlinx.coroutines.withContext
  * "couldn't open" path instead of crashing the route.
  */
 @OptIn(ExperimentalMaterial3Api::class)
+
+/**
+ * Comic page source by the file's REAL container kind, not its
+ * name: in-place books keep their original name, so a RAR named
+ * .cbz (or a 7z named .cbr) opens as what it is. Unknown kinds
+ * fall back to the CBZ reader, whose failure is the error screen.
+ */
+fun comicSource(file: File, password: CharArray?): NativePageSource =
+    when (CbzBook.archiveKind(file)) {
+        "RAR" -> RarNativeSource(file, password)
+        "7Z" -> SevenZNativeSource(file, password)
+        "TAR" -> TarNativeSource(file)
+        else -> CbzNativeSource(file, password)
+    }
+
 @Composable
 fun PdfReaderRoute(
     bookId: String,
@@ -193,7 +208,7 @@ fun PdfReaderRoute(
                                         setOf(
                                             "epub", "docx", "pdf", "txt", "text",
                                             "md", "markdown", "mdown",
-                                            "fb2", "fbz", "rtf"
+                                            "fb2", "fbz", "rtf", "mobi", "azw3", "azw"
                                         )
                                 } || seekable.hasNestedBook(nestedCache, sourceKey)
                                 !hasBook
@@ -214,7 +229,9 @@ fun PdfReaderRoute(
         }
         val (file, format) = withContext(Dispatchers.IO) {
             val f = runCatching { repo.resolveBookFile(context, found) }.getOrNull()
-            val fmt = f?.let { runCatching { BookFormat.detect(it) }.getOrNull() }
+            val fmt = f?.let { runCatching {
+                BookFormat.detectStrongContent(it) ?: BookFormat.detect(it)
+            }.getOrNull() }
             f to fmt
         }
         resolvedFile = file
@@ -237,7 +254,10 @@ fun PdfReaderRoute(
         val format = resolvedFormat ?: return@LaunchedEffect
         if (format != BookFormat.PDF && format != BookFormat.CBZ &&
             format != BookFormat.CBR && format != BookFormat.RAR &&
-            format != BookFormat.ZIP
+            format != BookFormat.ZIP && format != BookFormat.CB7 &&
+            format != BookFormat.SEVEN_Z && format != BookFormat.CBT &&
+            format != BookFormat.TAR && format != BookFormat.MOBI &&
+            format != BookFormat.AZW3
         ) return@LaunchedEffect
         repo.backfillCover(context, found, file)
     }
@@ -375,8 +395,7 @@ fun PdfReaderRoute(
                     // trusted): open it as the RAR it is instead of
                     // failing it as a corrupt ZIP. Mirror of the
                     // ZIP-wearing-.cbr fallback in the CBR branch.
-                    if (CbzBook.archiveKind(bookFile) == "RAR") RarNativeSource(bookFile, pw)
-                    else CbzNativeSource(bookFile, pw)
+                    comicSource(bookFile, pw)
                 },
                 loadingRes = R.string.cbz_native_loading,
                 errorRes = R.string.cbz_native_error,
@@ -396,9 +415,23 @@ fun PdfReaderRoute(
                     // opened directly by ACTION_VIEW can still
                     // arrive here): open it as the CBZ it is
                     // instead of failing it as a corrupt RAR.
-                    if (CbzBook.archiveKind(bookFile) == "ZIP") CbzNativeSource(bookFile, pw)
-                    else RarNativeSource(bookFile, pw)
+                    comicSource(bookFile, pw)
                 },
+                loadingRes = R.string.cbz_native_loading,
+                errorRes = R.string.cbz_native_error,
+                resolvedFile = bookFile
+            )
+        }
+        resolvedFormat == BookFormat.CB7 ||
+            resolvedFormat == BookFormat.SEVEN_Z ||
+            resolvedFormat == BookFormat.CBT ||
+            resolvedFormat == BookFormat.TAR -> {
+            val bookFile = resolvedFile!!
+            NativeImageBookViewer(
+                book = book!!,
+                repo = repo,
+                onClose = onClose,
+                sourceFactory = { pw -> comicSource(bookFile, pw) },
                 loadingRes = R.string.cbz_native_loading,
                 errorRes = R.string.cbz_native_error,
                 resolvedFile = bookFile
@@ -479,7 +512,7 @@ private fun ZipReaderRoute(
                 NestedArchive.materializeArchive(
                     resolvedFile, single.entryName,
                     NestedArchive.defaultCacheDir()
-                )?.takeIf { CbzBook.archiveKind(it) == "RAR" }
+                )?.takeIf { CbzBook.archiveKind(it) in setOf("RAR", "7Z", "TAR") }
             }.getOrNull()
         }
         if (nestedRarFile == null) nestedRarFailed = true
@@ -543,7 +576,7 @@ private fun ZipReaderRoute(
                     book = book,
                     repo = repo,
                     onClose = onClose,
-                    sourceFactory = { pw -> RarNativeSource(rarFile, pw) },
+                    sourceFactory = { pw -> comicSource(rarFile, pw) },
                     loadingRes = R.string.cbz_native_loading,
                     errorRes = R.string.cbz_native_error,
                     resolvedFile = resolvedFile

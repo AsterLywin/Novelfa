@@ -368,7 +368,8 @@ fun NativeImageBookViewer(
             // a password (encrypted entries still list, and
             // the probe below handles their password), so
             // only the PDF flag triggers the dialog here.
-            val needsPw = (opened as? PdfiumNativeSource)?.needsPassword == true
+            val needsPw = (opened as? PdfiumNativeSource)?.needsPassword == true ||
+                (opened as? SevenZNativeSource)?.needsPassword == true
             runCatching { opened.close() }
             if (needsPw) {
                 passwordWrong = bookPassword != null
@@ -387,6 +388,8 @@ fun NativeImageBookViewer(
             val probeOk = if (opened is CbzNativeSource) {
                 withContext(Dispatchers.IO) { opened.probePassword() }
             } else if (opened is RarNativeSource) {
+                withContext(Dispatchers.IO) { opened.probePassword() }
+            } else if (opened is SevenZNativeSource) {
                 withContext(Dispatchers.IO) { opened.probePassword() }
             } else {
                 true

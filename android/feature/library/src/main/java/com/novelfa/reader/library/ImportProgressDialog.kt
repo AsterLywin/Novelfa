@@ -110,6 +110,12 @@ fun ImportProgressDialog(
                         ImportFileFormat.RAR -> R.string.import_format_rar
                         ImportFileFormat.FB2 -> R.string.import_format_fb2
                         ImportFileFormat.RTF -> R.string.import_format_rtf
+                        ImportFileFormat.CB7 -> R.string.import_format_cb7
+                        ImportFileFormat.SEVEN_Z -> R.string.import_format_7z
+                        ImportFileFormat.CBT -> R.string.import_format_cbt
+                        ImportFileFormat.TAR -> R.string.import_format_tar
+                        ImportFileFormat.MOBI -> R.string.import_format_mobi
+                        ImportFileFormat.AZW3 -> R.string.import_format_azw3
                         ImportFileFormat.UNKNOWN -> null
                     }
                     if (formatRes != null) {

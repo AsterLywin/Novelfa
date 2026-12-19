@@ -103,12 +103,11 @@ object RarEngine : BookEngine {
         if (entry.unpackedSize <= 0 || entry.unpackedSize > ZipExtract.MAX_BYTES) {
             return null
         }
-        val ext = if (entry.name.substringAfterLast('.', "").lowercase() in
-                setOf("rar", "cbr")
-        ) {
-            "rar"
-        } else {
-            "zip"
+        val ext = when (entry.name.substringAfterLast('.', "").lowercase()) {
+            "rar", "cbr" -> "rar"
+            "7z", "cb7" -> "7z"
+            "tar", "cbt" -> "tar"
+            else -> "zip"
         }
         return NestedArchive.materializeFile(
             cacheDir, NestedArchive.fileSignatureKey(source, entry.name), ext
@@ -146,16 +145,7 @@ object RarEngine : BookEngine {
             val file = runCatching {
                 materializeNested(source, entry, cacheDir, password)
             }.getOrNull() ?: continue
-            val nested = when (CbzBook.archiveKind(file)) {
-                "ZIP" -> runCatching {
-                    NestedArchive.imageEntries(file, cacheDir, depth - 1)
-                }.getOrNull().orEmpty()
-                "RAR" -> {
-                    val sub = listEntries(file) ?: continue
-                    nestedImageEntryNames(file, sub, cacheDir, password, depth - 1)
-                }
-                else -> continue
-            }
+            val nested = ComicArchiveEngine.nestedImagesOf(file, cacheDir, depth - 1)
             out += nested.map { "${entry.name}/$it" }
             if (out.size >= ZipExtract.MAX_ENTRIES) break
         }
@@ -247,6 +237,8 @@ object RarEngine : BookEngine {
                 val sub = listEntries(file) ?: return null
                 openFromRar(file, sub, rest, cacheDir, password, depth - 1)
             }
+            "7Z", "TAR" -> ComicArchiveEngine.readNestedPage(file, rest, cacheDir)
+                ?.let { ByteArrayInputStream(it) }
             else -> null
         }
     }
@@ -282,6 +274,8 @@ object RarEngine : BookEngine {
                 val sub = listEntries(file) ?: return null
                 openFromRar(file, sub, rest, cacheDir, null, depth - 1)
             }
+            "7Z", "TAR" -> ComicArchiveEngine.readNestedPage(file, rest, cacheDir)
+                ?.let { ByteArrayInputStream(it) }
             else -> null
         }
     }

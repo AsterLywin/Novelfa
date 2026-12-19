@@ -110,6 +110,8 @@ object DocumentBundle {
             "fb2" -> BookFormat.FB2
             "fbz" -> BookFormat.FBZ
             "rtf" -> BookFormat.RTF
+            "mobi" -> BookFormat.MOBI
+            "azw3", "azw" -> BookFormat.AZW3
             else -> null
         }
 

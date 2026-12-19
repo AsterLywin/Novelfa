@@ -2037,15 +2037,10 @@ fun LibraryScreen(
                 {
                     relinkTargetId = target.id
                     menuFor = null
-                    relinkPicker.launch(
-                        arrayOf(
-                            "application/epub+zip", "application/pdf",
-                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                            "text/plain", "text/markdown",
-                            "application/zip", "application/x-cbz",
-                            "application/vnd.comicbook+zip"
-                        )
-                    )
+                    // Same shared list as every other picker, so
+                    // relink can never grey out a format import
+                    // accepts (it used to miss RAR/7z/TAR/MOBI).
+                    relinkPicker.launch(SUPPORTED_BOOK_MIME_TYPES)
                 }
             } else null,
             onRemove = {

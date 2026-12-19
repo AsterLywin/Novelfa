@@ -28,6 +28,10 @@ import com.novelfa.reader.parser.NestedArchive
 import com.novelfa.reader.parser.RarEntry
 import com.novelfa.reader.parser.RarNative
 import com.novelfa.reader.parser.engine.RarEngine
+import com.novelfa.reader.parser.engine.ComicArchiveEngine
+import com.novelfa.reader.parser.engine.ComicArchiveEntry
+import com.novelfa.reader.parser.engine.SevenZEngine
+import com.novelfa.reader.parser.engine.TarEngine
 import java.io.Closeable
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -905,6 +909,9 @@ class CbzNativeSource(
         // archive on first open. A plain ZIP entry's bounds
         // decode stops at the image header, so it prefetches.
         if (store is RarEntryStore) return false
+        // A solid 7z probe decompresses its whole block; TAR
+        // reads the whole entry too. Never prefetch either.
+        if (store is ComicArchiveEntryStore) return false
         val name = entries[index]
         return !isAvifEntry(name) &&
             !NestedArchive.isVirtualPath(name) &&
@@ -1569,6 +1576,162 @@ class RarNativeSource(
         delegate.releaseThumbnail(bitmap)
     }
 
+    override fun close() {
+        runCatching { delegate.close() }
+    }
+}
+
+
+/**
+ * 7z/TAR entry store: pages served from [ComicArchiveEngine]
+ * reads, virtual nested paths included, exactly like
+ * [RarEntryStore]. No persistent handle to close.
+ */
+class ComicArchiveEntryStore(
+    private val archiveFile: File,
+    private val engine: ComicArchiveEngine,
+    private val entries: List<ComicArchiveEntry>,
+    private val password: CharArray?,
+    private val cacheDir: File = NestedArchive.defaultCacheDir()
+) : CbzEntryStore {
+    override fun openEntry(name: String): InputStream? {
+        val bytes = engine.readPageBytes(archiveFile, entries, name, cacheDir, password)
+            ?: return null
+        return ByteArrayInputStream(bytes)
+    }
+
+    override fun firstEncryptedName(): String? = null
+
+    override fun close() {
+        // No-op: the engine opens the archive per call.
+    }
+}
+
+/**
+ * CB7/7z page source through Commons Compress. A header-encrypted
+ * archive cannot list without the password: the source then
+ * reports [needsPassword] with 0 pages and the viewer opens the
+ * password dialog instead of the error screen. Content-encrypted
+ * archives list normally and [probePassword] validates by reading
+ * the first pages, like RAR. Password is session-only.
+ */
+class SevenZNativeSource(
+    private val archiveFile: File,
+    private val password: CharArray?
+) : NativePageSource {
+    private val listed: List<ComicArchiveEntry>?
+    private val pageNames: List<String>
+    private val delegate: CbzNativeSource?
+
+    val needsPassword: Boolean get() = listed == null
+
+    init {
+        listed = SevenZEngine.listEntries(archiveFile, password)
+        if (listed == null) {
+            pageNames = emptyList()
+            delegate = null
+        } else {
+            pageNames = SevenZEngine.nestedImageEntryNames(
+                archiveFile, listed, NestedArchive.defaultCacheDir(), password
+            )
+            if (pageNames.isEmpty()) {
+                throw IllegalArgumentException(
+                    "7z archive has no readable images: ${archiveFile.name}"
+                )
+            }
+            delegate = CbzNativeSource(
+                ComicArchiveEntryStore(archiveFile, SevenZEngine, listed, password),
+                pageNames
+            )
+        }
+    }
+
+    fun probePassword(): Boolean {
+        val entries = listed ?: return false
+        for (name in pageNames.take(2)) {
+            val bytes = SevenZEngine.readPageBytes(
+                archiveFile, entries, name,
+                NestedArchive.defaultCacheDir(), password
+            )
+            if (bytes != null && bytes.isNotEmpty()) return true
+        }
+        return false
+    }
+
+    override val pageCount: Int get() = delegate?.pageCount ?: 0
+    override val chapters: List<CbzChapter> get() = delegate?.chapters ?: emptyList()
+    override fun renderPage(index: Int, targetWidthPx: Int): Bitmap =
+        delegate!!.renderPage(index, targetWidthPx)
+    override fun animatedDrawable(index: Int): Drawable? =
+        delegate?.animatedDrawable(index)
+    override fun isAnimatedPage(index: Int): Boolean =
+        delegate?.isAnimatedPage(index) ?: false
+    override fun nativePageSize(index: Int): Pair<Int, Int>? =
+        delegate?.nativePageSize(index)
+    override fun cachedPageSize(index: Int): Pair<Int, Int>? =
+        delegate?.cachedPageSize(index)
+    override fun pageSizeProbeCheap(index: Int): Boolean = false
+    override fun thumbnail(index: Int, targetWidthPx: Int): Bitmap? =
+        delegate?.thumbnail(index, targetWidthPx)
+    override fun acquireThumbnail(
+        index: Int,
+        targetWidthPx: Int,
+        isStale: () -> Boolean
+    ): Bitmap? = delegate?.acquireThumbnail(index, targetWidthPx, isStale)
+    override fun releaseThumbnail(bitmap: Bitmap) {
+        delegate?.releaseThumbnail(bitmap)
+    }
+    override fun close() {
+        runCatching { delegate?.close() }
+    }
+}
+
+/** CBT/TAR page source: same delegate shape, no password. */
+class TarNativeSource(archiveFile: File) : NativePageSource {
+    private val delegate: CbzNativeSource
+
+    init {
+        val listed = TarEngine.listEntries(archiveFile)
+            ?: throw IllegalArgumentException(
+                "Cannot list TAR archive: ${archiveFile.name}"
+            )
+        val pageNames = TarEngine.nestedImageEntryNames(
+            archiveFile, listed, NestedArchive.defaultCacheDir()
+        )
+        if (pageNames.isEmpty()) {
+            throw IllegalArgumentException(
+                "TAR archive has no readable images: ${archiveFile.name}"
+            )
+        }
+        delegate = CbzNativeSource(
+            ComicArchiveEntryStore(archiveFile, TarEngine, listed, null),
+            pageNames
+        )
+    }
+
+    override val pageCount: Int get() = delegate.pageCount
+    override val chapters: List<CbzChapter> get() = delegate.chapters
+    override fun renderPage(index: Int, targetWidthPx: Int): Bitmap =
+        delegate.renderPage(index, targetWidthPx)
+    override fun animatedDrawable(index: Int): Drawable? =
+        delegate.animatedDrawable(index)
+    override fun isAnimatedPage(index: Int): Boolean =
+        delegate.isAnimatedPage(index)
+    override fun nativePageSize(index: Int): Pair<Int, Int>? =
+        delegate.nativePageSize(index)
+    override fun cachedPageSize(index: Int): Pair<Int, Int>? =
+        delegate.cachedPageSize(index)
+    override fun pageSizeProbeCheap(index: Int): Boolean = false
+    override fun thumbnail(index: Int, targetWidthPx: Int): Bitmap? =
+        delegate.thumbnail(index, targetWidthPx)
+    override fun acquireThumbnail(
+        index: Int,
+        targetWidthPx: Int,
+        isStale: () -> Boolean
+    ): Bitmap? = delegate.acquireThumbnail(index, targetWidthPx, isStale)
+    override fun releaseThumbnail(bitmap: Bitmap) {
+        delegate.releaseThumbnail(bitmap)
+    }
     override fun close() {
         runCatching { delegate.close() }
     }

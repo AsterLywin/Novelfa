@@ -1,6 +1,7 @@
 package com.novelfa.reader.parser
 
 import com.novelfa.reader.data.DiagLog
+import com.novelfa.reader.parser.engine.ComicArchiveEngine
 import com.novelfa.reader.parser.engine.ZipExtract
 import java.io.File
 import java.io.InputStream
@@ -82,7 +83,7 @@ object NestedArchive {
     /** Container extensions that can hold nested content: ZIP
      *  archives plus RAR archives (a RAR inside a ZIP, or a ZIP
      *  inside a RAR — the cross-container shapes). */
-    val CONTAINER_EXTENSIONS = ARCHIVE_EXTENSIONS + setOf("rar", "cbr")
+    val CONTAINER_EXTENSIONS = ARCHIVE_EXTENSIONS + setOf("rar", "cbr", "7z", "cb7", "tar", "cbt")
 
     /** True for a non-directory nested container of any kind. */
     fun isContainerName(name: String): Boolean {
@@ -161,10 +162,11 @@ object NestedArchive {
      *  `.rar` name so a materialized file never wears the wrong
      *  container's extension; ZIP entries keep `.zip`. */
     private fun cacheExt(entryName: String): String =
-        if (entryName.substringAfterLast('.', "").lowercase() in setOf("rar", "cbr")) {
-            "rar"
-        } else {
-            "zip"
+        when (entryName.substringAfterLast('.', "").lowercase()) {
+            "rar", "cbr" -> "rar"
+            "7z", "cb7" -> "7z"
+            "tar", "cbt" -> "tar"
+            else -> "zip"
         }
 
     /**
@@ -263,16 +265,24 @@ object NestedArchive {
             if (!tmpFile.isFile || tmpFile.length() <= 0) {
                 return null
             }
-            val head = ByteArray(4)
-            tmpFile.inputStream().use {
-                if (it.read(head) < 2) {
-                    return null
+            val head = ByteArray(512)
+            var headRead = 0
+            tmpFile.inputStream().use { input ->
+                while (headRead < head.size) {
+                    val n = input.read(head, headRead, head.size - headRead)
+                    if (n < 0) break
+                    headRead += n
                 }
             }
+            if (headRead < 2) return null
             val isZip = head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte()
-            val isRar = head[0] == 'R'.code.toByte() && head[1] == 'a'.code.toByte() &&
+            val isRar = headRead >= 4 && head[0] == 'R'.code.toByte() &&
+                head[1] == 'a'.code.toByte() &&
                 head[2] == 'r'.code.toByte() && head[3] == '!'.code.toByte()
-            if (!isZip && !isRar) {
+            val isSevenZ = BookFormat.isSevenZMagic(head, headRead)
+            val isTar = headRead >= 265 &&
+                String(head, 257, 5, Charsets.ISO_8859_1) == "ustar"
+            if (!isZip && !isRar && !isSevenZ && !isTar) {
                 return null
             }
             if (!tmpFile.renameTo(dest)) {
@@ -387,14 +397,22 @@ object NestedArchive {
             if (out.size >= ZipExtract.MAX_ENTRIES) return
         }
         if (depth <= 1) return
-        val nested = names.filter { isArchiveName(it) }
+        val nested = names.filter { isContainerName(it) }
             .sortedWith { a, b -> CbzBook.compareNatural(a, b) }
         for (entry in nested) {
             val file = runCatching {
                 materialize(archiveFile, entry, cacheDir)
             }.getOrNull() ?: continue
             runCatching {
-                collectImages(file, cacheDir, depth - 1, prefix + entry + "/", out)
+                if (CbzBook.archiveKind(file) == "ZIP") {
+                    collectImages(file, cacheDir, depth - 1, prefix + entry + "/", out)
+                } else if (CbzBook.archiveKind(file) in setOf("7Z", "TAR")) {
+                    // 7z/TAR chapter packs flatten through their
+                    // own engines, same virtual paths. A nested
+                    // RAR keeps its SingleNestedRar routing.
+                    ComicArchiveEngine.nestedImagesOf(file, cacheDir, depth - 1)
+                        .forEach { out += prefix + entry + "/" + it }
+                }
             }
             if (out.size >= ZipExtract.MAX_ENTRIES) return
         }
@@ -525,7 +543,11 @@ object NestedArchive {
         var current = source
         var pending = ""
         for (segment in parts.dropLast(1)) {
-            if (isArchiveName(segment)) {
+            if (isContainerName(segment)) {
+                // Only a ZIP parent can materialize by stream
+                // here; RAR/7z/TAR parents resolve through their
+                // engines' readPageBytes instead.
+                if (CbzBook.archiveKind(current) != "ZIP") return null
                 current = materialize(current, pending + segment, cacheDir)
                     ?: return null
                 pending = ""
@@ -539,6 +561,11 @@ object NestedArchive {
     /** A stream over one virtual entry, or null when any level fails. */
     fun openPage(source: File, virtualPath: String, cacheDir: File): InputStream? {
         val (file, entry) = resolveFile(source, virtualPath, cacheDir) ?: return null
+        if (CbzBook.archiveKind(file) != "ZIP") {
+            val bytes = ComicArchiveEngine.readNestedPage(file, entry, cacheDir)
+                ?: return null
+            return java.io.ByteArrayInputStream(bytes)
+        }
         return CbzBook.openEntryStream(file, entry)
     }
 }

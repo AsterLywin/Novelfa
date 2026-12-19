@@ -166,6 +166,8 @@ object ZipEngine : BookEngine {
             "fb2" -> BookFormat.FB2
             "fbz" -> BookFormat.FBZ
             "rtf" -> BookFormat.RTF
+            "mobi" -> BookFormat.MOBI
+            "azw3", "azw" -> BookFormat.AZW3
             else -> null
         }
 
@@ -186,7 +188,11 @@ object ZipEngine : BookEngine {
                 ) ?: throw IllegalArgumentException(
                     "Nested RAR not found in archive: $displayName"
                 )
-                RarEngine.metadata(rarFile, displayName, scratchDir, cancelCheck)
+                when (CbzBook.archiveKind(rarFile)) {
+                    "7Z" -> SevenZEngine.metadata(rarFile, displayName, scratchDir, cancelCheck)
+                    "TAR" -> TarEngine.metadata(rarFile, displayName, scratchDir, cancelCheck)
+                    else -> RarEngine.metadata(rarFile, displayName, scratchDir, cancelCheck)
+                }
             }
             is ZipKind.SingleBook -> EngineMetadata(
                 title = File(kind.candidate.displayName).nameWithoutExtension

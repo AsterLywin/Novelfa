@@ -328,5 +328,7 @@ private fun bundleFormatLabel(format: BookFormat): Int = when (format) {
     BookFormat.DOCX -> R.string.format_docx
     BookFormat.FB2, BookFormat.FBZ -> R.string.bundle_format_fb2
     BookFormat.RTF -> R.string.bundle_format_rtf
+    BookFormat.MOBI -> R.string.import_format_mobi
+    BookFormat.AZW3 -> R.string.import_format_azw3
     else -> R.string.bundle_badge
 }

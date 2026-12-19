@@ -22,6 +22,9 @@ import com.novelfa.reader.parser.Fb2Parser
 import com.novelfa.reader.parser.NestedArchive
 import com.novelfa.reader.parser.engine.CbzEngine
 import com.novelfa.reader.parser.engine.RarEngine
+import com.novelfa.reader.parser.engine.SevenZEngine
+import com.novelfa.reader.parser.engine.TarEngine
+import com.novelfa.reader.parser.engine.MobiEngine
 import com.novelfa.reader.parser.RarNative
 import com.novelfa.reader.parser.engine.DocxEngine
 import com.novelfa.reader.parser.engine.EpubEngine
@@ -84,6 +87,16 @@ val SUPPORTED_BOOK_MIME_TYPES = arrayOf(
     "application/vnd.rar",
     "application/vnd.comicbook-rar",
     "application/x-cbr",
+    // CB7/7z and CBT/TAR image books, MOBI/AZW3 ebooks.
+    "application/x-7z-compressed",
+    "application/vnd.comicbook+7z",
+    "application/x-cb7",
+    "application/x-tar",
+    "application/vnd.comicbook+tar",
+    "application/x-cbt",
+    "application/x-mobipocket-ebook",
+    "application/vnd.amazon.ebook",
+    "application/vnd.amazon.mobi8-ebook",
     // FictionBook and RTF: the common MIME types file managers
     // and providers report for .fb2/.fbz/.rtf picks.
     "application/x-fictionbook+xml",
@@ -385,6 +398,15 @@ class Importer(
         }
         if (expected == BookFormat.CBR || expected == BookFormat.RAR) {
             return sniffed == BookFormat.CBR || sniffed == BookFormat.RAR
+        }
+        if (expected == BookFormat.CB7 || expected == BookFormat.SEVEN_Z) {
+            return sniffed == BookFormat.CB7 || sniffed == BookFormat.SEVEN_Z
+        }
+        if (expected == BookFormat.CBT || expected == BookFormat.TAR) {
+            return sniffed == BookFormat.CBT || sniffed == BookFormat.TAR
+        }
+        if (expected == BookFormat.MOBI || expected == BookFormat.AZW3) {
+            return sniffed == BookFormat.MOBI || sniffed == BookFormat.AZW3
         }
         if (expected == BookFormat.TXT || expected == BookFormat.MARKDOWN) {
             return sniffed == BookFormat.TXT || sniffed == BookFormat.MARKDOWN
@@ -1133,6 +1155,80 @@ class Importer(
                 }
                 imageBookPages = meta.chapterCount
                 ParsedBook(title = meta.title, chapters = emptyList(), coverFile = meta.coverFile)
+            } else if (format == BookFormat.CB7 || format == BookFormat.SEVEN_Z ||
+                format == BookFormat.CBT || format == BookFormat.TAR
+            ) {
+                // Native image book in a 7z/TAR container: same
+                // shape as CBZ/CBR — list + first-page cover at
+                // import, pages decoded on demand. A misnamed
+                // archive (ZIP/RAR wearing .cb7) gets the rename
+                // message naming its real kind; a header-
+                // encrypted 7z imports lazily (0 pages, no cover)
+                // and the viewer asks for the password.
+                ioCtx.ensureActive()
+                reportStage("validate")
+                val sevenZ = format == BookFormat.CB7 || format == BookFormat.SEVEN_Z
+                val kind = CbzBook.archiveKind(destFile)
+                if (kind != if (sevenZ) "7Z" else "TAR") {
+                    throw ImportException(
+                        "Not a ${if (sevenZ) "7Z" else "TAR"} archive: $displayName",
+                        messageFa = if (kind != "UNKNOWN") {
+                            context.getString(
+                                R.string.import_error_wrong_archive_type, kind
+                            )
+                        } else {
+                            context.getString(R.string.import_error_bad_structure)
+                        }
+                    )
+                }
+                val meta = try {
+                    if (sevenZ) {
+                        SevenZEngine.metadata(destFile, displayName, openCacheDir) {
+                            ioCtx.ensureActive()
+                        }
+                    } else {
+                        TarEngine.metadata(destFile, displayName, openCacheDir) {
+                            ioCtx.ensureActive()
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    val messageFa =
+                        if (e.message?.contains("no readable images") == true) {
+                            context.getString(R.string.import_error_no_readable_sections)
+                        } else {
+                            context.getString(R.string.import_error_bad_structure)
+                        }
+                    throw ImportException(
+                        e.message ?: "invalid comic archive: $displayName",
+                        messageFa = messageFa,
+                        cause = e
+                    )
+                }
+                imageBookPages = meta.chapterCount
+                ParsedBook(title = meta.title, chapters = emptyList(), coverFile = meta.coverFile)
+            } else if (format == BookFormat.MOBI || format == BookFormat.AZW3) {
+                // Engine metadata only, like EPUB/DOCX: PalmDB/
+                // EXTH title, author and cover; the full parse
+                // happens at first open. A DRM-protected file
+                // fails here with its own clear message.
+                reportStage("parse")
+                val meta = try {
+                    MobiEngine.metadata(destFile, displayName, openCacheDir) {
+                        ioCtx.ensureActive()
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    throw ImportException(
+                        e.message ?: "parse failed",
+                        messageFa = context.getString(parseErrorMessageRes(e)),
+                        cause = e
+                    )
+                }
+                metadataChapterCount = meta.chapterCount
+                ParsedBook(title = meta.title, chapters = emptyList(), coverFile = meta.coverFile)
             } else if (format == BookFormat.ZIP) {
                 // Archive engine: a ZIP is classified before any
                 // row is written. Image-only ZIPs are comics (same
@@ -1269,10 +1365,13 @@ class Importer(
             // TXT/Markdown/RTF path must have parsed chapters here.
             val isNativeBook = format == BookFormat.PDF ||
                 format == BookFormat.CBZ || format == BookFormat.CBR ||
-                format == BookFormat.RAR || format == BookFormat.ZIP
+                format == BookFormat.RAR || format == BookFormat.ZIP ||
+                format == BookFormat.CB7 || format == BookFormat.SEVEN_Z ||
+                format == BookFormat.CBT || format == BookFormat.TAR
             val isMetadataOnly = format == BookFormat.EPUB ||
                 format == BookFormat.DOCX || format == BookFormat.FB2 ||
-                format == BookFormat.FBZ || zipIsBook
+                format == BookFormat.FBZ || format == BookFormat.MOBI ||
+                format == BookFormat.AZW3 || zipIsBook
             if (!isNativeBook && !isMetadataOnly && parsed.chapters.isEmpty()) {
                 throw ImportException(
                     "Book has no readable chapters",
@@ -1532,7 +1631,8 @@ class Importer(
                     dest.takeIf { it.exists() && it.length() > 0 }
                 }
             }
-            BookFormat.CBR, BookFormat.RAR -> {
+            BookFormat.CBR, BookFormat.RAR, BookFormat.CB7, BookFormat.SEVEN_Z,
+            BookFormat.CBT, BookFormat.TAR -> {
                 // No File exists for a content:// source, and
                 // the native bridge only opens archive paths —
                 // so no cover can be extracted here. The book
@@ -2058,6 +2158,8 @@ class Importer(
         var t: Throwable? = e
         while (t != null) {
             when {
+                t.message?.contains("DRM", ignoreCase = true) == true ->
+                    return R.string.import_error_mobi_drm
                 t.message?.contains("encrypted", ignoreCase = true) == true ->
                     return R.string.import_error_pdf_encrypted
                 t.message?.contains("too many pages", ignoreCase = true) == true ->
@@ -2081,6 +2183,8 @@ class Importer(
         var t: Throwable? = e
         while (t != null) {
             when {
+                t.message?.contains("DRM", ignoreCase = true) == true ->
+                    return R.string.import_error_mobi_drm
                 t.message?.contains("encrypted", ignoreCase = true) == true ->
                     return R.string.import_error_pdf_encrypted
                 t.message?.contains("Unsupported book format", ignoreCase = true) == true ->

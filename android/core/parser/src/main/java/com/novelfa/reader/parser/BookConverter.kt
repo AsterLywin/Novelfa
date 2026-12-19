@@ -59,6 +59,9 @@ object BookConverter {
             BookFormat.FB2, BookFormat.FBZ -> Fb2Parser.parseFile(
                 source, outDir, chapterFallback, fallbackName, cancelCheck
             )
+            BookFormat.MOBI, BookFormat.AZW3 -> MobiParser.parseFile(
+                source, outDir, chapterFallback, fallbackName, cancelCheck
+            )
             BookFormat.RTF -> RtfParser.parse(
                 source.readBytes(), fallbackName, outDir, chapterFallback
             )
@@ -66,7 +69,9 @@ object BookConverter {
             // native image books whose pages ARE the book, opened
             // in the native viewer through their own engine.
             BookFormat.CBZ, BookFormat.ZIP,
-            BookFormat.CBR, BookFormat.RAR -> throw IllegalStateException(
+            BookFormat.CBR, BookFormat.RAR,
+            BookFormat.CB7, BookFormat.SEVEN_Z,
+            BookFormat.CBT, BookFormat.TAR -> throw IllegalStateException(
                 "Image books open in the native image viewer, not through the HTML reader"
             )
             else -> throw IllegalArgumentException(

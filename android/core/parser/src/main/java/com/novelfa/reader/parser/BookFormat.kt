@@ -35,7 +35,13 @@ enum class BookFormat(val extension: String) {
     FBZ("fbz"),
     RTF("rtf"),
     CBR("cbr"),
-    RAR("rar");
+    RAR("rar"),
+    CB7("cb7"),
+    SEVEN_Z("7z"),
+    CBT("cbt"),
+    TAR("tar"),
+    MOBI("mobi"),
+    AZW3("azw3");
 
     companion object {
         fun fromExtension(fileName: String): BookFormat? {
@@ -53,6 +59,12 @@ enum class BookFormat(val extension: String) {
                 "rtf" -> RTF
                 "cbr" -> CBR
                 "rar" -> RAR
+                "cb7" -> CB7
+                "7z" -> SEVEN_Z
+                "cbt" -> CBT
+                "tar" -> TAR
+                "mobi" -> MOBI
+                "azw3", "azw" -> AZW3
                 else -> null
             }
         }
@@ -95,6 +107,22 @@ enum class BookFormat(val extension: String) {
                         else -> CBR
                     }
                 }
+                // 7z magic 37 7A BC AF 27 1C: extension decides
+                // CB7 vs 7Z, like CBR vs RAR above.
+                if (isSevenZMagic(head, read)) {
+                    return@runCatching when (fromExtension(file.name)) {
+                        SEVEN_Z -> SEVEN_Z
+                        else -> CB7
+                    }
+                }
+                // MOBI/AZW3 PalmDB: type/creator "BOOKMOBI" at
+                // offset 60. Extension decides MOBI vs AZW3.
+                if (read >= 68 && String(head, 60, 8, Charsets.ISO_8859_1) == "BOOKMOBI") {
+                    return@runCatching when (fromExtension(file.name)) {
+                        AZW3 -> AZW3
+                        else -> MOBI
+                    }
+                }
                 if (read >= 5 && head[0] == '{'.code.toByte() &&
                     head[1] == '\\'.code.toByte() && head[2] == 'r'.code.toByte() &&
                     head[3] == 't'.code.toByte() && head[4] == 'f'.code.toByte()
@@ -125,6 +153,14 @@ enum class BookFormat(val extension: String) {
                             names.any { it.lowercase().endsWith(".fb2") } -> FBZ
                             else -> null
                         }
+                    }
+                }
+                // TAR: ustar magic at offset 257 (POSIX/GNU).
+                // Extension decides CBT vs TAR.
+                if (read >= 265 && String(head, 257, 5, Charsets.ISO_8859_1) == "ustar") {
+                    return@runCatching when (fromExtension(file.name)) {
+                        TAR -> TAR
+                        else -> CBT
                     }
                 }
                 // FB2: `<FictionBook` anywhere in the head sample
@@ -182,6 +218,12 @@ enum class BookFormat(val extension: String) {
          * detection tests need; the native bridge reports the
          * same version from the real archive ([RarNative]).
          */
+        fun isSevenZMagic(head: ByteArray, read: Int): Boolean {
+            return read >= 6 && head[0] == 0x37.toByte() && head[1] == 0x7A.toByte() &&
+                head[2] == 0xBC.toByte() && head[3] == 0xAF.toByte() &&
+                head[4] == 0x27.toByte() && head[5] == 0x1C.toByte()
+        }
+
         fun rarVersion(file: File): Int {
             if (!file.isFile) return 0
             return runCatching {

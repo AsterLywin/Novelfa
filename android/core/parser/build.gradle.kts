@@ -12,6 +12,10 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // pdfium AAR carries libpdfium.so used by the native bridges at runtime
     implementation("com.github.mhiew:pdfium-android:1.9.2")
+    // 7z/CB7 + TAR/CBT comic containers (Commons Compress Apache-2.0;
+    // XZ public-domain, the LZMA2 backend SevenZFile needs)
+    implementation("org.apache.commons:commons-compress:1.27.1")
+    implementation("org.tukaani:xz:1.9")
     implementation("com.vladsch.flexmark:flexmark:0.64.8")
     implementation("com.vladsch.flexmark:flexmark-ext-tables:0.64.8")
     implementation("com.vladsch.flexmark:flexmark-ext-footnotes:0.64.8")
