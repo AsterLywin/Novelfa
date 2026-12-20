@@ -62,7 +62,7 @@ import kotlin.math.abs
  */
 
 /** One page's extracted text plus its size in PDF points. */
-data class PdfPageText(
+internal data class PdfPageText(
     val page: Int,
     val text: String,
     val pageWidth: Float,
@@ -75,12 +75,12 @@ data class PdfPageText(
  * quote carries (chapter = page). Always normalized
  * (start < end) by construction through the helpers below.
  */
-data class PdfSelection(val page: Int, val start: Int, val end: Int) {
+internal data class PdfSelection(val page: Int, val start: Int, val end: Int) {
     val isEmpty: Boolean get() = end <= start
 }
 
 /** Which selection edge a handle drag moves. */
-enum class PdfSelectionEdge { START, END }
+internal enum class PdfSelectionEdge { START, END }
 
 /**
  * The word around [index] as start to end-exclusive, or the
@@ -88,7 +88,7 @@ enum class PdfSelectionEdge { START, END }
  * a long-press always selects something visible. Word chars
  * are letters/digits (Persian included via [Char.isLetterOrDigit]).
  */
-fun pdfWordRange(text: String, index: Int): Pair<Int, Int> {
+internal fun pdfWordRange(text: String, index: Int): Pair<Int, Int> {
     if (text.isEmpty()) return 0 to 0
     val i = index.coerceIn(0, text.length - 1)
     if (!text[i].isLetterOrDigit()) return i to i + 1
@@ -104,7 +104,7 @@ fun pdfWordRange(text: String, index: Int): Pair<Int, Int> {
  * [anchorEnd]) to the char under the dragging finger: the word
  * stays inside the range whichever way the finger moves.
  */
-fun pdfSelectionFromAnchor(
+internal fun pdfSelectionFromAnchor(
     page: Int,
     anchorStart: Int,
     anchorEnd: Int,
@@ -117,7 +117,7 @@ fun pdfSelectionFromAnchor(
 }
 
 /** Selection with one edge moved to [charIndex] (handle drag). */
-fun pdfSelectionWithEdge(
+internal fun pdfSelectionWithEdge(
     selection: PdfSelection,
     edge: PdfSelectionEdge,
     charIndex: Int,
@@ -136,7 +136,7 @@ fun pdfSelectionWithEdge(
 }
 
 /** The selected substring, clamped to the text. */
-fun pdfSelectionText(text: String, selection: PdfSelection): String {
+internal fun pdfSelectionText(text: String, selection: PdfSelection): String {
     val start = selection.start.coerceIn(0, text.length)
     val end = selection.end.coerceIn(start, text.length)
     return text.substring(start, end)
@@ -147,7 +147,7 @@ fun pdfSelectionText(text: String, selection: PdfSelection): String {
  * — the space the selection overlay draws in, so it tracks the
  * page box at any zoom without knowing bitmap pixels.
  */
-fun pdfRectToFractions(
+internal fun pdfRectToFractions(
     rect: PdfiumText.MappedRect,
     pageWidth: Float,
     pageHeight: Float
@@ -174,7 +174,7 @@ fun pdfRectToFractions(
  * gesture layer below owns touches.
  */
 @Composable
-fun PdfSelectionHighlight(
+internal fun PdfSelectionHighlight(
     rects: List<PdfiumText.MappedRect>,
     modifier: Modifier = Modifier
 ) {
@@ -232,7 +232,7 @@ fun PdfSelectionHighlight(
  * clears ([onTapClear]).
  */
 @Composable
-fun PdfSelectionGestureLayer(
+internal fun PdfSelectionGestureLayer(
     enabled: Boolean,
     selectionActive: Boolean,
     startHandle: Offset?,
@@ -457,7 +457,7 @@ private const val LONG_PRESS_MS = 350L
 
 /** Floating Copy / Quote / Quote-card menu for a selection. */
 @Composable
-fun PdfSelectionMenu(
+internal fun PdfSelectionMenu(
     onCopy: () -> Unit,
     onQuote: () -> Unit,
     onQuoteCard: () -> Unit,
@@ -503,7 +503,7 @@ fun PdfSelectionMenu(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PdfPageTextSheet(
+internal fun PdfPageTextSheet(
     page: Int,
     text: String?,
     loading: Boolean,

@@ -33,7 +33,7 @@ class PdfUnsupportedEncryptionException(message: String) :
  * for non-ASCII passwords are intentionally not chased: ASCII passwords
  * — the overwhelmingly common case — behave identically either way.)
  */
-object PdfCrypto {
+internal object PdfCrypto {
 
     /** The 32-byte padding string every R<5 password computation uses. */
     val PADDING: ByteArray = intArrayOf(

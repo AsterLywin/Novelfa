@@ -255,7 +255,7 @@ data class ReadingRecord(
 }
 
 /** Build the record for a library book (never called for private books). */
-fun readingRecordFor(book: BookEntity, sha256: String, epubId: String?): ReadingRecord =
+internal fun readingRecordFor(book: BookEntity, sha256: String, epubId: String?): ReadingRecord =
     ReadingRecord(
         sha256 = sha256,
         epubId = epubId?.trim() ?: "",
@@ -297,7 +297,7 @@ private fun parseInstantMillis(text: String?): Long? {
  * A restored position also restores `lastOpenedDate` from the record when
  * the book has none — completion and percent both gate on it.
  */
-fun applyRecordTo(book: BookEntity, record: ReadingRecord): BookEntity? {
+internal fun applyRecordTo(book: BookEntity, record: ReadingRecord): BookEntity? {
     var b = book
     val total = if (book.totalChapters > 0) book.totalChapters else record.totalChapters
     if (total > 0) {
@@ -383,7 +383,7 @@ fun sha256OfFile(file: File): String {
  * hardening as [com.novelfa.reader.parser.EpubParser]. Null on any
  * failure — the identifier is a fallback key, never load-bearing.
  */
-fun readEpubIdentifier(epubFile: File): String? = try {
+internal fun readEpubIdentifier(epubFile: File): String? = try {
     ZipFile(epubFile).use { zip ->
         fun entryBytes(name: String, cap: Long): ByteArray? {
             val entry = zip.getEntry(name)
@@ -476,7 +476,7 @@ fun readEpubIdentifier(epubFile: File): String? = try {
  * and the private EPUB identifiers; matching is by either key,
  * mirroring [ReadingRecord.sameBookAs]. Pure, unit-testable.
  */
-fun filterPrivateRecords(
+internal fun filterPrivateRecords(
     records: List<ReadingRecord>,
     privateHashes: Set<String>,
     privateEpubIds: Set<String>

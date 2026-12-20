@@ -22,7 +22,7 @@ import java.io.InputStream
  * whole entry. Anything malformed returns 0 (upright): a bad
  * EXIF header must never fail the page.
  */
-object ExifRotation {
+internal object ExifRotation {
 
     private const val MAX_HEAD_BYTES = 65_536
 

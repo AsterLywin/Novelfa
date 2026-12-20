@@ -55,7 +55,7 @@ import kotlinx.coroutines.CoroutineScope
 // Sheet helpers: consistent section headers,
 // segmented choices and slider value chips.
 @Composable
-fun NativeSettingsSectionHeader(
+internal fun NativeSettingsSectionHeader(
     icon: AppIconKind,
     labelRes: Int,
     divider: Boolean = true
@@ -86,7 +86,7 @@ fun NativeSettingsSectionHeader(
     }
 }
 @Composable
-fun NativeSettingsSegmented(
+internal fun NativeSettingsSegmented(
     options: List<Triple<String, Boolean, () -> Unit>>,
     enabled: Boolean = true,
     icons: List<AppIconKind?> = emptyList()
@@ -151,7 +151,7 @@ fun NativeSettingsSegmented(
     }
 }
 @Composable
-fun NativeSettingsValueChip(text: String) {
+internal fun NativeSettingsValueChip(text: String) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
@@ -168,7 +168,7 @@ fun NativeSettingsValueChip(text: String) {
     }
 }
 @Composable
-fun NativeSettingsDimHint(textRes: Int) {
+internal fun NativeSettingsDimHint(textRes: Int) {
     Text(
         text = stringResource(textRes),
         style = MaterialTheme.typography.bodySmall,
@@ -180,7 +180,7 @@ fun NativeSettingsDimHint(textRes: Int) {
 // then zoom. Every control here is wired to
 // real viewer behaviour (see PrefsStore).
 @Composable
-fun NativeSettingsMihonSwitch(
+internal fun NativeSettingsMihonSwitch(
     labelRes: Int,
     descRes: Int,
     checked: Boolean,
@@ -224,7 +224,7 @@ fun NativeSettingsMihonSwitch(
 // the user sees is exactly what a tap does
 // (current mode, direction and invert applied).
 @Composable
-fun NativeSettingsSettingTitle(
+internal fun NativeSettingsSettingTitle(
     labelRes: Int,
     descRes: Int,
     enabled: Boolean = true
@@ -247,7 +247,7 @@ fun NativeSettingsSettingTitle(
     }
 }
 @Composable
-fun NativeSettingsTapZoneDiagram(
+internal fun NativeSettingsTapZoneDiagram(
     tapZoneLayout: String,
     isPaged: Boolean,
     effectiveRtl: Boolean,
@@ -339,7 +339,7 @@ fun NativeSettingsTapZoneDiagram(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NativeViewerSettingsSheet(
+internal fun NativeViewerSettingsSheet(
     sheetState: SheetState,
     onDismiss: () -> Unit,
     scope: CoroutineScope,

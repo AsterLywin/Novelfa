@@ -9,6 +9,7 @@ android {
 }
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
+    testImplementation("junit:junit:4.13.2")
 }
 
 // App UI fonts (Vazirmatn): the TTFs already ship in src/main/assets/fonts,

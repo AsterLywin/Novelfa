@@ -35,7 +35,7 @@ package com.novelfa.reader.reader
  * Furthest page of a spread: the second page when the item shows
  * two pages side by side, else the only page it shows.
  */
-fun spreadLastPage(firstPage: Int, secondPage: Int?): Int = secondPage ?: firstPage
+internal fun spreadLastPage(firstPage: Int, secondPage: Int?): Int = secondPage ?: firstPage
 
 /**
  * Leading edge of a strip in the direction of travel: the last
@@ -43,7 +43,7 @@ fun spreadLastPage(firstPage: Int, secondPage: Int?): Int = secondPage ?: firstP
  * scrolling up (or before any scroll). [lastVisible] is null when
  * the list has laid out no items yet.
  */
-fun stripLeadingPage(firstVisible: Int, lastVisible: Int?, scrollingDown: Boolean): Int =
+internal fun stripLeadingPage(firstVisible: Int, lastVisible: Int?, scrollingDown: Boolean): Int =
     if (scrollingDown) (lastVisible ?: firstVisible) else firstVisible
 
 /**
@@ -64,7 +64,7 @@ fun stripOffsetFraction(offsetPx: Int, itemSizePx: Int): Float =
 /** Pixel offset to apply for [fraction] at the item's CURRENT
  * height; falls back to the legacy pixel offset for books saved
  * before fractions existed. */
-fun stripRestoreOffsetPx(fraction: Float?, legacyOffsetPx: Int, itemSizePx: Int): Int =
+internal fun stripRestoreOffsetPx(fraction: Float?, legacyOffsetPx: Int, itemSizePx: Int): Int =
     if (fraction != null && itemSizePx > 0) {
         (fraction.coerceIn(0f, 1f) * itemSizePx).toInt()
     } else {

@@ -50,7 +50,7 @@ import kotlinx.coroutines.withContext
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun QuoteCardDialog(
+internal fun QuoteCardDialog(
     data: QuoteCardData,
     onDismiss: () -> Unit,
     onSaved: () -> Unit,

@@ -31,7 +31,7 @@ import com.novelfa.reader.parser.CbzBook
  * "primary:Manga/Series" tree, "primary:Manga/Series2/ch1.cbz"
  * is not. The tree document itself counts as under itself.
  */
-fun isDocumentUnderTree(documentId: String, treeId: String): Boolean =
+internal fun isDocumentUnderTree(documentId: String, treeId: String): Boolean =
     documentId == treeId || documentId.startsWith("$treeId/")
 
 object FolderScanner {

@@ -199,7 +199,7 @@ import kotlinx.coroutines.withContext
 // overlay on the last paged page. Prev/next buttons only
 // when the book actually has chapter segments.
 @Composable
-fun EndOfSectionCard(
+internal fun EndOfSectionCard(
     chapterTitle: String?,
     hasChapters: Boolean,
     prevPageIndex: Int?,

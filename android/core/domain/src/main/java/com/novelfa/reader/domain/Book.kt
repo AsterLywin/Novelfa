@@ -95,7 +95,7 @@ data class Book(
 )
 
 /** True when the user pinned this book to the top of the library. */
-val Book.isPinned: Boolean get() = pinnedAt != null
+private val Book.isPinned: Boolean get() = pinnedAt != null
 
 /** True when this row is a document-bundle ZIP, not a single book. */
 val Book.isBundle: Boolean get() = bundleCount > 0

@@ -203,7 +203,7 @@ import kotlinx.coroutines.withContext
  * ratio. One value, so the rects and the size they were mapped
  * against can never disagree.
  */
-data class PdfHitGeom(
+internal data class PdfHitGeom(
     val rects: List<PdfiumText.MappedRect>,
     val pageWidth: Float,
     val pageHeight: Float
@@ -233,7 +233,7 @@ data class PdfHitGeom(
  * would point at the wrong text.
  */
 @Composable
-fun PdfSearchHighlightOverlay(
+internal fun PdfSearchHighlightOverlay(
     geom: PdfHitGeom,
     modifier: Modifier = Modifier
 ) {
@@ -263,7 +263,7 @@ fun PdfSearchHighlightOverlay(
  * mapping line 3613). Delegates initialized in this constructor
  * cannot be null; only the holder itself is remembered.
  */
-class PdfSearchUiState {
+internal class PdfSearchUiState {
     var open by mutableStateOf(false)
     var query by mutableStateOf("")
     var result by mutableStateOf(PdfSearchState(emptyList()))
@@ -280,7 +280,7 @@ class PdfSearchUiState {
  * [pageTextCache] is the last extracted page, so drag
  * extension never re-extracts text it already has.
  */
-class PdfTextUiState {
+internal class PdfTextUiState {
     var sheetPage by mutableStateOf<Int?>(null)
     var sheetText by mutableStateOf<String?>(null)
     var sheetLoading by mutableStateOf(false)

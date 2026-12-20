@@ -200,7 +200,7 @@ import com.novelfa.reader.theme.characterPages
 
 
 /** Highlight colors offered for text highlights (light fills, so the mark text stays dark). */
-val HIGHLIGHT_COLORS = listOf("#FFE45E", "#F8BBD0", "#C8E6C9", "#BBDEFB", "#E1BEE7")
+internal val HIGHLIGHT_COLORS = listOf("#FFE45E", "#F8BBD0", "#C8E6C9", "#BBDEFB", "#E1BEE7")
 
 /**
  * Mutable machinery for the vertical in-section restore (see
@@ -209,7 +209,7 @@ val HIGHLIGHT_COLORS = listOf("#FFE45E", "#F8BBD0", "#C8E6C9", "#BBDEFB", "#E1BE
  * All generation fields are docGen values, so a new document makes
  * every stale entry fail its comparison on its own — no reset needed.
  */
-class SectionRestoreTracker {
+internal class SectionRestoreTracker {
     /** Latest position written to the store (the restore source of truth). */
     var saved: SectionPosition? = null
     /** Latest position reported by the page, before the save throttle. */
@@ -238,7 +238,7 @@ class SectionRestoreTracker {
  * state: taps bump `rev` to recompose, like the rest of the
  * reader machinery.
  */
-class PendingReaderSettings {
+internal class PendingReaderSettings {
     var fontSize: Int? = null
     var lineHeight: Double? = null
     var sideMargin: Int? = null

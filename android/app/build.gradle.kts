@@ -108,18 +108,17 @@ dependencies {
     // Real 7z/TAR fixtures in tests (same libs the parser ships)
     testImplementation("org.apache.commons:commons-compress:1.27.1")
     testImplementation("org.tukaani:xz:1.9")
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     // Robolectric end-to-end tests (standing rule, 2026-11-25):
     // the real app code runs under a simulated Android and is
     // driven like a user, so connected-system bugs (navigation,
     // error surfacing) are caught instead of only isolated
     // subsystem bugs. ui-test-junit4 is the unit-test variant
-    // of the Compose test rule; navigation-testing supplies
-    // TestNavHostController. Robolectric 4.14.1 is the first
-    // version with an android-all for compileSdk 35.
+    // of the Compose test rule. Robolectric 4.14.1 is the first
+    // version with an android-all for compileSdk 35. Module-owned
+    // tests live in their modules' src/test (test-modularization);
+    // :app keeps only composition-root / cross-module tests.
     testImplementation(composeBom)
     testImplementation("androidx.compose.ui:ui-test-junit4")
-    testImplementation("androidx.navigation:navigation-testing:2.7.7")
     testImplementation("org.robolectric:robolectric:4.14.1")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")

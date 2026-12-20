@@ -33,7 +33,7 @@ data class SectionPosition(val chapter: Int, val fraction: Float) {
  * of the chapter; a scroll past the chapter bottom clamps just short
  * of the next chapter so the position never names another chapter.
  */
-fun sectionFraction(scrollTop: Int, chapterTop: Int, chapterHeight: Int): Float {
+internal fun sectionFraction(scrollTop: Int, chapterTop: Int, chapterHeight: Int): Float {
     if (chapterHeight <= 0) return 0f
     return ((scrollTop - chapterTop).toFloat() / chapterHeight).coerceIn(0f, 0.999f)
 }
@@ -42,7 +42,7 @@ fun sectionFraction(scrollTop: Int, chapterTop: Int, chapterHeight: Int): Float 
  * Absolute scrollTop for [fraction] inside a chapter starting at
  * [chapterTop]. Mirrors the restore JS (top + fraction * height).
  */
-fun sectionRestoreScrollTop(chapterTop: Int, chapterHeight: Int, fraction: Float): Int {
+internal fun sectionRestoreScrollTop(chapterTop: Int, chapterHeight: Int, fraction: Float): Int {
     if (chapterHeight <= 0) return chapterTop.coerceAtLeast(0)
     return chapterTop + (chapterHeight * fraction.coerceIn(0f, 0.999f)).roundToInt()
 }

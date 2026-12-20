@@ -80,7 +80,7 @@ import com.novelfa.reader.theme.AppIconKind
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun NativeViewerTopChrome(
+internal fun NativeViewerTopChrome(
     chromeVisible: Boolean,
     chromeTapSource: MutableInteractionSource,
     onChromePress: () -> Unit,
@@ -287,7 +287,7 @@ DropdownMenuItem(
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun NativeViewerBottomChrome(
+internal fun NativeViewerBottomChrome(
     chromeVisible: Boolean,
     pageCount: Int,
     chromeTapSource: MutableInteractionSource,

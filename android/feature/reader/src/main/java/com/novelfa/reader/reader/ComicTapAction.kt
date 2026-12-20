@@ -195,7 +195,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 
-data class StripSaveRequest(
+internal data class StripSaveRequest(
     val leading: Int,
     val anchor: Int,
     val offsetPx: Int,
@@ -204,7 +204,7 @@ data class StripSaveRequest(
 
 /** Sentinel initial for the comic-mode pref flow: distinguishes
  * "not loaded yet" from a legitimately unset (null) value. */
-const val MODE_PREF_UNSET = "\u0000mode-unset"
+internal const val MODE_PREF_UNSET = "\u0000mode-unset"
 
 /**
  * Mihon tap zones: classify a tap by its screen fractions
@@ -218,7 +218,7 @@ const val MODE_PREF_UNSET = "\u0000mode-unset"
  * their shape. The reading-start side (right in RTL, left
  * in LTR) is previous; [invert] swaps previous/next.
  */
-fun comicTapAction(
+internal fun comicTapAction(
     layout: String,
     fracX: Float,
     fracY: Float,

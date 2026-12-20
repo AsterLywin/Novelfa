@@ -38,7 +38,7 @@ import androidx.compose.ui.unit.dp
 // recomposition tick for ViewModel fields that are not Compose state.
 
 @Composable
-fun ReaderChapterList(
+internal fun ReaderChapterList(
     vm: ReaderViewModel,
     rev: Int,
     drawerOpen: Boolean,
@@ -129,7 +129,7 @@ fun ReaderChapterList(
 }
 
 @Composable
-fun ReaderSearchResultsList(
+internal fun ReaderSearchResultsList(
     results: List<SearchResult>,
     annotatedSnippet: (SearchResult) -> AnnotatedString,
     chapterTitle: (Int) -> String,

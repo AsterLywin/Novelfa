@@ -97,7 +97,7 @@ import kotlinx.coroutines.withContext
  * modes, no layers); the handles are primary squares.
  */
 @Composable
-fun CropEditorDialog(
+internal fun CropEditorDialog(
     source: NativePageSource,
     page: Int,
     screenWidthPx: Int,
@@ -430,7 +430,7 @@ fun CropEditorDialog(
  * of decoding every page it passed.
  */
 @Composable
-fun PageThumbnail(
+internal fun PageThumbnail(
     source: NativePageSource?,
     page: Int,
     modifier: Modifier,
@@ -528,7 +528,7 @@ fun PageThumbnail(
  * from the bare names).
  */
 @Composable
-fun SheetChoiceRow(
+internal fun SheetChoiceRow(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -668,7 +668,7 @@ private fun AnimatedPageImage(
  * does not park animated drawables, whose playback lifecycle
  * a bitmap does not have.
  */
-class NativePageBitmapCache(
+internal class NativePageBitmapCache(
     private val maxEntries: Int = 4
 ) {
     /** Every render parameter the item's remember keys carry:
@@ -771,11 +771,11 @@ class NativePageBitmapCache(
  * function so the item, the placeholder and the viewer's strip
  * detector all compute the same fraction.
  */
-fun paddingShrink(paddingRatio: Float): Float =
+internal fun paddingShrink(paddingRatio: Float): Float =
     if (paddingRatio > 0f) (1f - 1.25f * paddingRatio).coerceAtLeast(0.5f) else 1f
 
 @Composable
-fun NativePageItem(
+internal fun NativePageItem(
     source: NativePageSource,
     page: Int,
     renderWidthPx: Int,

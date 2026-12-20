@@ -52,7 +52,7 @@ import java.nio.charset.Charset
  * import with the existing "no readable sections" message, exactly
  * like an empty TXT.
  */
-object RtfParser {
+internal object RtfParser {
 
     /** Destinations whose whole group is skipped (text and all). */
     private val IGNORED_DESTINATIONS = setOf(

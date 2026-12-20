@@ -259,7 +259,7 @@ interface NativePageSource : Closeable {
  * the page to the 200dp placeholder for the whole session.
  * Bounded by the book's page count, two ints per page.
  */
-class PageSizeCache {
+internal class PageSizeCache {
     private val sizes = ConcurrentHashMap<Int, Pair<Int, Int>>()
 
     fun get(index: Int): Pair<Int, Int>? = sizes[index]
@@ -289,7 +289,7 @@ class PageSizeCache {
  * synchronized — acquires happen on IO, releases on the main
  * thread.
  */
-class ThumbnailCache(
+internal class ThumbnailCache(
     private val maxEntries: Int = 48,
     private val maxBytes: Long = 24L * 1024 * 1024
 ) {
@@ -433,7 +433,7 @@ class ThumbnailCache(
  * ceiling (8192 x 16384) always applies, target or not;
  * target <= 0 is the exact-native capture/save path.
  */
-fun comicDecodeSample(
+internal fun comicDecodeSample(
     effWidth: Int,
     effHeight: Int,
     targetWidthPx: Int
@@ -460,7 +460,7 @@ fun comicDecodeSample(
  * then BitmapFactory decoded the same page again). Anything
  * unparseable answers false — the bitmap path then decides.
  */
-fun isAnimatedWebP(bytes: ByteArray): Boolean {
+private fun isAnimatedWebP(bytes: ByteArray): Boolean {
     if (bytes.size < 21) return false
     fun ascii(at: Int, len: Int): String =
         String(bytes, at, len, Charsets.US_ASCII)
@@ -504,7 +504,7 @@ fun isAnimatedWebP(bytes: ByteArray): Boolean {
  * probes it on demand. Pure and clamped to the book, so it
  * is unit-testable without a source.
  */
-fun pageSizePrefetchWindow(
+internal fun pageSizePrefetchWindow(
     center: Int,
     pageCount: Int,
     ahead: Int = 12,
@@ -525,7 +525,7 @@ fun pageSizePrefetchWindow(
     return window
 }
 
-class PdfNativeRenderer(pdfFile: File) : NativePageSource {
+internal class PdfNativeRenderer(pdfFile: File) : NativePageSource {
     private val lock = Any()
     private val pfd: ParcelFileDescriptor =
         ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY)
@@ -708,7 +708,7 @@ class ZipFileStore(
     }
 }
 
-class SeekableEntryStore(
+internal class SeekableEntryStore(
     private val seekable: SeekableZip,
     private val cacheDir: File,
     private val sourceKey: String
@@ -1433,7 +1433,7 @@ class CbzNativeSource(
  * through the materialized chain ([RarEngine.readPageBytes]);
  * direct names read straight from this RAR, as before.
  */
-class RarEntryStore(
+private class RarEntryStore(
     private val archiveFile: File,
     private val entriesByName: Map<String, RarEntry>,
     private val password: String?,
@@ -1587,7 +1587,7 @@ class RarNativeSource(
  * reads, virtual nested paths included, exactly like
  * [RarEntryStore]. No persistent handle to close.
  */
-class ComicArchiveEntryStore(
+private class ComicArchiveEntryStore(
     private val archiveFile: File,
     private val engine: ComicArchiveEngine,
     private val entries: List<ComicArchiveEntry>,
@@ -1615,7 +1615,7 @@ class ComicArchiveEntryStore(
  * archives list normally and [probePassword] validates by reading
  * the first pages, like RAR. Password is session-only.
  */
-class SevenZNativeSource(
+internal class SevenZNativeSource(
     private val archiveFile: File,
     private val password: CharArray?
 ) : NativePageSource {
@@ -1687,7 +1687,7 @@ class SevenZNativeSource(
 }
 
 /** CBT/TAR page source: same delegate shape, no password. */
-class TarNativeSource(archiveFile: File) : NativePageSource {
+internal class TarNativeSource(archiveFile: File) : NativePageSource {
     private val delegate: CbzNativeSource
 
     init {
@@ -1741,7 +1741,7 @@ class TarNativeSource(archiveFile: File) : NativePageSource {
 data class PdfSearchHit(val page: Int, val start: Int, val count: Int)
 
 /** Whole-document search result cap, same as the text reader's [ReaderSearchText.MAX_SEARCH_RESULTS]. */
-const val PDF_SEARCH_MAX_HITS = 500
+private const val PDF_SEARCH_MAX_HITS = 500
 
 /**
  * Pure next/prev navigation over an ordered hit list (document
@@ -1800,7 +1800,7 @@ data class PdfSearchState(
  * [selectionRects] its highlight — see PdfTextSelection.kt for
  * the gesture layer that keeps it apart from pinch/pan/pager.
  */
-class PdfTextSearcher(pdfFile: File, password: CharArray? = null) : Closeable {
+internal class PdfTextSearcher(pdfFile: File, password: CharArray? = null) : Closeable {
 
     // Transient String for the bridge only, never stored — the
     // same contract as PdfiumNativeSource's password handling.

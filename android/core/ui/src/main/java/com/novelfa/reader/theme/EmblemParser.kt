@@ -31,7 +31,7 @@ val CharacterTheme.emblemPath: Path?
  * thread when the picker opens, so the first expand only composes
  * rows with ready paths. Idempotent; already-cached ids are skipped.
  */
-fun prewarmEmblems(themes: List<CharacterTheme>) {
+internal fun prewarmEmblems(themes: List<CharacterTheme>) {
     for (theme in themes) {
         if (theme.emblemData.isNotBlank() && !emblemCache.containsKey(theme.id)) {
             emblemCache.getOrPut(theme.id) {
@@ -62,7 +62,7 @@ fun isEmblemCached(id: String): Boolean = emblemCache.containsKey(id)
  * Shadow Slave category alone before parsing even started.
  * Malformed/truncated data returns null instead of throwing.
  */
-fun parseEmblemPath(data: String): Path? {
+internal fun parseEmblemPath(data: String): Path? {
     if (data.isBlank()) return null
     val path = Path()
     if (data.trimStart().startsWith("F0")) {

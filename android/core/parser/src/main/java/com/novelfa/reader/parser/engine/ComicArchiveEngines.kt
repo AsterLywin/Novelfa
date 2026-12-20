@@ -412,5 +412,5 @@ object TarEngine : ComicArchiveEngine() {
 }
 
 /** Stream helper for viewer stores. */
-fun comicArchiveStream(bytes: ByteArray?): InputStream? =
+private fun comicArchiveStream(bytes: ByteArray?): InputStream? =
     bytes?.let { ByteArrayInputStream(it) }

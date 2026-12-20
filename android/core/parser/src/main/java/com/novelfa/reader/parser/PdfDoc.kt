@@ -8,7 +8,7 @@ import java.util.zip.Inflater
 
 data class OutlineEntry(val title: String, val pageIndex: Int)
 
-const val MAX_PAGES = 5_000
+internal const val MAX_PAGES = 5_000
 
 class PdfDoc(private val bytes: ByteArray, private val password: String? = null) {
     /** Latin-1 view: char index == byte index, so offsets stay valid. */

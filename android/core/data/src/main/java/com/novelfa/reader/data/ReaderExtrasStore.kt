@@ -52,7 +52,7 @@ data class TextHighlight(
 )
 
 /** Pure highlight-list codec, unit-testable without DataStore. Format: "chapter:start-end:#RRGGBB;…". */
-fun parseHighlights(raw: String?): List<TextHighlight> {
+internal fun parseHighlights(raw: String?): List<TextHighlight> {
     if (raw.isNullOrBlank()) return emptyList()
     val out = mutableListOf<TextHighlight>()
     for (entry in raw.split(';')) {
@@ -71,7 +71,7 @@ fun parseHighlights(raw: String?): List<TextHighlight> {
     return out.sortedWith(compareBy({ it.chapter }, { it.start }))
 }
 
-fun serializeHighlights(highlights: List<TextHighlight>): String {
+internal fun serializeHighlights(highlights: List<TextHighlight>): String {
     return highlights.sortedWith(compareBy({ it.chapter }, { it.start }))
         .joinToString(";") { "${it.chapter}:${it.start}-${it.end}:${it.color}" }
 }
@@ -101,7 +101,7 @@ data class TextQuote(
  * the codec's own separators. Malformed entries are dropped,
  * never guessed; the list sorts by (chapter, start, createdAt).
  */
-fun parseQuotes(raw: String?): List<TextQuote> {
+internal fun parseQuotes(raw: String?): List<TextQuote> {
     if (raw.isNullOrBlank()) return emptyList()
     val out = mutableListOf<TextQuote>()
     for (entry in raw.split(';')) {
@@ -123,7 +123,7 @@ fun parseQuotes(raw: String?): List<TextQuote> {
     return out.sortedWith(compareBy({ it.chapter }, { it.start }, { it.createdAt }))
 }
 
-fun serializeQuotes(quotes: List<TextQuote>): String {
+internal fun serializeQuotes(quotes: List<TextQuote>): String {
     // Cap (upstream QuoteStore.MaxPerBook): keep the 300 most
     // recently added, by createdAt — the list never grows without
     // bound, and the oldest quotes are the ones that go.
@@ -138,10 +138,10 @@ fun serializeQuotes(quotes: List<TextQuote>): String {
 }
 
 /** Max saved quotes per book (upstream QuoteStore.MaxPerBook). */
-const val MAX_QUOTES_PER_BOOK = 300
+private const val MAX_QUOTES_PER_BOOK = 300
 
 /** Pure bookmark-list codec, unit-testable without DataStore. */
-fun parseBookmarkPages(raw: String?): Set<Int> {
+internal fun parseBookmarkPages(raw: String?): Set<Int> {
     if (raw.isNullOrBlank()) return emptySet()
     return raw.split(',')
         .mapNotNull { it.trim().toIntOrNull() }
@@ -149,7 +149,7 @@ fun parseBookmarkPages(raw: String?): Set<Int> {
         .toSortedSet()
 }
 
-fun serializeBookmarkPages(pages: Set<Int>): String {
+internal fun serializeBookmarkPages(pages: Set<Int>): String {
     return pages.sorted().joinToString(",")
 }
 
@@ -253,7 +253,7 @@ data class CropRect(
  * re-decodes at any size. Float.toString() is locale-free
  * (always '.'), so the stored text parses back anywhere.
  */
-fun parseCropRects(raw: String?): Map<Int, CropRect> {
+internal fun parseCropRects(raw: String?): Map<Int, CropRect> {
     if (raw.isNullOrBlank()) return emptyMap()
     val out = mutableMapOf<Int, CropRect>()
     for (entry in raw.split(';')) {
@@ -269,7 +269,7 @@ fun parseCropRects(raw: String?): Map<Int, CropRect> {
     return out
 }
 
-fun serializeCropRects(rects: Map<Int, CropRect>): String {
+internal fun serializeCropRects(rects: Map<Int, CropRect>): String {
     return rects.entries.sortedBy { it.key }.joinToString(";") { (page, r) ->
         "$page:${r.left},${r.top},${r.right},${r.bottom}"
     }
@@ -282,9 +282,9 @@ fun serializeCropRects(rects: Map<Int, CropRect>): String {
  * text — ';', Persian, quotes, newlines — survives the round
  * trip; a stored entry that fails to decode is dropped.
  */
-const val MAX_SEARCH_HISTORY = 10
+private const val MAX_SEARCH_HISTORY = 10
 
-fun parseSearchHistory(raw: String?): List<String> {
+internal fun parseSearchHistory(raw: String?): List<String> {
     if (raw.isNullOrBlank()) return emptyList()
     return raw.split(';').mapNotNull { entry ->
         runCatching {
@@ -293,13 +293,13 @@ fun parseSearchHistory(raw: String?): List<String> {
     }.take(MAX_SEARCH_HISTORY)
 }
 
-fun serializeSearchHistory(history: List<String>): String {
+internal fun serializeSearchHistory(history: List<String>): String {
     return history.filter { it.isNotBlank() }.take(MAX_SEARCH_HISTORY)
         .joinToString(";") { java.net.URLEncoder.encode(it, "UTF-8") }
 }
 
 /** New query on top, case-insensitive duplicate removed, capped at [MAX_SEARCH_HISTORY]. Blank queries are ignored. */
-fun addToSearchHistory(history: List<String>, query: String): List<String> {
+internal fun addToSearchHistory(history: List<String>, query: String): List<String> {
     val q = query.trim()
     if (q.isEmpty()) return history
     return (listOf(q) + history.filterNot { it.equals(q, ignoreCase = true) })
@@ -312,7 +312,7 @@ fun addToSearchHistory(history: List<String>, query: String): List<String> {
  * entry is dropped, never a guess; a chapter with 0 pages is
  * dropped too (the pager guarantees at least 1 page per chapter).
  */
-fun parseChapterPageCounts(raw: String?): Map<Int, Int> {
+internal fun parseChapterPageCounts(raw: String?): Map<Int, Int> {
     if (raw.isNullOrBlank()) return emptyMap()
     val out = mutableMapOf<Int, Int>()
     for (entry in raw.split(",")) {
@@ -326,7 +326,7 @@ fun parseChapterPageCounts(raw: String?): Map<Int, Int> {
     return out
 }
 
-fun serializeChapterPageCounts(counts: Map<Int, Int>): String =
+internal fun serializeChapterPageCounts(counts: Map<Int, Int>): String =
     counts.entries.filter { it.key >= 0 && it.value > 0 }
         .sortedBy { it.key }
         .joinToString(",") { "${it.key}:${it.value}" }

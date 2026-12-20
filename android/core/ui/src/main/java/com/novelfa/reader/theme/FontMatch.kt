@@ -7,7 +7,7 @@ import java.io.File
  * Bundled Vazirmatn files copied to assets/fonts (see task-7-report.md
  * for SHAs/sizes). Null entries mean the asset is missing.
  */
-data class VazirmatnFiles(val regular: File?, val bold: File?)
+internal data class VazirmatnFiles(val regular: File?, val bold: File?)
 
 /**
  * Resolve the font files for [family], improving the Task 6 filename
@@ -20,7 +20,7 @@ data class VazirmatnFiles(val regular: File?, val bold: File?)
  *
  * No GDI name-table parsing on mobile — deferred (see report).
  */
-fun resolveFontFiles(
+internal fun resolveFontFiles(
     family: String,
     stored: List<File>,
     assets: VazirmatnFiles?
@@ -38,7 +38,7 @@ fun resolveFontFiles(
 }
 
 /** Brief-signature overload reading stored fonts from [FontStore]. */
-fun resolveFontFiles(
+internal fun resolveFontFiles(
     family: String,
     store: FontStore,
     assets: VazirmatnFiles?

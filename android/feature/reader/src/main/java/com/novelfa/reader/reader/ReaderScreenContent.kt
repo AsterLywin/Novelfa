@@ -73,7 +73,7 @@ import com.novelfa.reader.theme.hexToColor
 // (searchOpen, selectionActive, loadError, ...) stay at the call site.
 
 @Composable
-fun ReaderLoadErrorContent(
+internal fun ReaderLoadErrorContent(
     openErr: String,
     loadErrorDetail: String?,
     onClose: () -> Unit
@@ -89,7 +89,7 @@ fun ReaderLoadErrorContent(
 }
 
 @Composable
-fun ReaderLoadingContent(
+internal fun ReaderLoadingContent(
     preparingFile: Boolean,
     convertProgress: Pair<Int, Int>?
 ) {
@@ -110,7 +110,7 @@ fun ReaderLoadingContent(
 }
 
 @Composable
-fun ReaderWebContent(
+internal fun ReaderWebContent(
     html: String,
     baseUrl: String?,
     bridge: ScrollBridge,
@@ -222,7 +222,7 @@ fun ReaderWebContent(
 }
 
 @Composable
-fun BoxScope.ReaderPagePills(
+internal fun BoxScope.ReaderPagePills(
     modeNow: ReadingMode,
     fullscreenUi: Boolean,
     pagedPage: Int,
@@ -331,7 +331,7 @@ fun BoxScope.ReaderPagePills(
 }
 
 @Composable
-fun ReaderFootnoteOverlay(
+internal fun ReaderFootnoteOverlay(
     footnoteNote: FootnotePopup?,
     lastFootnoteNote: FootnotePopup?,
     footnoteTap: Offset,
@@ -390,7 +390,7 @@ fun ReaderFootnoteOverlay(
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
-fun BoxScope.ReaderSearchBar(
+internal fun BoxScope.ReaderSearchBar(
     searchOpen: Boolean,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
@@ -543,7 +543,7 @@ fun BoxScope.ReaderSearchBar(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun BoxScope.ReaderHighlightBar(
+internal fun BoxScope.ReaderHighlightBar(
     highlightRemoveMsg: String,
     onQuoteCard: () -> Unit,
     onCreateHighlight: (String) -> Unit,

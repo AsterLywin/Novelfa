@@ -54,7 +54,7 @@ private val GuidePages = listOf(
  * (back/outside) closes without marking it finished.
  */
 @Composable
-fun FirstRunGuide(onFinish: () -> Unit, onDismiss: () -> Unit) {
+internal fun FirstRunGuide(onFinish: () -> Unit, onDismiss: () -> Unit) {
     var page by remember { mutableStateOf(0) }
     val last = page == GuidePages.size - 1
     Dialog(onDismissRequest = onDismiss) {

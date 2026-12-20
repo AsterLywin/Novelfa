@@ -20,7 +20,7 @@ package com.novelfa.reader.domain
  *  - Exact ties fall back to code-point order of the original
  *    labels, so the result never depends on input order.
  */
-object CategoryOrder {
+internal object CategoryOrder {
 
     /** Persian alphabet in collation order (32 letters). */
     const val FA_ORDER = "ابپتثجچحخدذرزژسشصضطظعغفقکگلمنوهی"

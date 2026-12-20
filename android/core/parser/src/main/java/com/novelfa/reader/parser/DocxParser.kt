@@ -17,7 +17,7 @@ import org.w3c.dom.Node
  * and DOCTYPE is tolerated here because Word files never need entities,
  * so a hostile DOCTYPE still cannot pull in external content).
  */
-object DocxParser {
+internal object DocxParser {
 
     private const val W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
     private const val R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"

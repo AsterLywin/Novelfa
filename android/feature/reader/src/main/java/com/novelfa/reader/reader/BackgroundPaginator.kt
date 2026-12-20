@@ -73,7 +73,7 @@ import kotlin.coroutines.resume
  * when the reader closes or the book/layout changes, since nothing
  * else stops the pass or frees the WebView.
  */
-class BackgroundPaginator(
+internal class BackgroundPaginator(
     private val context: Context,
     private val vm: ReaderViewModel,
     private val bookId: String,

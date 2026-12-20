@@ -21,7 +21,7 @@ import java.io.File
  * the archive engine still opens through the HTML reader —
  * and as the fallback if native PDF routing ever reverts.
  */
-object PdfEngine : BookEngine {
+internal object PdfEngine : BookEngine {
     override val format: BookFormat = BookFormat.PDF
 
     override fun metadata(

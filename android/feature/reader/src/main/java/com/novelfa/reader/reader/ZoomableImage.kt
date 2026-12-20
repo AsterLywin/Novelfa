@@ -186,7 +186,7 @@ private data class ZoomAnimTarget(
  *   padding) — the cross-axis anchor math needs the item's
  *   real width, which the list layout does not report.
  */
-data class StripZoomHost(
+internal data class StripZoomHost(
     val listState: LazyListState,
     val horizontal: Boolean,
     val viewportWidthPx: Float,
@@ -219,7 +219,7 @@ private data class PanAnimTarget(
 )
 
 @Composable
-fun ZoomablePageContainer(
+internal fun ZoomablePageContainer(
     modifier: Modifier,
     // Session key (the book id): the zoom state is remembered
     // under it, so swapping the reader's content in the same

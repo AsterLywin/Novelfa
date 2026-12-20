@@ -1225,7 +1225,7 @@ fun comicSeriesKey(collectionName: String?, title: String): String {
 }
 
 /** JSON map codec for [ComicSeriesProfile]s (one prefs string). */
-fun encodeComicSeriesProfiles(
+internal fun encodeComicSeriesProfiles(
     profiles: Map<String, ComicSeriesProfile>
 ): String {
     val root = org.json.JSONObject()
@@ -1248,7 +1248,7 @@ fun encodeComicSeriesProfiles(
     return root.toString()
 }
 
-fun decodeComicSeriesProfiles(
+internal fun decodeComicSeriesProfiles(
     json: String
 ): Map<String, ComicSeriesProfile> {
     if (json.isBlank()) return emptyMap()

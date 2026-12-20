@@ -196,7 +196,7 @@ import kotlinx.coroutines.withContext
 
 
 @Composable
-fun ZoomPercentBadge(
+internal fun ZoomPercentBadge(
     scaleProvider: () -> Float,
     displayMultiplier: Float,
     faUi: Boolean,

@@ -59,7 +59,7 @@ import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun ReaderTopChrome(
+internal fun ReaderTopChrome(
     vm: ReaderViewModel?,
     rev: Int,
     textBookmarks: List<TextBookmark>,
@@ -335,7 +335,7 @@ fun ReaderTopChrome(
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun ReaderBottomChrome(
+internal fun ReaderBottomChrome(
     vm: ReaderViewModel?,
     rev: Int,
     textBookmarks: List<TextBookmark>,

@@ -46,7 +46,7 @@ private val Context.bundleDataStore: DataStore<Preferences> by
     preferencesDataStore(name = "document_bundles")
 
 /** Stable inner identity: SHA-256 of path+CRC+size, 24 hex chars. */
-fun bundleInnerKey(entry: BundleEntry): String {
+internal fun bundleInnerKey(entry: BundleEntry): String {
     val digest = MessageDigest.getInstance("SHA-256")
     digest.update(entry.entryName.toByteArray(Charsets.UTF_8))
     digest.update(0)
@@ -65,7 +65,7 @@ fun bundleChildId(bundleId: String, entry: BundleEntry): String =
  * null when [id] is an ordinary book id. The inner key is
  * fixed-shape hex, so a real UUID can never parse as a child.
  */
-fun parseBundleChildId(id: String): Pair<String, String>? {
+internal fun parseBundleChildId(id: String): Pair<String, String>? {
     if (!id.startsWith("bnd_")) return null
     val rest = id.removePrefix("bnd_")
     val sep = rest.lastIndexOf('_')
@@ -117,7 +117,7 @@ fun bundleAggregatePercent(children: List<BundleChildState>): Int =
  * names may contain any separator). Malformed lines are
  * dropped, never guessed.
  */
-fun serializeBundleChildren(children: List<BundleChildState>): String {
+internal fun serializeBundleChildren(children: List<BundleChildState>): String {
     fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
     val lines = children.map { c ->
         listOf(
@@ -141,7 +141,7 @@ fun serializeBundleChildren(children: List<BundleChildState>): String {
     return (listOf("v1") + lines).joinToString("\n")
 }
 
-fun parseBundleChildren(raw: String?): List<BundleChildState> {
+internal fun parseBundleChildren(raw: String?): List<BundleChildState> {
     if (raw.isNullOrBlank()) return emptyList()
     fun dec(s: String): String? =
         runCatching { URLDecoder.decode(s, "UTF-8") }.getOrNull()

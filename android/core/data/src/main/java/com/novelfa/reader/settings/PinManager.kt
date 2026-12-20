@@ -34,7 +34,7 @@ interface PinPrefs {
 }
 
 /** In-memory PinPrefs for tests and previews. */
-class InMemoryPinPrefs : PinPrefs {
+internal class InMemoryPinPrefs : PinPrefs {
     private var hash: String? = null
     private var throttle: Pair<Int, Long> = 0 to 0L
     override suspend fun pinHash(): String? = hash

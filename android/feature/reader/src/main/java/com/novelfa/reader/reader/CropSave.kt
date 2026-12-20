@@ -93,7 +93,7 @@ import kotlinx.coroutines.withContext
 // ---- Pure geometry (unit-tested) ----
 
 /** Frame in canvas pixels. */
-data class SaveCropRect(
+internal data class SaveCropRect(
     val left: Float, val top: Float, val right: Float, val bottom: Float
 ) {
     val width: Float get() = right - left
@@ -101,7 +101,7 @@ data class SaveCropRect(
 }
 
 /** One page's placement on the crop canvas, canvas pixels. */
-data class PagePlacement(
+internal data class PagePlacement(
     val page: Int,
     val left: Float, val top: Float, val width: Float, val height: Float
 ) {
@@ -109,10 +109,10 @@ data class PagePlacement(
     val bottom: Float get() = top + height
 }
 
-enum class CropHandle { NW, N, NE, E, SE, S, SW, W, MOVE, NONE }
+internal enum class CropHandle { NW, N, NE, E, SE, S, SW, W, MOVE, NONE }
 
 /** Clamp [r] strictly inside [bounds], keeping at least [minSize]. */
-fun clampCropRect(
+private fun clampCropRect(
     r: SaveCropRect, bounds: SaveCropRect, minSize: Float
 ): SaveCropRect {
     val w = r.width.coerceIn(minSize, max(minSize, bounds.width))
@@ -122,7 +122,7 @@ fun clampCropRect(
     return SaveCropRect(l, t, l + w, t + h)
 }
 
-fun moveCropRect(
+internal fun moveCropRect(
     r: SaveCropRect, dx: Float, dy: Float, bounds: SaveCropRect, minSize: Float
 ): SaveCropRect = clampCropRect(
     SaveCropRect(r.left + dx, r.top + dy, r.right + dx, r.bottom + dy),
@@ -130,7 +130,7 @@ fun moveCropRect(
 )
 
 /** Resize by dragging [handle]; the opposite edge stays anchored. */
-fun resizeCropRect(
+internal fun resizeCropRect(
     r: SaveCropRect, handle: CropHandle, dx: Float, dy: Float,
     bounds: SaveCropRect, minSize: Float
 ): SaveCropRect {
@@ -163,7 +163,7 @@ fun resizeCropRect(
 }
 
 /** Initial 1:1 square centred in [bounds] (avatar-crop trick). */
-fun initialSquareCrop(bounds: SaveCropRect): SaveCropRect {
+internal fun initialSquareCrop(bounds: SaveCropRect): SaveCropRect {
     val side = min(bounds.width, bounds.height) * 0.72f
     val cx = (bounds.left + bounds.right) / 2f
     val cy = (bounds.top + bounds.bottom) / 2f
@@ -171,7 +171,7 @@ fun initialSquareCrop(bounds: SaveCropRect): SaveCropRect {
 }
 
 /** Hit-test handles first (large touch zones), then interior. */
-fun cropHandleAt(
+internal fun cropHandleAt(
     r: SaveCropRect, x: Float, y: Float, touch: Float
 ): CropHandle {
     val cx = (r.left + r.right) / 2f
@@ -201,7 +201,7 @@ fun cropHandleAt(
  * destination offset/size as fractions of the output image. Gaps
  * between pages are simply uncovered output (background-filled).
  */
-data class CropSegment(
+internal data class CropSegment(
     val page: Int,
     val srcLeft: Float, val srcTop: Float,
     val srcRight: Float, val srcBottom: Float,
@@ -209,7 +209,7 @@ data class CropSegment(
     val dstRight: Float, val dstBottom: Float
 )
 
-fun cropSegments(
+internal fun cropSegments(
     frame: SaveCropRect, placements: List<PagePlacement>
 ): List<CropSegment> {
     if (frame.width <= 0f || frame.height <= 0f) return emptyList()
@@ -240,7 +240,7 @@ fun cropSegments(
  * source resolution, capped (width 2400, height 16000, ~28MP) so a
  * multi-page stitch cannot OOM.
  */
-fun cropOutputSize(
+internal fun cropOutputSize(
     frame: SaveCropRect, displayWidthPx: Float, nativeWidthPx: Int
 ): IntSize {
     var scale = if (nativeWidthPx > 0 && displayWidthPx > 0f) {
@@ -259,7 +259,7 @@ fun cropOutputSize(
 // ---- UI ----
 
 @Composable
-fun CropSaveDialog(
+internal fun CropSaveDialog(
     source: NativePageSource,
     pageCount: Int,
     startPage: Int,

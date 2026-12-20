@@ -170,12 +170,12 @@ class ScrollBridge(
 }
 
 /** Port of ApplySpacingLive: replaces the #readerSpacing style element. */
-fun WebView.updateSpacingJs(css: String) {
+private fun WebView.updateSpacingJs(css: String) {
     evaluateJavascript(HtmlBuilder.spacingUpdateJs(css), null)
 }
 
 /** Paged mode: replaces the #rdrPaged style element, then repaginates. */
-fun WebView.updatePagedStyleJs(css: String) {
+private fun WebView.updatePagedStyleJs(css: String) {
     evaluateJavascript(HtmlBuilder.pagedStyleUpdateJs(css), null)
 }
 
@@ -185,7 +185,7 @@ fun WebView.updatePagedStyleJs(css: String) {
  * replaces the old turn -> indicator-query -> anchor-query chain
  * (plus the duplicate anchor query from onPagerReport).
  */
-const val PAGED_PAYLOAD_JS: String =
+internal const val PAGED_PAYLOAD_JS: String =
     "(function(){try{var o='';" +
         "if(window.rdrPageCount&&window.rdrCurrentPage)" +
         "{var c=window.rdrPageCount();if(c>0)o=(window.rdrCurrentPage()+1)+'/'+c;}" +
@@ -200,18 +200,18 @@ const val PAGED_PAYLOAD_JS: String =
  * result is rdrTurn's own answer ('page'/'start'/'end'/'busy'/
  * 'torn'), or 'missing' when the document has no rdrTurn.
  */
-fun pagedTurnJs(dir: Int): String =
+internal fun pagedTurnJs(dir: Int): String =
     "(function(){var r;try{r=(typeof window.rdrTurn==='function')" +
         "?window.rdrTurn($dir):'missing';}catch(e){r='missing';}" +
         "return r+'|'+$PAGED_PAYLOAD_JS;})();"
 
 /** Paged mode: jump to the page holding the element with id [frag]. */
-fun WebView.goToAnchorPaged(frag: String) {
+internal fun WebView.goToAnchorPaged(frag: String) {
     evaluateJavascript(HtmlBuilder.anchorJumpJs(frag), null)
 }
 
 /** Vertical mode: scroll the element with id [frag] into view. */
-fun WebView.scrollToAnchor(frag: String) {
+internal fun WebView.scrollToAnchor(frag: String) {
     evaluateJavascript(HtmlBuilder.anchorScrollJs(frag), null)
 }
 
@@ -221,7 +221,7 @@ fun WebView.scrollToAnchor(frag: String) {
  * model (Copy, Quote, Translate, …): Novelfa adds the two its
  * menu lacks. Copy is the system's own item and stays as is.
  */
-enum class SelectionMenuAction { QUOTE, QUOTE_CARD, TRANSLATE }
+internal enum class SelectionMenuAction { QUOTE, QUOTE_CARD, TRANSLATE }
 
 /**
  * The reader's WebView: its floating text-selection ActionMode
@@ -232,7 +232,7 @@ enum class SelectionMenuAction { QUOTE, QUOTE_CARD, TRANSLATE }
  * the mode would clear the selection before the JS runs) and
  * clears the selection itself afterwards, which ends the mode.
  */
-class SelectionWebView(context: Context) : WebView(context) {
+internal class SelectionWebView(context: Context) : WebView(context) {
     var onSelectionAction: ((SelectionMenuAction) -> Unit)? = null
 
     override fun startActionMode(callback: ActionMode.Callback, type: Int): ActionMode? {
@@ -317,7 +317,7 @@ private class SelectionActionModeCallback(
  * appends/prepends go through evaluateJavascript so scroll position is kept.
  */
 @Composable
-fun ReaderWebView(
+internal fun ReaderWebView(
     html: String,
     baseUrl: String?,
     bridge: ScrollBridge,

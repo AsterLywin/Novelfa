@@ -72,7 +72,7 @@ import kotlinx.coroutines.withContext
 // that are not Compose state, and onRevIncrement is its bump.
 
 @Composable
-fun ReaderSettingsPanel(
+internal fun ReaderSettingsPanel(
     v: ReaderViewModel,
     rev: Int,
     settingsPanelOpen: Boolean,

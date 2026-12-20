@@ -168,7 +168,7 @@ private fun coverImageRequest(coverPath: String?): ImageRequest {
     }
 }
 
-fun LazyGridScope.libraryHeaderSpan(
+internal fun LazyGridScope.libraryHeaderSpan(
     profileName: String,
     rankTitle: String,
     rankStarFill: Float,
@@ -262,7 +262,7 @@ fun LazyGridScope.libraryHeaderSpan(
     }
 }
 
-fun LazyListScope.libraryHeaderList(
+internal fun LazyListScope.libraryHeaderList(
     profileName: String,
     rankTitle: String,
     rankStarFill: Float,
@@ -391,7 +391,7 @@ private fun FormatFilterRow(format: FormatFilter, onFormat: (FormatFilter) -> Un
 }
 
 /** Label resource for a five-state reading status. */
-fun readingStatusLabel(status: com.novelfa.reader.domain.ReadingStatus): Int =
+private fun readingStatusLabel(status: com.novelfa.reader.domain.ReadingStatus): Int =
     when (status) {
         com.novelfa.reader.domain.ReadingStatus.UNREAD -> R.string.status_unread
         com.novelfa.reader.domain.ReadingStatus.READING -> R.string.status_reading
@@ -1027,7 +1027,7 @@ private fun ViewToggleButton(selected: Boolean, onClick: () -> Unit, grid: Boole
 }
 
 @Composable
-fun EmptyLibrary(tab: Tab, onImport: () -> Unit) {
+internal fun EmptyLibrary(tab: Tab, onImport: () -> Unit) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -1059,7 +1059,7 @@ fun EmptyLibrary(tab: Tab, onImport: () -> Unit) {
 }
 
 @Composable
-fun NoSearchResults() {
+internal fun NoSearchResults() {
     Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -1069,7 +1069,7 @@ fun NoSearchResults() {
 }
 
 @Composable
-fun PrivateLockedGate(onUnlock: () -> Unit) {
+internal fun PrivateLockedGate(onUnlock: () -> Unit) {
     Box(
         modifier = Modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
@@ -1085,7 +1085,7 @@ fun PrivateLockedGate(onUnlock: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun BookCard(
+internal fun BookCard(
     book: Book,
     title: String,
     onClick: () -> Unit,
@@ -1338,7 +1338,7 @@ fun BookCard(
 
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
-fun BookRow(
+internal fun BookRow(
     book: Book,
     title: String,
     onClick: () -> Unit,
@@ -1416,7 +1416,7 @@ fun BookRow(
 }
 
 @Composable
-fun BookMenuDialog(
+internal fun BookMenuDialog(
     book: Book,
     all: List<Book>,
     useFileNameTitle: Boolean = false,
@@ -1529,7 +1529,7 @@ private fun isRtlText(s: String): Boolean {
 }
 
 @Composable
-fun ProfileNameDialog(
+internal fun ProfileNameDialog(
     title: String,
     hint: String,
     initial: String,
@@ -1590,7 +1590,7 @@ fun ProfileNameDialog(
 }
 
 @Composable
-fun AboutDialog(onDismiss: () -> Unit, onShowGuide: () -> Unit) {
+internal fun AboutDialog(onDismiss: () -> Unit, onShowGuide: () -> Unit) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val version = remember {
@@ -1686,7 +1686,7 @@ fun AboutDialog(onDismiss: () -> Unit, onShowGuide: () -> Unit) {
 /** Daily reading-time card: today, 7-day bars, weekly total/average,
  *  streak, best day; tap expands a 30-day mini chart. */
 @Composable
-fun ReadingStatsCard(history: Map<String, Int>, dailyGoalMinutes: Int) {
+private fun ReadingStatsCard(history: Map<String, Int>, dailyGoalMinutes: Int) {
     val fa = rememberPersianUi()
     var expanded by remember { mutableStateOf(false) }
     val today = remember {

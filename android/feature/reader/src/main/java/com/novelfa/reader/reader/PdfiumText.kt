@@ -1,7 +1,7 @@
 package com.novelfa.reader.reader
 
 /** Scheduling class for [PdfiumGate]: visible work first, background work last. */
-enum class PdfiumPriority { HIGH, NORMAL, LOW }
+internal enum class PdfiumPriority { HIGH, NORMAL, LOW }
 
 /**
  * Priority serializer for PDFium native work.
@@ -38,7 +38,7 @@ enum class PdfiumPriority { HIGH, NORMAL, LOW }
  * already passed, anything queued behind a close) is dropped
  * without touching native code and completes with its stale value.
  */
-object PdfiumGate {
+internal object PdfiumGate {
 
     private class Task(
         val priority: PdfiumPriority,

@@ -59,7 +59,7 @@ import java.io.File
 import java.io.IOException
 
 @Composable
-fun SpacingDialog(
+internal fun SpacingDialog(
     lineHeight: Float,
     sideMargin: Int,
     paragraphSpacing: Float,
@@ -288,7 +288,7 @@ private fun isConvertedCacheValid(
  * app's Persian-first default. Only a sample is read (4 KB per chapter)
  * so opening a long book stays cheap.
  */
-fun detectBookIsLtr(chapters: List<com.novelfa.reader.model.Chapter>): Boolean {
+internal fun detectBookIsLtr(chapters: List<com.novelfa.reader.model.Chapter>): Boolean {
     // Sample the first TEXT-bearing chapters, not blindly the first
     // three: a book whose first chapters are cover / TOC / image-only
     // (scanned PDF, illustrated EPUB) used to be judged from an empty
@@ -324,7 +324,7 @@ fun detectBookIsLtr(chapters: List<com.novelfa.reader.model.Chapter>): Boolean {
  * with its label underneath, highlighted when selected.
  */
 @Composable
-fun ReadingModeChoice(
+internal fun ReadingModeChoice(
     icon: AppIconKind,
     label: String,
     selected: Boolean,
@@ -380,7 +380,7 @@ fun ReadingModeChoice(
  * as a safety net. Clamping here would hide the limit hit again.
  */
 @Composable
-fun FontSizeBox(
+internal fun FontSizeBox(
     fontSize: Int,
     enabled: Boolean,
     onCommit: (Int) -> Unit

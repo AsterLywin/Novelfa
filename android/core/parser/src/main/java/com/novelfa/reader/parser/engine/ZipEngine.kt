@@ -32,7 +32,7 @@ sealed class ZipKind {
     data class ImageOnly(val pageCount: Int) : ZipKind()
 
     /** Exactly one book inside: it opens without asking. */
-    data class SingleBook(val candidate: ArchiveCandidate) : ZipKind()
+    internal data class SingleBook(val candidate: ArchiveCandidate) : ZipKind()
 
     /** Several books inside: the engine must not guess. This is
      *  ReadEra's ARCHIVE_COLLISION, surfaced as a choice dialog
@@ -52,7 +52,7 @@ sealed class ZipKind {
     data class SingleNestedRar(val entryName: String, val pageCount: Int) : ZipKind()
 
     /** Neither a book nor images: import fails, it never opens. */
-    data object NothingReadable : ZipKind()
+    internal data object NothingReadable : ZipKind()
 }
 
 /**

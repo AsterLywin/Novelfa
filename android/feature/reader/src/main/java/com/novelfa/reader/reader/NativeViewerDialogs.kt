@@ -59,7 +59,7 @@ import com.novelfa.reader.parser.CbzBook.CbzChapter
 // reading mode are untouched: the reader lands on the
 // chapter's first page in exactly the state it was in.
 @Composable
-fun NativeViewerChaptersDialog(
+internal fun NativeViewerChaptersDialog(
     chapters: List<CbzChapter>,
     currentPage: Int,
     onDismiss: () -> Unit,
@@ -110,7 +110,7 @@ fun NativeViewerChaptersDialog(
 // jumpTo clamps, so an out-of-range number lands on the
 // nearest page instead of erroring.
 @Composable
-fun NativeViewerPageJumpDialog(
+internal fun NativeViewerPageJumpDialog(
     currentPage: Int,
     pageCount: Int,
     faUi: Boolean,
@@ -159,7 +159,7 @@ fun NativeViewerPageJumpDialog(
 // empty list states it plainly instead of showing a
 // blank dialog.
 @Composable
-fun NativeViewerBookmarksDialog(
+internal fun NativeViewerBookmarksDialog(
     bookmarks: Set<Int>,
     currentPage: Int,
     pageCount: Int,
@@ -219,7 +219,7 @@ fun NativeViewerBookmarksDialog(
 // only the visible cells do. The current page gets a
 // primary border.
 @Composable
-fun NativeViewerOverviewDialog(
+internal fun NativeViewerOverviewDialog(
     showOverview: Boolean,
     source: NativePageSource,
     pageCount: Int,
@@ -295,7 +295,7 @@ fun NativeViewerOverviewDialog(
 // and no hardcoded text are needed; the ZIP strings
 // stay exactly as before for archives.
 @Composable
-fun NativeViewerPasswordDialog(
+internal fun NativeViewerPasswordDialog(
     isPdf: Boolean,
     bookTitle: String,
     passwordWrong: Boolean,
@@ -369,7 +369,7 @@ fun NativeViewerPasswordDialog(
 // Crop-save: professional frame over the page(s); the old
 // one-tap full-page save lives inside it as a button.
 @Composable
-fun NativeViewerCropSaveDialog(
+internal fun NativeViewerCropSaveDialog(
     source: NativePageSource,
     isPaged: Boolean,
     dualPage: Boolean,
@@ -423,7 +423,7 @@ fun NativeViewerCropSaveDialog(
 // (persisted per page, unlike ComicScreen's session-only
 // view tag); Reset clears the saved rect.
 @Composable
-fun NativeViewerCropEditorDialog(
+internal fun NativeViewerCropEditorDialog(
     source: NativePageSource,
     currentPage: Int,
     screenWidthPx: Int,

@@ -48,7 +48,7 @@ import kotlin.math.min
  * Returns the crop box in the ORIGINAL bitmap's coordinates,
  * or null when the page must stay whole.
  */
-fun detectContentRect(src: Bitmap, padHPercent: Int, padVPercent: Int): Rect? {
+internal fun detectContentRect(src: Bitmap, padHPercent: Int, padVPercent: Int): Rect? {
     val w = src.width
     val h = src.height
     if (w <= 2 || h <= 2) return null

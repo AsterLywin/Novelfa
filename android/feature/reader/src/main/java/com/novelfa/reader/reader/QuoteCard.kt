@@ -36,9 +36,9 @@ import kotlin.math.min
  * quote, book + user-typed speaker, wordmark. Rendered with plain Canvas so
  * the preview and the shared file are the same bitmap.
  */
-enum class QuoteCardStyle { MIDNIGHT, PAPER, CRIMSON, COVER }
+internal enum class QuoteCardStyle { MIDNIGHT, PAPER, CRIMSON, COVER }
 
-data class QuoteCardData(
+internal data class QuoteCardData(
     val text: String,
     /**
      * First line under the quote, prefilled with the book title but
@@ -58,10 +58,10 @@ data class QuoteCardData(
 )
 
 /** Markers the user can pick for the second footer line. */
-val QUOTE_SPEAKER_MARKERS: List<String> = listOf("—", "✦", "❝", "«»", "•", "")
+internal val QUOTE_SPEAKER_MARKERS: List<String> = listOf("—", "✦", "❝", "«»", "•", "")
 
 /** Applies [marker] to the second footer line's [text]. */
-fun formatSpeakerLine(marker: String, text: String): String {
+internal fun formatSpeakerLine(marker: String, text: String): String {
     val t = text.trim()
     if (t.isEmpty()) return ""
     return when (marker) {
@@ -84,14 +84,14 @@ fun formatSpeakerLine(marker: String, text: String): String {
  * ornament itself drops to the zone's centre (handled by caller
  * via [quoteOrnamentOffsetY]).
  */
-fun quoteFooterLineOffsets(lineCount: Int): List<Float> = when (lineCount) {
+internal fun quoteFooterLineOffsets(lineCount: Int): List<Float> = when (lineCount) {
     0 -> emptyList()
     1 -> listOf(83f)
     else -> listOf(44f, 122f)
 }
 
 /** Ornament y offset from its two-line position, by line count. */
-fun quoteOrnamentOffsetY(lineCount: Int): Float = if (lineCount == 0) 70f else 0f
+internal fun quoteOrnamentOffsetY(lineCount: Int): Float = if (lineCount == 0) 70f else 0f
 
 /** First strong-directional character decides; digits/punct are neutral. */
 fun isRtlText(text: String): Boolean {
@@ -135,7 +135,7 @@ private fun palette(style: QuoteCardStyle): Palette = when (style) {
     )
 }
 
-object QuoteCard {
+internal object QuoteCard {
     const val WIDTH = 1080
     const val HEIGHT = 1350
 

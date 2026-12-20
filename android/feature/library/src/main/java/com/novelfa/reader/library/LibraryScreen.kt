@@ -148,7 +148,7 @@ import com.novelfa.reader.domain.libraryUiModeOf
 import com.novelfa.reader.domain.LibraryUiMode
 import com.novelfa.reader.domain.rememberPersianUi
 
-val TABS = listOf(
+internal val TABS = listOf(
     Tab.ALL to R.string.all_books,
     Tab.READING to R.string.currently_reading,
     Tab.COMPLETED to R.string.completed,
@@ -176,7 +176,7 @@ private fun greetingRes(): Pair<Int, Int> {
  * on the dark background.
  */
 @Composable
-fun GreetingHeader() {
+internal fun GreetingHeader() {
     val (greeting, sub) = greetingRes()
     Column {
         Text(
@@ -2248,7 +2248,7 @@ fun LibraryScreen(
  * (x, y, size). [fraction] 0..1 positions the window along the
  * long axis (0 = top/left, 1 = bottom/right, 0.5 = centered).
  */
-fun avatarCropWindow(
+internal fun avatarCropWindow(
     width: Int,
     height: Int,
     fraction: Float

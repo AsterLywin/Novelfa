@@ -24,7 +24,7 @@ package com.novelfa.reader.reader
  *   own box, in pixels, clamped by [clampPan] so the content can
  *   never leave its allowed range.
  */
-data class PageZoomState(
+internal data class PageZoomState(
     val pageId: String,
     val scale: Float = 1f,
     val offsetX: Float = 0f,
@@ -38,20 +38,20 @@ data class PageZoomState(
 }
 
 /** Zoom never goes below the page's fit size. */
-const val MIN_PAGE_ZOOM = 1f
+private const val MIN_PAGE_ZOOM = 1f
 
 /** Zoom never goes above 4x the fit size (the project's existing cap). */
-const val MAX_PAGE_ZOOM = 4f
+private const val MAX_PAGE_ZOOM = 4f
 
 /**
  * Double-tap toggles back to 1x only once the page is clearly
  * zoomed; a scale barely above 1 still counts as "at fit size"
  * for the toggle, so a rounding wobble never traps the user.
  */
-const val PAGE_ZOOM_DOUBLE_TAP_THRESHOLD = 1.05f
+private const val PAGE_ZOOM_DOUBLE_TAP_THRESHOLD = 1.05f
 
 /** Coerces a scale into [MIN_PAGE_ZOOM, MAX_PAGE_ZOOM]; non-finite input becomes 1x. */
-fun coerceZoomScale(scale: Float): Float =
+internal fun coerceZoomScale(scale: Float): Float =
     if (scale.isFinite()) scale.coerceIn(MIN_PAGE_ZOOM, MAX_PAGE_ZOOM) else MIN_PAGE_ZOOM
 
 /**
@@ -68,7 +68,7 @@ fun coerceZoomScale(scale: Float): Float =
  * dragging still tracks the fingers. Normal pinches run at
  * 50-400px spans and never notice the floor.
  */
-const val MIN_PINCH_SPAN_PX = 20f
+internal const val MIN_PINCH_SPAN_PX = 20f
 
 /**
  * Span-smoothing factor: each gesture frame moves the smoothed
@@ -82,7 +82,7 @@ const val MIN_PINCH_SPAN_PX = 20f
  * as the span grows) while damping the same 1-3% touch noise
  * by the same factor the old scale smoothing did.
  */
-const val SPAN_SMOOTHING_ALPHA = 0.5f
+private const val SPAN_SMOOTHING_ALPHA = 0.5f
 
 /**
  * One smoothed span frame: halfway from [prevSmoothedSpan]
@@ -97,7 +97,7 @@ const val SPAN_SMOOTHING_ALPHA = 0.5f
  * non-finite or non-positive span holds the previous smoothed
  * span; a non-finite previous span restarts from the raw span.
  */
-fun smoothPinchSpan(prevSmoothedSpan: Float, span: Float): Float {
+internal fun smoothPinchSpan(prevSmoothedSpan: Float, span: Float): Float {
     if (!span.isFinite() || span <= 0f) return prevSmoothedSpan
     if (!prevSmoothedSpan.isFinite() || prevSmoothedSpan <= 0f) {
         return span.coerceAtLeast(MIN_PINCH_SPAN_PX)
@@ -119,7 +119,7 @@ fun smoothPinchSpan(prevSmoothedSpan: Float, span: Float): Float {
  * the gesture-start scale on a pinch-out). Bad inputs hold
  * the start scale.
  */
-fun pinchTargetScale(startScale: Float, startSpan: Float, span: Float): Float {
+internal fun pinchTargetScale(startScale: Float, startSpan: Float, span: Float): Float {
     val start = coerceZoomScale(startScale)
     if (!startSpan.isFinite() || !span.isFinite() ||
         startSpan <= 0f || span <= 0f
@@ -135,7 +135,7 @@ fun pinchTargetScale(startScale: Float, startSpan: Float, span: Float): Float {
  * is clamped independently, so a page narrower than the viewport
  * in one direction simply has no pan in that direction.
  */
-fun clampPan(
+internal fun clampPan(
     offsetX: Float,
     offsetY: Float,
     scale: Float,
@@ -157,7 +157,7 @@ fun clampPan(
  * point. The result is clamped to the box at the new scale.
  * This is the exact math the gesture loop applies per move.
  */
-fun focalPan(
+internal fun focalPan(
     oldScale: Float,
     oldOffsetX: Float,
     oldOffsetY: Float,
@@ -188,7 +188,7 @@ fun focalPan(
  * [doubleTapEndOffset]), so the animation never snaps at either
  * end. The result is clamped to the box at [value].
  */
-fun doubleTapAnimOffset(
+internal fun doubleTapAnimOffset(
     fromScale: Float,
     fromOffsetX: Float,
     fromOffsetY: Float,
@@ -214,7 +214,7 @@ fun doubleTapAnimOffset(
  * move; kept separate so the animation's end state is testable
  * on its own.
  */
-fun doubleTapEndOffset(
+internal fun doubleTapEndOffset(
     fromScale: Float,
     fromOffsetX: Float,
     fromOffsetY: Float,
@@ -232,7 +232,7 @@ fun doubleTapEndOffset(
     )
 
 /** Double-tap target: clearly zoomed -> back to 1x, otherwise -> 2x. */
-fun doubleTapTargetScale(scale: Float): Float =
+internal fun doubleTapTargetScale(scale: Float): Float =
     if (scale > PAGE_ZOOM_DOUBLE_TAP_THRESHOLD) MIN_PAGE_ZOOM else 2f
 
 /**
@@ -245,7 +245,7 @@ fun doubleTapTargetScale(scale: Float): Float =
  * keeps its own zoom. This is deliberately NOT a scroll-offset
  * test: a partial swipe that settles back must not reset anything.
  */
-fun shouldResetZoom(slotKey: Int?, activeSlotKey: Int?): Boolean =
+internal fun shouldResetZoom(slotKey: Int?, activeSlotKey: Int?): Boolean =
     slotKey != null && activeSlotKey != null && slotKey != activeSlotKey
 
 /**
@@ -280,7 +280,7 @@ fun shouldResetZoom(slotKey: Int?, activeSlotKey: Int?): Boolean =
  * at the very top/bottom — the same edge behaviour PhotoView
  * has).
  */
-fun stripScrollDelta(
+internal fun stripScrollDelta(
     itemOffsetMain: Float,
     centroidMain: Float,
     oldScale: Float,
@@ -303,7 +303,7 @@ fun stripScrollDelta(
  * strip can enter the viewport (see [stripMaxCrossOffset]).
  * Unchanged when the scale does not change.
  */
-fun stripCrossOffset(
+internal fun stripCrossOffset(
     oldScale: Float,
     oldOffsetCross: Float,
     centroidCross: Float,
@@ -332,7 +332,7 @@ fun stripCrossOffset(
  * move at most half the overflow. At fit size (or narrower)
  * the bound is zero, so an unzoomed strip never shifts.
  */
-fun stripMaxCrossOffset(boxCrossPx: Float, viewportCrossPx: Float): Float {
+internal fun stripMaxCrossOffset(boxCrossPx: Float, viewportCrossPx: Float): Float {
     if (!boxCrossPx.isFinite() || !viewportCrossPx.isFinite()) return 0f
     return ((boxCrossPx - viewportCrossPx) / 2f).coerceAtLeast(0f)
 }
@@ -352,7 +352,7 @@ fun stripMaxCrossOffset(boxCrossPx: Float, viewportCrossPx: Float): Float {
  * the target as-is, so the item really grows past the
  * viewport and the strip stays one continuous box.
  */
-fun stripItemCrossPx(viewportCrossPx: Float, shrink: Float, scale: Float): Float {
+internal fun stripItemCrossPx(viewportCrossPx: Float, shrink: Float, scale: Float): Float {
     if (!viewportCrossPx.isFinite() || viewportCrossPx <= 0f) return 0f
     if (!scale.isFinite() || scale <= 0f) return 0f
     return viewportCrossPx * shrink.coerceIn(0f, 1f) * coerceZoomScale(scale)
@@ -369,7 +369,7 @@ fun stripItemCrossPx(viewportCrossPx: Float, shrink: Float, scale: Float): Float
  * half the viewport ratio: below it fit-height would leave
  * more than half the width empty.
  */
-fun pagedFitMode(fitMode: String, pageRatio: Float, viewportRatio: Float): String {
+internal fun pagedFitMode(fitMode: String, pageRatio: Float, viewportRatio: Float): String {
     if (fitMode != "height") return fitMode
     if (!pageRatio.isFinite() || pageRatio <= 0f) return fitMode
     if (!viewportRatio.isFinite() || viewportRatio <= 0f) return fitMode

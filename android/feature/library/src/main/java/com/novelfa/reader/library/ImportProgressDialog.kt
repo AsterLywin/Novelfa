@@ -49,7 +49,7 @@ import com.novelfa.reader.theme.AppIconKind
  * tap can never silently orphan a running import.
  */
 @Composable
-fun ImportProgressDialog(
+internal fun ImportProgressDialog(
     /** Original file name of the file currently importing, if known. */
     fileName: String?,
     /** 1-based index of the file currently importing. */
@@ -180,7 +180,7 @@ fun ImportProgressDialog(
  * assigning the overwritten books to the target collection).
  */
 @Composable
-fun DuplicateOverwriteDialog(
+internal fun DuplicateOverwriteDialog(
     /** Display names of the skipped duplicates (first 5 shown). */
     names: List<String>,
     onDismiss: () -> Unit,

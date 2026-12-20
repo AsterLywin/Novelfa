@@ -63,7 +63,7 @@ import kotlin.math.abs
  * ParticleLayer, which read the same helper).
  */
 @Composable
-fun rememberReducedMotion(): Boolean {
+internal fun rememberReducedMotion(): Boolean {
     val context = LocalContext.current
     return remember(context) {
         try {
@@ -85,7 +85,7 @@ fun rememberReducedMotion(): Boolean {
  * emblem data — its initial letter on an accent disc.
  */
 @Composable
-fun ThemeEmblem(
+private fun ThemeEmblem(
     theme: CharacterTheme,
     isEnglishUi: Boolean,
     size: Dp,

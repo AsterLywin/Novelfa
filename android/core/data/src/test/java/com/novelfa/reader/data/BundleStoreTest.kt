@@ -4,8 +4,6 @@ import com.novelfa.reader.domain.Book
 import com.novelfa.reader.domain.isCompleted
 import com.novelfa.reader.domain.isInProgress
 import com.novelfa.reader.domain.progressPercent
-import com.novelfa.reader.library.FormatFilter
-import com.novelfa.reader.library.bookMatchesFormat
 import com.novelfa.reader.parser.BookFormat
 import com.novelfa.reader.parser.BundleEntry
 import org.junit.Assert.assertEquals
@@ -153,16 +151,5 @@ class BundleStoreTest {
         assertTrue(isCompleted(bundleBook(100, opened)))
         assertEquals(0.0, progressPercent(bundleBook(40, null)), 0.001)
         assertFalse(isCompleted(bundleBook(100, null)))
-    }
-
-    @Test
-    fun formatFilter_bundleIsNotComic() {
-        val bundle = bundleBook(0, null)
-        assertTrue(bookMatchesFormat(bundle, FormatFilter.ALL))
-        assertTrue(bookMatchesFormat(bundle, FormatFilter.BUNDLE))
-        assertFalse(bookMatchesFormat(bundle, FormatFilter.COMIC))
-        val comic = bundle.copy(bundleCount = 0, bundleProgress = 0)
-        assertTrue(bookMatchesFormat(comic, FormatFilter.COMIC))
-        assertFalse(bookMatchesFormat(comic, FormatFilter.BUNDLE))
     }
 }

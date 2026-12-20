@@ -50,7 +50,7 @@ import kotlinx.coroutines.launch
  * owning all state.
  */
 @Composable
-fun NativeSettingsTouchNavSection(
+internal fun NativeSettingsTouchNavSection(
     scope: CoroutineScope,
     prefs: PrefsStore,
     tapZoneLayout: String,
@@ -188,7 +188,7 @@ fun NativeSettingsTouchNavSection(
 }
 
 @Composable
-fun NativeSettingsZoomSection(
+internal fun NativeSettingsZoomSection(
     scope: CoroutineScope,
     prefs: PrefsStore,
     faUi: Boolean,
@@ -296,7 +296,7 @@ fun NativeSettingsZoomSection(
 }
 
 @Composable
-fun NativeSettingsDisplaySection(
+internal fun NativeSettingsDisplaySection(
     scope: CoroutineScope,
     prefs: PrefsStore,
     isPaged: Boolean,
@@ -323,7 +323,7 @@ fun NativeSettingsDisplaySection(
 }
 
 @Composable
-fun NativeSettingsLayoutSection(
+internal fun NativeSettingsLayoutSection(
     scope: CoroutineScope,
     prefs: PrefsStore,
     faUi: Boolean,
@@ -789,7 +789,7 @@ fun NativeSettingsLayoutSection(
 }
 
 @Composable
-fun NativeSettingsImageSection(
+internal fun NativeSettingsImageSection(
     scope: CoroutineScope,
     prefs: PrefsStore,
     faUi: Boolean,
@@ -1233,7 +1233,7 @@ fun NativeSettingsImageSection(
 }
 
 @Composable
-fun NativeSettingsBehaviorSection(
+internal fun NativeSettingsBehaviorSection(
     scope: CoroutineScope,
     prefs: PrefsStore,
     volumeKeysOn: Boolean,
@@ -1364,7 +1364,7 @@ fun NativeSettingsBehaviorSection(
 }
 
 @Composable
-fun NativeSettingsProfileSection(
+internal fun NativeSettingsProfileSection(
     scope: CoroutineScope,
     prefs: PrefsStore,
     isPdf: Boolean,
@@ -1442,7 +1442,7 @@ fun NativeSettingsProfileSection(
 }
 
 @Composable
-fun NativeSettingsActionsSection(
+internal fun NativeSettingsActionsSection(
     onOpenCropSave: () -> Unit,
     onOpenCropEditor: () -> Unit,
     onOpenOverview: () -> Unit,

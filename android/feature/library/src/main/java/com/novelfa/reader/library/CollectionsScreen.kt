@@ -706,7 +706,7 @@ fun CollectionsScreen(
 }
 
 @Composable
-fun RenameCollectionDialog(
+private fun RenameCollectionDialog(
     current: String,
     onDismiss: () -> Unit,
     onSave: (String) -> Unit
@@ -800,7 +800,7 @@ private fun CreateCollectionDialog(
 }
 
 @Composable
-fun AssignCollectionDialog(
+internal fun AssignCollectionDialog(
     current: String?,
     collections: List<String> = emptyList(),
     onDismiss: () -> Unit,

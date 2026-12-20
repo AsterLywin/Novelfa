@@ -81,7 +81,7 @@ import com.novelfa.reader.theme.AppIconKind
  * below is the exact block the viewer used to inline.
  */
 @Composable
-fun NativeViewerContent(
+internal fun NativeViewerContent(
     openError: Boolean,
     source: NativePageSource?,
     isPaged: Boolean,
@@ -600,7 +600,7 @@ fun NativeViewerContent(
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun NativeViewerThumbsStrip(
+internal fun NativeViewerThumbsStrip(
     showThumbs: Boolean,
     chromeVisible: Boolean,
     pageCount: Int,

@@ -8,7 +8,7 @@ package com.novelfa.reader.reader
  * which has no pages); the list shows the chapter title instead
  * then.
  */
-data class SearchResult(
+internal data class SearchResult(
     val chapter: Int,
     val matchIndex: Int,
     val snippet: String,
@@ -27,7 +27,7 @@ data class SearchResult(
  * small mismatch here could only mis-count a chapter row, never
  * mis-navigate).
  */
-object ReaderSearchText {
+internal object ReaderSearchText {
 
     private val tagRegex = Regex("<[^>]*>")
     private val namedEntities = mapOf(
@@ -97,7 +97,7 @@ object ReaderSearchText {
     }
 
     /** Normalized text plus a map from each normalized index back to its original index. */
-    data class NormalizedText(val text: String, val map: IntArray)
+    internal data class NormalizedText(val text: String, val map: IntArray)
 
     /**
      * Normalize a string (upstream ReaderFind.Norm parity): fold
@@ -158,7 +158,7 @@ object ReaderSearchText {
     }
 
     /** One whole-book search hit, in ORIGINAL text coordinates. */
-    data class Occurrence(val offset: Int, val length: Int)
+    internal data class Occurrence(val offset: Int, val length: Int)
 
     /**
      * Non-overlapping occurrence offsets in document order, in

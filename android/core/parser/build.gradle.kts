@@ -24,4 +24,21 @@ dependencies {
     implementation("com.vladsch.flexmark:flexmark-ext-autolink:0.64.8")
     implementation("com.vladsch.flexmark:flexmark-ext-definition:0.64.8")
     implementation("com.vladsch.flexmark:flexmark-ext-superscript:0.64.8")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation(testFixtures(project(":core:domain")))
+}
+
+// Robolectric fetches its android-all jars at test runtime with its
+// own HTTP client; forward the repo URL into the test JVM (same
+// block as :app — on the VM ~/.gradle/gradle.properties points it
+// at the local mirror, anywhere else it defaults to Maven Central).
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    systemProperty(
+        "robolectric.dependency.repo.url",
+        System.getProperty(
+            "robolectric.dependency.repo.url",
+            "https://repo.maven.apache.org/maven2"
+        )
+    )
 }

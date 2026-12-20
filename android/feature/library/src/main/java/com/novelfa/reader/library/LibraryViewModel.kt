@@ -56,7 +56,7 @@ private const val BATCH_PARALLELISM = 2
  * import. Books with no stored file are left out: a missing file
  * can never be a content match.
  */
-fun booksBySize(books: List<Book>): Map<Long, List<Book>> =
+internal fun booksBySize(books: List<Book>): Map<Long, List<Book>> =
     books.mapNotNull { book ->
         val file = File(book.filePath)
         if (file.isFile) file.length() to book else null
@@ -126,7 +126,7 @@ enum class Tab {
  * recently added, last read, name A–Y, most progress). Pure function so it
  * stays unit-testable; applied in the UI layer after [applyFilter].
  */
-enum class SortMode {
+internal enum class SortMode {
     DEFAULT,
     RECENT_ADDED,
     LAST_READ,
@@ -174,7 +174,7 @@ fun pinnedFirst(list: List<Book>): List<Book> {
  * books on every sort change. DEFAULT keeps the filter's order,
  * so it still needs the partition itself.
  */
-fun sortBooks(
+internal fun sortBooks(
     list: List<Book>,
     all: List<Book>,
     mode: SortMode,
@@ -266,7 +266,7 @@ private val cleanNameCache =
         ): Boolean = size > CLEAN_NAME_CACHE_MAX
     }
 
-fun cleanFileName(name: String): String {
+internal fun cleanFileName(name: String): String {
     if (name.isBlank()) return name
     synchronized(cleanNameCache) { cleanNameCache[name]?.let { return it } }
     var t = NOVELFA_TAG_REGEX.replace(name, "")
@@ -318,7 +318,7 @@ private var titleMapCacheList: List<Book>? = null
 private var titleMapCacheUseFileName: Boolean? = null
 private var titleMapCacheResult: Map<String, String>? = null
 
-fun displayTitleMap(all: List<Book>, useFileName: Boolean = false): Map<String, String> {
+internal fun displayTitleMap(all: List<Book>, useFileName: Boolean = false): Map<String, String> {
     synchronized(titleMapCacheLock) {
         if (titleMapCacheList === all &&
             titleMapCacheUseFileName == useFileName
@@ -1334,7 +1334,7 @@ class LibraryViewModel(
         collections.removeFromCollection(book.id)
 }
 
-fun applyFilter(
+internal fun applyFilter(
     all: List<Book>,
     tab: Tab,
     query: String,

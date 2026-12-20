@@ -201,7 +201,7 @@ import com.novelfa.reader.theme.characterPages
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun FootnoteBubble(
+internal fun FootnoteBubble(
     note: FootnotePopup,
     tap: Offset,
     areaSize: IntSize,
@@ -325,7 +325,7 @@ fun FootnoteBubble(
 
 /** The bubble's 12x8dp triangle tail, pointing up or down. */
 @Composable
-fun FootnoteTail(arrowLeftPx: Float, color: Color, pointUp: Boolean = true) {
+private fun FootnoteTail(arrowLeftPx: Float, color: Color, pointUp: Boolean = true) {
     val density = LocalDensity.current
     val arrowLeftDp = with(density) { arrowLeftPx.toDp() }
     Canvas(
@@ -357,7 +357,7 @@ fun FootnoteTail(arrowLeftPx: Float, color: Color, pointUp: Boolean = true) {
  * through, and foreground color. Anything else renders as plain
  * text — the note body is prose, not a layout.
  */
-fun spannedNoteText(spanned: Spanned, linkColor: Color, baseSizeSp: Float): AnnotatedString {
+private fun spannedNoteText(spanned: Spanned, linkColor: Color, baseSizeSp: Float): AnnotatedString {
     return buildAnnotatedString {
         append(spanned.toString())
         val len = spanned.length

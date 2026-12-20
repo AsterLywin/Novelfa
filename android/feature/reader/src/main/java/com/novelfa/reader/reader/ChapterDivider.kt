@@ -5,7 +5,7 @@ import com.novelfa.reader.theme.ReaderTheme
 /**
  * Port of MainWindow.xaml.cs BuildChapterDivider (2046-2050).
  */
-object ChapterDivider {
+internal object ChapterDivider {
 
     fun divider(title: String, theme: ReaderTheme): String {
         val accent = if (theme.key.startsWith("rz.")) theme.thumb else "#A78BFA"

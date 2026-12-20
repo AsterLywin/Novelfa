@@ -8,7 +8,7 @@ package com.novelfa.reader.library
  * can never change what gets imported — at worst the dialog shows
  * the wrong label for one file, and unknown extensions show none.
  */
-enum class ImportFileFormat {
+internal enum class ImportFileFormat {
     EPUB,
     PDF,
     TXT,
@@ -33,7 +33,7 @@ enum class ImportFileFormat {
  * Pure extension mapping (case-insensitive; a missing, blank or
  * unknown extension is [ImportFileFormat.UNKNOWN], never a guess).
  */
-fun importFormatOfFileName(name: String?): ImportFileFormat {
+internal fun importFormatOfFileName(name: String?): ImportFileFormat {
     val ext = name?.substringAfterLast('.', "")?.trim()?.lowercase()
         ?.takeIf { it.isNotEmpty() } ?: return ImportFileFormat.UNKNOWN
     return when (ext) {

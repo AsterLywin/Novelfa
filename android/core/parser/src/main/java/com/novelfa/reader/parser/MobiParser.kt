@@ -12,13 +12,13 @@ import java.nio.charset.Charset
  * decrypt; the importer can tell this apart from a corrupt file and
  * say so, exactly like the PDF password exceptions in PdfSecurity.
  */
-class MobiDrmException(message: String) : Exception(message)
+internal class MobiDrmException(message: String) : Exception(message)
 
 /**
  * The book uses a compression Novelfa does not decode (Huff/CDIC,
  * compression field 17480). A clear refusal instead of garbage text.
  */
-class MobiUnsupportedCompressionException(message: String) : Exception(message)
+internal class MobiUnsupportedCompressionException(message: String) : Exception(message)
 
 /**
  * MOBI / AZW / AZW3 (KF8) books — pure-Kotlin PalmDB + MOBI parser.
@@ -86,7 +86,7 @@ class MobiUnsupportedCompressionException(message: String) : Exception(message)
  * and the caps below bound file size, record count, uncompressed
  * text, per-record and total media bytes, and chapter count.
  */
-object MobiParser {
+internal object MobiParser {
 
     /** Whole-file cap; MOBI/AZW3 with images is rarely over 100 MB. */
     private const val MAX_FILE_BYTES = 256L * 1024 * 1024
@@ -115,7 +115,7 @@ object MobiParser {
      * the text (the NCX index is not read), so the reader corrects
      * the row at first open, like a lazy PDF row.
      */
-    data class Metadata(
+    internal data class Metadata(
         val title: String?,
         val author: String?,
         val publisher: String?,

@@ -21,7 +21,7 @@ fun hexToColor(hex: String): Color {
 }
 
 /** Blend a color toward white (lighten); Color has no built-in lighten. */
-fun lighten(color: Color, f: Float): Color = Color(
+internal fun lighten(color: Color, f: Float): Color = Color(
     red = color.red + (1f - color.red) * f,
     green = color.green + (1f - color.green) * f,
     blue = color.blue + (1f - color.blue) * f,

@@ -61,7 +61,7 @@ import kotlinx.coroutines.withContext
  * .cbz (or a 7z named .cbr) opens as what it is. Unknown kinds
  * fall back to the CBZ reader, whose failure is the error screen.
  */
-fun comicSource(file: File, password: CharArray?): NativePageSource =
+private fun comicSource(file: File, password: CharArray?): NativePageSource =
     when (CbzBook.archiveKind(file)) {
         "RAR" -> RarNativeSource(file, password)
         "7Z" -> SevenZNativeSource(file, password)
@@ -600,7 +600,7 @@ private fun ZipReaderRoute(
  * page N-2 and stick at (N-1)/N percent (see PageProgress.kt).
  * XP still uses both pages, one dwell clock each.
  */
-sealed interface DualPair {
+internal sealed interface DualPair {
     val firstPage: Int
 
     /** Furthest page this item shows (see [spreadLastPage]). */
@@ -625,7 +625,7 @@ sealed interface DualPair {
  * that fails for a page treats it as portrait: the page still
  * pairs, it just never splits on its own.
  */
-fun buildDualPairs(
+internal fun buildDualPairs(
     source: NativePageSource,
     pageCount: Int,
     soloCover: Boolean = true
@@ -664,7 +664,7 @@ fun buildDualPairs(
  * (and to 0 for a page before every pair, which cannot happen
  * for a real book but keeps the pager index in range).
  */
-fun pairIndexForPage(pairs: List<DualPair>, page: Int): Int {
+internal fun pairIndexForPage(pairs: List<DualPair>, page: Int): Int {
     for ((index, pair) in pairs.withIndex()) {
         when (pair) {
             is DualPair.Single -> if (pair.firstPage == page) return index
@@ -683,9 +683,9 @@ fun pairIndexForPage(pairs: List<DualPair>, page: Int): Int {
  * by display size and not animated; PDF pages report no
  * native size here, so they stay whole.
  */
-data class SplitWideItem(val page: Int, val halfSide: Int)
+internal data class SplitWideItem(val page: Int, val halfSide: Int)
 
-fun buildSplitWideItems(
+internal fun buildSplitWideItems(
     source: NativePageSource,
     pageCount: Int,
     effectiveRtl: Boolean
@@ -708,5 +708,5 @@ fun buildSplitWideItems(
 }
 
 /** First split item holding [page] (its first-read half). */
-fun splitIndexForPage(items: List<SplitWideItem>, page: Int): Int =
+internal fun splitIndexForPage(items: List<SplitWideItem>, page: Int): Int =
     items.indexOfFirst { it.page == page }.coerceAtLeast(0)

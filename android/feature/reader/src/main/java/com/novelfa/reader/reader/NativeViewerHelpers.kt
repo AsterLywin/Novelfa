@@ -201,7 +201,7 @@ import kotlinx.coroutines.withContext
  * for this); `file://` is hashed as a plain file. Null on any
  * failure; hashing must never fail a credit.
  */
-fun hashFromSourceUri(context: Context, sourceUri: String?): String? {
+internal fun hashFromSourceUri(context: Context, sourceUri: String?): String? {
     if (sourceUri.isNullOrBlank()) return null
     return try {
         when (InPlaceSource.sourceScheme(sourceUri)) {
@@ -277,7 +277,7 @@ fun hashFromSourceUri(context: Context, sourceUri: String?): String? {
  * be over an item — over empty space below the last page
  * there is no content point to anchor).
  */
-fun Modifier.stripPinchDetector(
+internal fun Modifier.stripPinchDetector(
     stripZoomState: MutableState<PageZoomState>,
     listState: LazyListState,
     horizontal: Boolean,

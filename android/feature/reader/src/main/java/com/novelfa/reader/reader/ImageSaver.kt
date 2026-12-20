@@ -16,7 +16,7 @@ import kotlinx.coroutines.withContext
  * extracted cache, or inline data: bytes decoded from the chapter
  * HTML. Only one of [file] / [bytes] is set.
  */
-class ImageSaveTarget(
+internal class ImageSaveTarget(
     val file: File?,
     val bytes: ByteArray?,
     val displayName: String,
@@ -31,7 +31,7 @@ class ImageSaveTarget(
  * the gallery app. No SAF picker, no storage permission, and the
  * book file itself is never touched — the saved copy is a new file.
  */
-object ImageSaver {
+internal object ImageSaver {
 
     private const val FOLDER = "Pictures/Novelfa"
 

@@ -117,4 +117,18 @@ class InPlaceTest {
         val binary = byteArrayOf(0, 1, 2, 3, 0, 1, 2, 3, 0, 1)
         assertNull(InPlaceSource.sniffFormat(binary, binary.size, "notes"))
     }
+
+    @Test
+    fun sniff_inPlaceHead_rarMagic() {
+        // Register-only in-place imports sniff from the head
+        // sample, not a File: the same magic must claim CBR
+        // there, and keep RAR when the picked name says .rar.
+        val head = byteArrayOf(
+            'R'.code.toByte(), 'a'.code.toByte(), 'r'.code.toByte(),
+            '!'.code.toByte(), 0x1A, 0x07, 0x01, 0x00
+        )
+        assertEquals(BookFormat.CBR, InPlaceSource.sniffFormat(head, head.size, "book.cbr"))
+        assertEquals(BookFormat.RAR, InPlaceSource.sniffFormat(head, head.size, "book.rar"))
+        assertEquals(BookFormat.CBR, InPlaceSource.sniffFormat(head, head.size, "mystery"))
+    }
 }

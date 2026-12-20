@@ -36,7 +36,7 @@ fun BookEntity.toBook(): Book = Book(
     pinnedAt = pinnedAt
 )
 
-fun Book.toEntity(): BookEntity = BookEntity(
+internal fun Book.toEntity(): BookEntity = BookEntity(
     id = id,
     title = title,
     filePath = filePath,

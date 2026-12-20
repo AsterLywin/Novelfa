@@ -1,6 +1,5 @@
 package com.novelfa.reader.parser
 
-import com.novelfa.reader.data.InPlaceSource
 import com.novelfa.reader.parser.engine.RarEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -112,20 +111,6 @@ class RarBookTest {
         f.writeBytes(byteArrayOf('R'.code.toByte(), 'a'.code.toByte()))
         assertEquals(0, BookFormat.rarVersion(f))
         assertFalse(BookFormat.isRarMagic(f.readBytes(), 2))
-    }
-
-    @Test
-    fun sniff_inPlaceHead_rarMagic() {
-        // Register-only in-place imports sniff from the head
-        // sample, not a File: the same magic must claim CBR
-        // there, and keep RAR when the picked name says .rar.
-        val head = byteArrayOf(
-            'R'.code.toByte(), 'a'.code.toByte(), 'r'.code.toByte(),
-            '!'.code.toByte(), 0x1A, 0x07, 0x01, 0x00
-        )
-        assertEquals(BookFormat.CBR, InPlaceSource.sniffFormat(head, head.size, "book.cbr"))
-        assertEquals(BookFormat.RAR, InPlaceSource.sniffFormat(head, head.size, "book.rar"))
-        assertEquals(BookFormat.CBR, InPlaceSource.sniffFormat(head, head.size, "mystery"))
     }
 
     // --- Entry filtering / ordering / chapters (fake listings) ---

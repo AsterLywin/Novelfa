@@ -53,7 +53,7 @@ private fun cubicWeights(t: Float, out: FloatArray) {
     out[3] = 0.5f * t3 - 0.5f * t2
 }
 
-fun upscaleBicubic(src: Bitmap, targetWidth: Int, targetHeight: Int): Bitmap {
+private fun upscaleBicubic(src: Bitmap, targetWidth: Int, targetHeight: Int): Bitmap {
     if (targetWidth <= 0 || targetHeight <= 0 ||
         (targetWidth == src.width && targetHeight == src.height)
     ) {
@@ -135,7 +135,7 @@ fun upscaleBicubic(src: Bitmap, targetWidth: Int, targetHeight: Int): Bitmap {
  * keeps its thin lines instead of sampling every ~1.5th pixel.
  * Returns the input itself when the size already matches.
  */
-fun resizeBox(src: Bitmap, targetWidth: Int, targetHeight: Int): Bitmap {
+internal fun resizeBox(src: Bitmap, targetWidth: Int, targetHeight: Int): Bitmap {
     if (targetWidth <= 0 || targetHeight <= 0 ||
         (targetWidth == src.width && targetHeight == src.height)
     ) {
@@ -294,7 +294,7 @@ private fun boxBlur(pixels: IntArray, width: Int, height: Int): IntArray {
  * cheap 2-tap cousin of bicubic, for the upscale-mode setting.
  * Same separable structure as [upscaleBicubic], linear weights.
  */
-fun upscaleBilinear(src: Bitmap, targetWidth: Int, targetHeight: Int): Bitmap {
+private fun upscaleBilinear(src: Bitmap, targetWidth: Int, targetHeight: Int): Bitmap {
     if (targetWidth <= 0 || targetHeight <= 0 ||
         (targetWidth == src.width && targetHeight == src.height)
     ) {
@@ -382,7 +382,7 @@ private fun lanczos3(x: Float): Float {
  * upscale modes — and the slowest, which is why it shares the
  * caller's 8M-pixel software budget instead of running wild.
  */
-fun upscaleLanczos(src: Bitmap, targetWidth: Int, targetHeight: Int): Bitmap {
+private fun upscaleLanczos(src: Bitmap, targetWidth: Int, targetHeight: Int): Bitmap {
     if (targetWidth <= 0 || targetHeight <= 0 ||
         (targetWidth == src.width && targetHeight == src.height)
     ) {
@@ -463,7 +463,7 @@ fun upscaleLanczos(src: Bitmap, targetWidth: Int, targetHeight: Int): Bitmap {
 }
 
 /** Upscale by the named mode: "linear", "lanczos", anything else = cubic. */
-fun upscaleByMode(src: Bitmap, targetWidth: Int, targetHeight: Int, mode: String): Bitmap {
+internal fun upscaleByMode(src: Bitmap, targetWidth: Int, targetHeight: Int, mode: String): Bitmap {
     return when (mode) {
         "linear" -> upscaleBilinear(src, targetWidth, targetHeight)
         "lanczos" -> upscaleLanczos(src, targetWidth, targetHeight)
@@ -498,7 +498,7 @@ fun grayscale(src: Bitmap): Bitmap {
  * equalisation denominator is guarded, so it cannot divide by
  * zero or wash the page white.
  */
-fun contrastHistEq(src: Bitmap): Bitmap {
+internal fun contrastHistEq(src: Bitmap): Bitmap {
     val w = src.width
     val h = src.height
     val pixels = IntArray(w * h)
@@ -542,7 +542,7 @@ fun contrastHistEq(src: Bitmap): Bitmap {
 }
 
 /** Invert (ComicScreen's invert filter): 255 - value per channel, alpha kept. */
-fun invertColors(src: Bitmap): Bitmap {
+internal fun invertColors(src: Bitmap): Bitmap {
     // Night invert by HSL lightness, not per-channel (upstream
     // 1.3.6): a beige scan's paper (high lightness, warm hue)
     // becomes dark warm gray instead of the blue-ish negative a
@@ -598,7 +598,7 @@ private fun hslToRgb(hue: Float, sat: Float, light: Float): Int {
  * by the EXIF path (source) and the view-rotation path
  * (pipeline), so the two rotations never drift apart.
  */
-fun rotateBitmap(src: Bitmap, degrees: Int): Bitmap {
+internal fun rotateBitmap(src: Bitmap, degrees: Int): Bitmap {
     val d = ((degrees % 360) + 360) % 360
     if (d == 0) return src
     val matrix = android.graphics.Matrix().apply { postRotate(d.toFloat()) }
@@ -606,7 +606,7 @@ fun rotateBitmap(src: Bitmap, degrees: Int): Bitmap {
     return rotated
 }
 
-fun sharpenUnsharp(src: Bitmap, level: Int): Bitmap {
+internal fun sharpenUnsharp(src: Bitmap, level: Int): Bitmap {
     if (level <= 0) return src
     val w = src.width
     val h = src.height

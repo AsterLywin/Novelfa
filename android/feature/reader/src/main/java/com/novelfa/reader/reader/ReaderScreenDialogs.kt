@@ -60,7 +60,7 @@ import kotlinx.coroutines.withContext
 // stored list move together; a stale mark with no stored entry
 // still unwraps from the page on Remove).
 @Composable
-fun ReaderHighlightDialog(
+internal fun ReaderHighlightDialog(
     existing: TextHighlight?,
     onDismiss: () -> Unit,
     onChangeColor: (TextHighlight, String) -> Unit,
@@ -119,7 +119,7 @@ fun ReaderHighlightDialog(
 // An empty list states it plainly instead of showing a
 // blank dialog.
 @Composable
-fun ReaderBookmarksDialog(
+internal fun ReaderBookmarksDialog(
     textBookmarks: List<TextBookmark>,
     currentChapter: Int?,
     chapterTitle: (Int) -> String?,
@@ -197,7 +197,7 @@ fun ReaderBookmarksDialog(
 // trash deletes that one quote. Same dialog shape as
 // Bookmarks, opened from the same drawer row.
 @Composable
-fun ReaderQuotesDialog(
+internal fun ReaderQuotesDialog(
     quotes: List<TextQuote>,
     currentChapter: Int?,
     chapterTitle: (Int) -> String?,
@@ -313,7 +313,7 @@ fun ReaderQuotesDialog(
 // Dismissing without a choice closes the reader — there is no
 // book to show until one is chosen.
 @Composable
-fun ReaderArchiveChoiceDialog(
+internal fun ReaderArchiveChoiceDialog(
     candidates: List<ArchiveCandidate>,
     onSelectCandidate: (ArchiveCandidate) -> Unit,
     onClose: () -> Unit
@@ -343,7 +343,7 @@ fun ReaderArchiveChoiceDialog(
 // IO) each time the dialog opens; picking a family hands it to the
 // caller, which applies it to the book and closes the dialog.
 @Composable
-fun ReaderFontDialog(
+internal fun ReaderFontDialog(
     context: Context,
     fontOpen: Boolean,
     onDismiss: () -> Unit,

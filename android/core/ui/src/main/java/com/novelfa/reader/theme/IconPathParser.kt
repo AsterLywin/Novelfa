@@ -20,7 +20,7 @@ import kotlin.math.sqrt
  * (SVG F.6.5 endpoint parameterization) is verified against every
  * string in [AppIconKind].
  */
-object IconPathParser {
+internal object IconPathParser {
 
     fun parse(data: String): Path {
         val path = Path()

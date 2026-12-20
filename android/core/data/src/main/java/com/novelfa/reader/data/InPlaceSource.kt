@@ -18,10 +18,10 @@ import kotlinx.coroutines.withContext
  * ever set by the Settings «در جای خود» switch, for imports
  * started after it is flipped.
  */
-const val IMPORT_MODE_COPY = "COPY"
-const val IMPORT_MODE_IN_PLACE = "IN_PLACE"
+internal const val IMPORT_MODE_COPY = "COPY"
+internal const val IMPORT_MODE_IN_PLACE = "IN_PLACE"
 
-fun BookEntity.isInPlace(): Boolean = importMode == IMPORT_MODE_IN_PLACE
+internal fun BookEntity.isInPlace(): Boolean = importMode == IMPORT_MODE_IN_PLACE
 
 /**
  * Resolving an in-place book to a File the engines can open.

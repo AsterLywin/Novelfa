@@ -15,7 +15,7 @@ interface SupportPrefs {
 }
 
 /** In-memory SupportPrefs for tests and previews. */
-class InMemorySupportPrefs(
+private class InMemorySupportPrefs(
     private var seconds: Int = 0,
     private var enabled: Boolean = true
 ) : SupportPrefs {

@@ -87,3 +87,37 @@ git push or browser upload so old paths are deleted, not duplicated.
   declarations became public across module boundaries during
   phase 3; re-internalizing is optional future work, behavior is
   unchanged.
+
+## Test modularization + re-internalization (2026-12-20)
+- Unit tests moved from `:app` to owning modules by subject:
+  `:core:domain` 9, `:core:common` 1 (StringsTest),
+  `:core:parser` 26, `:core:data` 24, `:core:ui` 3,
+  `:feature:reader` 25 (+ShadowPdfiumText helper),
+  `:feature:library` 6, `:feature:settings` 0 (its subjects live
+  in `:core:data`; SettingsViewModel/Route are covered by the
+  app smoke UI test). Test resources `book1` moved to
+  `:core:parser`. Three cross-module test methods were split to
+  their owning module (ReaderThemeResolveTest, BundleFormatFilterTest,
+  RarBook in-place sniff -> InPlaceTest); total `@Test` count
+  unchanged. `InMemoryRankPrefs` is shared via `:core:domain`
+  java-test-fixtures; `SettingsTestFakes` lives in `:core:data`
+  tests (all consumers are there).
+- `:app` keeps 15 composition-root / cross-module tests:
+  ModularSmoke(+Ui), NavGraph/MainActivity e2e
+  (ImportNavigation, ImportSendMultiple, InstantReadNavigation,
+  OpenExternal, LibrarySearchKeyboard, ReaderAudit),
+  NovelfaApplication-bound (BackupRoundTrip, BundleRepository,
+  PdfSearchOverlay, Celebration, RankIconAlignment),
+  Scaffold (Routes), Upstream136Port (spans data/domain/library/reader).
+- CI already enumerated every module's test + lint tasks; no
+  workflow change was needed for the move.
+- Re-internalization: audited 586 top-level + nested-type
+  declarations in non-app modules. 256 are now `internal` and
+  28 `private` (only used within their module/file; compile of
+  main + tests + beta debug/release is the proof). 302 remain
+  public: 272 named-used from another module or referenced from
+  XML/ProGuard (JNI/JS-bridge keeps), 29 compile-proven exposed
+  in a public API signature / interface member, 1 local class
+  (visibility inapplicable). Members of remaining public types
+  stay public (override/API surface); members of internalized
+  types are effectively module-hidden.

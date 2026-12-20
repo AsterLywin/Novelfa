@@ -21,7 +21,7 @@ import kotlin.math.roundToInt
  * Pure Kotlin (no Android dependency) so the math is unit-testable;
  * the reader only reports counts and reads the cached map.
  */
-data class BookPageNumbers(val page: Int, val total: Int, val exact: Boolean) {
+internal data class BookPageNumbers(val page: Int, val total: Int, val exact: Boolean) {
     init {
         require(page >= 1) { "page must be >= 1" }
         require(total >= page) { "total must be >= page" }
@@ -39,7 +39,7 @@ data class BookPageNumbers(val page: Int, val total: Int, val exact: Boolean) {
  * which is why the estimated total used to jump as denser chapters
  * got counted while scrolling, 2026-12-13).
  */
-const val MIN_CALIBRATION_BYTES = 800L
+private const val MIN_CALIBRATION_BYTES = 800L
 
 /**
  * Pages per byte of chapter file, calibrated on the chapters whose
@@ -47,7 +47,7 @@ const val MIN_CALIBRATION_BYTES = 800L
  * enough to calibrate on — then no book-wide total can be computed
  * yet and the caller falls back to chapter-local numbers.
  */
-fun pagesPerByte(counts: Map<Int, Int>, chapterBytes: List<Long>): Double? {
+internal fun pagesPerByte(counts: Map<Int, Int>, chapterBytes: List<Long>): Double? {
     var pages = 0L
     var bytes = 0L
     for ((chapter, count) in counts) {
@@ -67,7 +67,7 @@ fun pagesPerByte(counts: Map<Int, Int>, chapterBytes: List<Long>): Double? {
  * is still one blank page, and a chapter with no file size to
  * estimate from is one page too).
  */
-fun chapterPageCount(
+private fun chapterPageCount(
     counts: Map<Int, Int>,
     chapterBytes: List<Long>,
     chapter: Int,
@@ -89,7 +89,7 @@ fun chapterPageCount(
  * from a repagination racing a stale cached count must not push
  * the book position past the book's end.
  */
-fun bookPageNumbers(
+internal fun bookPageNumbers(
     counts: Map<Int, Int>,
     chapterBytes: List<Long>,
     currentChapter: Int,
@@ -116,7 +116,7 @@ fun bookPageNumbers(
  * section fraction): the page whose top the viewport is showing.
  * Fraction 0 is page 1; fraction just under 1 is the last page.
  */
-fun pageWithinChapter(fraction: Float, chapterPages: Int): Int {
+internal fun pageWithinChapter(fraction: Float, chapterPages: Int): Int {
     if (chapterPages <= 1) return 1
     val f = fraction.coerceIn(0f, 0.999f)
     return (f * chapterPages).toInt().coerceIn(0, chapterPages - 1) + 1
@@ -145,7 +145,7 @@ fun pageWithinChapter(fraction: Float, chapterPages: Int): Int {
  * like [bookPageNumbers]; [exact] is false while any chapter is
  * estimated. Null when nothing can calibrate yet.
  */
-fun verticalBookPageNumbers(
+internal fun verticalBookPageNumbers(
     heightsPx: Map<Int, Int>,
     chapterWeights: List<Long>,
     currentChapter: Int,
@@ -203,7 +203,7 @@ fun verticalBookPageNumbers(
  * Decent = at least 5 measured chapters, or measured text weight
  * at least a tenth of the book, or everything measured.
  */
-fun calibrationSampleReady(
+internal fun calibrationSampleReady(
     counts: Map<Int, Int>,
     chapterWeights: List<Long>,
 ): Boolean {
@@ -231,7 +231,7 @@ fun calibrationSampleReady(
  * current page is rescaled proportionally so position in the
  * book is preserved across the mode switch.
  */
-fun canonicalPageNumbers(
+internal fun canonicalPageNumbers(
     current: BookPageNumbers,
     other: BookPageNumbers?,
     preferCurrentTotal: Boolean,
