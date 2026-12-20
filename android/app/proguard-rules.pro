@@ -42,3 +42,21 @@
 -keep class com.novelfa.reader.reader.ZoomableImageKt$** { *; }
 -keep class com.novelfa.reader.reader.PdfReaderRouteKt { *; }
 -keep class com.novelfa.reader.reader.PdfReaderRouteKt$** { *; }
+
+# Modular refactor (phase 1/2 file splits): the giant viewer/reader
+# compositions now span split facade files (NativeViewerChromeKt,
+# NativeViewerContentKt, NativeViewerDialogsKt,
+# NativeViewerSettingsSheetKt/SectionsKt, ReaderScreenChromeKt,
+# ReaderScreenContentKt, ReaderScreenDialogsKt,
+# ReaderScreenSettingsSheetKt, ...). Same vc12/vc26 R8 shape as
+# NativeImageBookViewerKt above, so keep the whole split families
+# (incl. lambda classes) unobfuscated; -dontoptimize already set.
+-keep class com.novelfa.reader.reader.NativeViewer*Kt { *; }
+-keep class com.novelfa.reader.reader.NativeViewer*Kt$** { *; }
+-keep class com.novelfa.reader.reader.ReaderScreen*Kt { *; }
+-keep class com.novelfa.reader.reader.ReaderScreen*Kt$** { *; }
+-keep class com.novelfa.reader.reader.PdfNativeReaderKt { *; }
+-keep class com.novelfa.reader.reader.PdfNativeReaderKt$** { *; }
+-keep class com.novelfa.reader.reader.ComposableSingletons$NativeViewer* { *; }
+-keep class com.novelfa.reader.reader.ComposableSingletons$ReaderScreen* { *; }
+-keep class com.novelfa.reader.reader.ComposableSingletons$NativeImageBookViewer* { *; }

@@ -47,12 +47,18 @@
                 <data android:mimeType="application/x-rar" />
                 <data android:mimeType="application/x-rar-compressed" />
                 <data android:mimeType="application/vnd.rar" />
-                <!-- CBR is openable now (native RAR engine); CB7 is
-                     still NOT openable (no 7z engine): its filter
-                     only lets the app receive the file so import
-                     can reject it with its own message instead of
-                     the file manager having nowhere to send it. -->
+                <!-- Comic containers: CBR/RAR (native engine),
+                     CB7/7z and CBT/TAR (Commons Compress), plus
+                     MOBI/AZW3 ebooks. -->
                 <data android:mimeType="application/x-7z-compressed" />
+                <data android:mimeType="application/vnd.comicbook+7z" />
+                <data android:mimeType="application/x-cb7" />
+                <data android:mimeType="application/x-tar" />
+                <data android:mimeType="application/vnd.comicbook+tar" />
+                <data android:mimeType="application/x-cbt" />
+                <data android:mimeType="application/x-mobipocket-ebook" />
+                <data android:mimeType="application/vnd.amazon.ebook" />
+                <data android:mimeType="application/vnd.amazon.mobi8-ebook" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -100,6 +106,14 @@
                 <data android:mimeType="application/x-rar-compressed" />
                 <data android:mimeType="application/vnd.rar" />
                 <data android:mimeType="application/x-7z-compressed" />
+                <data android:mimeType="application/vnd.comicbook+7z" />
+                <data android:mimeType="application/x-cb7" />
+                <data android:mimeType="application/x-tar" />
+                <data android:mimeType="application/vnd.comicbook+tar" />
+                <data android:mimeType="application/x-cbt" />
+                <data android:mimeType="application/x-mobipocket-ebook" />
+                <data android:mimeType="application/vnd.amazon.ebook" />
+                <data android:mimeType="application/vnd.amazon.mobi8-ebook" />
             </intent-filter>
             <!-- Multi-file share (ACTION_SEND_MULTIPLE): MainActivity opens the first book. -->
             <intent-filter>
@@ -124,6 +138,14 @@
                 <data android:mimeType="application/x-rar-compressed" />
                 <data android:mimeType="application/vnd.rar" />
                 <data android:mimeType="application/x-7z-compressed" />
+                <data android:mimeType="application/vnd.comicbook+7z" />
+                <data android:mimeType="application/x-cb7" />
+                <data android:mimeType="application/x-tar" />
+                <data android:mimeType="application/vnd.comicbook+tar" />
+                <data android:mimeType="application/x-cbt" />
+                <data android:mimeType="application/x-mobipocket-ebook" />
+                <data android:mimeType="application/vnd.amazon.ebook" />
+                <data android:mimeType="application/vnd.amazon.mobi8-ebook" />
             </intent-filter>
         </activity>
         <receiver

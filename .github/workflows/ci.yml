@@ -30,13 +30,32 @@ jobs:
         with:
           gradle-version: "8.7"
 
-      - name: Unit tests (beta flavor)
+      - name: Unit tests (beta flavor + modules)
         working-directory: android
-        run: gradle :app:testBetaReleaseUnitTest --no-daemon -Djava.net.preferIPv4Stack=true -Pkotlin.daemon.jvmargs=-Xmx4g
+        run: >-
+          gradle :app:testBetaReleaseUnitTest
+          :core:domain:test
+          :core:common:testReleaseUnitTest
+          :core:parser:testReleaseUnitTest
+          :core:data:testReleaseUnitTest
+          :core:ui:testReleaseUnitTest
+          :feature:reader:testReleaseUnitTest
+          :feature:library:testReleaseUnitTest
+          :feature:settings:testReleaseUnitTest
+          --no-daemon -Djava.net.preferIPv4Stack=true -Pkotlin.daemon.jvmargs=-Xmx4g
 
-      - name: Lint (beta flavor)
+      - name: Lint (beta flavor + modules)
         working-directory: android
-        run: gradle :app:lintBetaRelease --no-daemon -Djava.net.preferIPv4Stack=true -Pkotlin.daemon.jvmargs=-Xmx4g
+        run: >-
+          gradle :app:lintBetaRelease
+          :core:common:lintRelease
+          :core:parser:lintRelease
+          :core:data:lintRelease
+          :core:ui:lintRelease
+          :feature:reader:lintRelease
+          :feature:library:lintRelease
+          :feature:settings:lintRelease
+          --no-daemon -Djava.net.preferIPv4Stack=true -Pkotlin.daemon.jvmargs=-Xmx4g
 
       - name: Upload test and lint reports
         if: failure()
@@ -46,4 +65,6 @@ jobs:
           path: |
             android/app/build/reports/tests/
             android/app/build/reports/lint-results-betaRelease.html
+            android/core/*/build/reports/
+            android/feature/*/build/reports/
           if-no-files-found: ignore

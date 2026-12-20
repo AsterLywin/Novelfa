@@ -22,14 +22,15 @@ android {
     compileSdk = 35
     // NOTE: the AVIF engine ships PREBUILT — no NDK or CMake is
     // needed to build this project. The .so files live in
-    // src/main/jniLibs/<abi>/ and are packaged automatically
+    // core/parser/src/main/jniLibs/<abi>/ and are packaged
+    // automatically via the :core:parser library
     // (filtered by the ndk abiFilters in defaultConfig). The C
-    // sources in src/main/cpp are the source of truth; a rebuild
+    // sources in app/src/main/cpp are the source of truth; a rebuild
     // on a machine with NDK 28.2.13676358 replaces the .so files.
     // Size (2026-11-04): keep only the app's UI locales — library
     // resources for every other locale are dropped from the APK.
     // The unqualified values/ defaults are always kept.
-    defaultConfig { applicationId = "com.novelfa.reader"; minSdk = 29; targetSdk = 35; versionCode = 32; versionName = "1.0.0.3"; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"; resourceConfigurations += "en"; resourceConfigurations += "fa"; ndk { abiFilters += "arm64-v8a"; abiFilters += "armeabi-v7a" } }
+    defaultConfig { applicationId = "com.novelfa.reader"; minSdk = 29; targetSdk = 35; versionCode = 33; versionName = "1.0.0.3"; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"; resourceConfigurations += "en"; resourceConfigurations += "fa"; ndk { abiFilters += "arm64-v8a"; abiFilters += "armeabi-v7a" } }
     if (releaseKeystorePath != null) {
         signingConfigs {
             create("release") {
@@ -63,12 +64,13 @@ android {
     // Robolectric (standing rule, 2026-11-25): unit tests run the
     // real app under a simulated Android, so resources must resolve.
     testOptions { unitTests { isIncludeAndroidResources = true } }
-    // AVIF engine: prebuilt .so files in src/main/jniLibs are
-    // packaged automatically. If the .so files are absent, the
+    // AVIF engine: prebuilt .so files in
+    // core/parser/src/main/jniLibs are packaged automatically. If the .so files are absent, the
     // Kotlin code degrades gracefully (AVIF pages fail,
     // everything else works).
 }
 dependencies {
+    implementation(project(":core:domain")); implementation(project(":core:common")); implementation(project(":core:parser")); implementation(project(":core:data")); implementation(project(":core:ui")); implementation(project(":feature:reader")); implementation(project(":feature:library")); implementation(project(":feature:settings"))
     val composeBom = platform("androidx.compose:compose-bom:2024.10.00")
     implementation(composeBom); androidTestImplementation(composeBom)
     implementation("androidx.core:core-ktx:1.15.0")
@@ -82,7 +84,7 @@ dependencies {
     implementation("net.lingala.zip4j:zip4j:2.11.5")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // PDFium engine (rendering via PdfiumCore, text via the
-    // libnovelfa_pdftext bridge in src/main/cpp): the professional
+    // libnovelfa_pdftext bridge in app/src/main/cpp): the professional
     // PDF engine replacing the hand-written text extractor. Maven
     // Central, so it resolves through the VM mirror too.
     implementation("com.github.mhiew:pdfium-android:1.9.2")
@@ -103,18 +105,20 @@ dependencies {
     implementation("com.vladsch.flexmark:flexmark-ext-definition:0.64.8")
     implementation("com.vladsch.flexmark:flexmark-ext-superscript:0.64.8")
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+    // Real 7z/TAR fixtures in tests (same libs the parser ships)
+    testImplementation("org.apache.commons:commons-compress:1.27.1")
+    testImplementation("org.tukaani:xz:1.9")
     // Robolectric end-to-end tests (standing rule, 2026-11-25):
     // the real app code runs under a simulated Android and is
     // driven like a user, so connected-system bugs (navigation,
     // error surfacing) are caught instead of only isolated
     // subsystem bugs. ui-test-junit4 is the unit-test variant
-    // of the Compose test rule; navigation-testing supplies
-    // TestNavHostController. Robolectric 4.14.1 is the first
-    // version with an android-all for compileSdk 35.
+    // of the Compose test rule. Robolectric 4.14.1 is the first
+    // version with an android-all for compileSdk 35. Module-owned
+    // tests live in their modules' src/test (test-modularization);
+    // :app keeps only composition-root / cross-module tests.
     testImplementation(composeBom)
     testImplementation("androidx.compose.ui:ui-test-junit4")
-    testImplementation("androidx.navigation:navigation-testing:2.7.7")
     testImplementation("org.robolectric:robolectric:4.14.1")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
@@ -123,7 +127,6 @@ dependencies {
     // the committed schema JSONs from androidTest assets.
     androidTestImplementation("androidx.room:room-testing:2.6.1")
 }
-ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
 // Robolectric fetches its android-all jars at test runtime with its
 // own HTTP client (not through Gradle's repositories), so it cannot
@@ -141,31 +144,3 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     )
 }
 
-// App UI fonts (Vazirmatn): the TTFs already ship in src/main/assets/fonts,
-// so a build-time task copies + renames them into a generated res/font dir.
-// R.font.vazirmatn_regular / R.font.vazirmatn_bold then resolve like normal
-// resources, with no binary duplication in the repo (the GitHub connector
-// can't push binaries, so res/font can't be checked in directly).
-android {
-    sourceSets {
-        getByName("main") {
-            res.srcDirs("${layout.buildDirectory.get()}/generated/ui-fonts/res")
-        }
-    }
-}
-
-val copyUiFonts by tasks.registering(Copy::class) {
-    from("src/main/assets/fonts") {
-        include("Vazirmatn-Regular.ttf")
-        rename("Vazirmatn-Regular.ttf", "vazirmatn_regular.ttf")
-    }
-    from("src/main/assets/fonts") {
-        include("Vazirmatn-Bold.ttf")
-        rename("Vazirmatn-Bold.ttf", "vazirmatn_bold.ttf")
-    }
-    into(layout.buildDirectory.dir("generated/ui-fonts/res/font"))
-}
-
-tasks.named("preBuild") {
-    dependsOn(copyUiFonts)
-}
