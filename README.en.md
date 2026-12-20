@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="android/app/src/main/res/drawable-nodpi/app_logo.png" width="140" alt="Novelfa Logo"/>
+  <img src="android/core/common/src/main/res/drawable-nodpi/app_logo.png" width="140" alt="Novelfa Logo"/>
 </p>
 
 <h1 align="center">Novelfa | ناول‌فا</h1>
 
 <p align="center">
-  <b>A complete book &amp; story file reader for Android — novels, manga and comics in any language: EPUB, PDF, CBZ/CBR, TXT, Markdown, DOCX, FB2 and RTF</b><br/>
+  <b>A complete book &amp; story file reader for Android — novels, manga and comics in any language: EPUB, PDF, CBZ/CBR/CB7/CBT, MOBI/AZW3, TXT, Markdown, DOCX, FB2 and RTF</b><br/>
   <i>کتاب‌خوان کامل اندروید برای هر فایل کتاب و داستان، در هر زبانی — با پشتیبانی کامل راست‌به‌چپ و چپ‌به‌راست.</i><br/>
   🇮🇷 <a href="README.md">فارسی</a>
 </p>
@@ -43,14 +43,14 @@ This repository holds the **Android version** of Novelfa, developed by **[AsterL
 
 | | |
 |---|---|
-| 📚 **Book formats** | EPUB · PDF · CBZ/ZIP · CBR/RAR · TXT · Markdown · DOCX · FB2/FBZ · RTF |
+| 📚 **Book formats** | EPUB · PDF · CBZ/ZIP · CBR/RAR · CB7/7Z · CBT/TAR · MOBI/AZW3 · TXT · Markdown · DOCX · FB2/FBZ · RTF |
 | 🌍 **Book languages** | Any language — RTL (Persian, Arabic…) and LTR (English…) with automatic direction detection |
 | 🖼️ **Native viewer** | PDF and comics with the PDFium engine and native rendering, no EPUB conversion |
 | 📱 **Platform** | Android (Kotlin + Jetpack Compose) |
 | 🌐 **UI languages** | Persian (RTL) · English (LTR) |
 | 💾 **Backup file** | ‎`.novelfabak` — portable between devices |
 | ⭐ **Progression** | XP and 12 rank titles + eternity marks |
-| ✅ **Status** | Official release 1.0.0.1 — [Download APK](https://github.com/AsterLywin/Novelfa/releases/tag/v1.0.0.1) |
+| ✅ **Status** | Official release 1.0.0.1; beta vc33 on master — [Download APK](https://github.com/AsterLywin/Novelfa/releases/tag/v1.0.0.1) |
 
 ### 📥 Download
 
@@ -113,7 +113,7 @@ Get the latest official release from the [Releases page](https://github.com/Aste
 - The "Tsugi" theme: decorative stitching on cards and covers, and a tear effect beside the book being read
 - A bite effect on the covers of finished books
 - Secret themes unlockable with codes — `BEAKO` · `EMT` · `TEA` — plus themes unlocked by rank
-- Every locked theme has two gates — legacy rank or XP title — and tapping it shows a progress dialog for both paths
+- 47 character themes are spread over 75 rank steps up to 50,000 XP; unlocked themes never re-lock
 - Accent color with ready presets and a free HSV picker
 - Built-in Persian fonts (Vazirmatn, Koodak, …) + adding your own font with preview and search + tap-to-select from a list
 - UI language and direction independent of the book: Persian (RTL) or English (LTR)
@@ -127,6 +127,8 @@ Get the latest official release from the [Releases page](https://github.com/Aste
 <a id="xp"></a>
 
 ## ⭐ XP & Rank System
+
+> Current system: 15 titles × 5 stars = 75 steps, 50,000 XP cap, daily/weekly quests, achievements, and prestige beyond the cap.
 
 Reading progress is measured in **XP**, not just finished books.
 
@@ -215,14 +217,17 @@ After a restore, a clear report is shown: rank change, new book total, and fonts
 ```
 Novelfa/
 ├── android/                     # Android version (Kotlin + Compose)
-│   ├── app/src/main/java/com/novelfa/reader/
+│   ├── app/                     # Composition root: MainActivity, NavGraph, Application
+│   ├── core/
+│   │   ├── domain/              # Domain + data models (pure Kotlin)
+│   │   ├── common/              # Resources, assets, shared utilities
+│   │   ├── parser/              # EPUB, PDF, DOCX, TXT and CBZ parsing + native libs
 │   │   ├── data/                # Database (Room), settings (DataStore), backup
-│   │   ├── library/             # Library and collections
-│   │   ├── model/               # Data models
-│   │   ├── parser/              # EPUB, PDF, DOCX, TXT and CBZ parsing
+│   │   └── ui/                  # Themes, ranks, particles, decorative effects
+│   ├── feature/
 │   │   ├── reader/              # Text reading engine (WebView) + native page viewer (PDF/CBZ)
-│   │   ├── settings/            # Settings and profile
-│   │   └── theme/               # Themes, ranks, particles, decorative effects
+│   │   ├── library/             # Library and collections
+│   │   └── settings/            # Settings and profile
 │   └── task.cmd                 # Windows build tool (Debug / Release + output check)
 ├── docs/                        # Release guide and development plan documents
 ├── LICENSE                      # GPL-3.0 license
@@ -259,7 +264,7 @@ cd android
 gradlew.bat assembleDebug
 ```
 
-> 📦 Package: `com.novelfa.reader` · ‎`minSdk 29` · ‎`targetSdk 35` · version 1.0.0.1
+> 📦 Package: `com.novelfa.reader` · ‎`minSdk 29` · ‎`targetSdk 35` · official 1.0.0.1 · beta vc33
 
 > ⚠️ Release outputs are **unsigned** unless a keystore is configured; never upload an unsigned APK to Play (guide: [`docs/PLAY-RELEASE.md`](docs/PLAY-RELEASE.md)).
 

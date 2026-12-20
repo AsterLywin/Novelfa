@@ -1,6 +1,6 @@
 # Modular architecture refactor
 
-Branch: `refactor/modular-architecture` (master untouched until merge review).
+Status: merged to master via PR #1 (2026-12-20); beta vc33 built from it and phone-verified. 9 Gradle modules, 831 unit tests in owning modules.
 
 Goal: move Novelfa infrastructure toward large-project standards (e.g. Mihon):
 independent modules with clear boundaries, smaller files, per-module tests,
@@ -39,7 +39,7 @@ Settings sheet + content extraction (done):
 Phase 2 complete. Remaining bulk in both reader files is the state/logic core
 of the giant composables; Phase 3 moves code into Gradle modules.
 
-## Phase 3 — Gradle modules (done locally, push pending binary route)
+## Phase 3 — Gradle modules (done, merged)
 Module graph (packages unchanged; only file placement moved):
 - `:core:domain` (pure Kotlin/JVM): domain + model + SectionPosition + PinGate.
 - `:core:common` (Android, namespace com.novelfa.reader): resources, assets,
@@ -52,7 +52,7 @@ Module graph (packages unchanged; only file placement moved):
 - `:feature:reader` / `:feature:library` (+widget) / `:feature:settings`:
   depend on core modules only, never on each other.
 - `:app`: composition root (MainActivity, NavGraph, Application, routes).
-Cross-module `internal` declarations became public (same behavior, wider API).
+Cross-module declarations were later re-internalized where safe (see below).
 Verified: :app:compileBetaDebugKotlin + compileBetaReleaseKotlin green;
 targeted unit tests green (PrefsRankBridgeTest, XpRankTest).
 Push note: ~161 moved .kt files plus binary res/assets/jniLibs cannot go
@@ -60,9 +60,8 @@ through the text push-files tool (no deletions, no binaries); needs a real
 git push or browser upload so old paths are deleted, not duplicated.
 
 ## Rules
-- Behavior-preserving moves only; behavior fixes go to master first.
-- Compile + targeted tests green per phase; CI green on branch before merge.
-- No version bump / APK from this branch until merge decision.
+- Keep feature modules independent; depend on core only.
+- Per-module tests + lint in CI for every module.
 
 ## Post-phase-3 audit fixes (2026-12-19)
 - README logo paths + project tree updated to module layout;
