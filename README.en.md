@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/Platform-Android-3DDC84?logo=android&logoColor=white" alt="Platform"/>
   <img src="https://img.shields.io/badge/Android-Kotlin%202.0.20%20%7C%20Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white" alt="Android stack"/>
   <img src="https://img.shields.io/badge/Android-Min%20SDK%2029%20%7C%20Target%2035-3DDC84?logo=android&logoColor=white" alt="Android SDK"/>
-  <img src="https://img.shields.io/badge/Version-1.0.0.1-4C8DFF" alt="Version"/>
+  <img src="https://img.shields.io/badge/Version-2.0.0.0-4C8DFF" alt="Version"/>
   <img src="https://img.shields.io/badge/Status-Released-2EA043" alt="Status"/>
   <img src="https://img.shields.io/badge/UI-FA%20%7C%20EN-2EA043" alt="UI languages"/>
   <img src="https://img.shields.io/badge/License-GPL--3.0-4C8DFF" alt="License"/>
@@ -49,12 +49,14 @@ This repository holds the **Android version** of Novelfa, developed by **[AsterL
 | 📱 **Platform** | Android (Kotlin + Jetpack Compose) |
 | 🌐 **UI languages** | Persian (RTL) · English (LTR) |
 | 💾 **Backup file** | ‎`.novelfabak` — portable between devices |
-| ⭐ **Progression** | XP and 12 rank titles + eternity marks |
-| ✅ **Status** | Official release 1.0.0.1; beta vc33 on master — [Download APK](https://github.com/AsterLywin/Novelfa/releases/tag/v1.0.0.1) |
+| ⭐ **Progression** | XP, 15 rank titles (75 steps to 50,000 XP), quests, achievements and prestige |
+| ✅ **Status** | Official release 2.0.0.0 — [Download APK](https://github.com/AsterLywin/Novelfa/releases/tag/v2.0.0.0) |
 
 ### 📥 Download
 
-Get the latest official release from the [Releases page](https://github.com/AsterLywin/Novelfa/releases) (Android 9+, arm64 and armeabi-v7a).
+Most 1.0.0.1 bugs and lags are fixed in this release, from book-open crashes, delete and zoom issues to reader and library slowdowns.
+
+Get 2.0.0.0 from the [Releases page](https://github.com/AsterLywin/Novelfa/releases/tag/v2.0.0.0) (Android 9+, arm64 and armeabi-v7a).
 
 ### Contents
 
@@ -89,8 +91,10 @@ Get the latest official release from the [Releases page](https://github.com/Aste
 - Resume exactly at the last position, with a per-chapter progress bar
 - Chapter list with a number chip per chapter and the current chapter highlighted
 - Page-turn by finger drag and by tap (outer quarters turn, middle half is inert, links never turn) with automatic pagination recovery on failure
-- **Native page viewer for PDF and comics (CBZ/ZIP and CBR/RAR):** native PDFium rendering — scanned pages as images, PDF outline, a PDF password asked in the viewer itself (session-only, never stored), and ZIP passwords opened there too; nested archives (chapter inside chapter) open as well
+- **Native page viewer for PDF and comics (CBZ/ZIP, CBR/RAR, CB7/7Z and CBT/TAR):** native PDFium rendering — scanned pages as images, PDF outline, a PDF password asked in the viewer itself (session-only, never stored), and ZIP passwords opened there too; nested archives (chapter inside chapter) open as well
 - Native viewer modes: paged, vertical and horizontal strips, dual-page with solo cover; finger zoom applies to all pages (not just the current one), animated double-tap zoom, manual margin crop, filters (grey/contrast/invert), a night mode that works on beige-paper scans, and page rotation
+- Reader bars auto-hide after 5 seconds and return on tap; PDF settings are separate from comics, with PDF text selection and page crop/save, and exact reading-position restore
+- Image-book reader: per-series profiles, drawer, thumbnails, history, live tap-zone preview, auto-scroll, page counter, zoom percentage, keep-screen-on, orientation lock, page gap and end-of-section card
 - AVIF comics use a native decoder; prebuilt libraries ship in the repo, so no NDK is needed to build
 
 ### 🗂️ Library & Collections
@@ -104,15 +108,16 @@ Get the latest official release from the [Releases page](https://github.com/Aste
 - Multi-select with select-all and batch delete with Undo
 - Personal collections: create, rename, pin, per-collection stats, and "continue reading" inside each collection
 - A "continue reading" card and live library stats on the home screen
+- Book pinning, five-state reading status, document-ZIP bundles as one item, continue-reading widget, reading stats with week/month charts, avatar crop and new icons
 - A 5-page first-run guide (welcome, adding books, reading modes, XP ranks, backup & themes), re-openable from the About dialog
 
 ### 🎨 Themes & Personalization
 
-- Day/night character themes (Subaru, Ram, Rem, Beatrice, Otto Suwen, Emilia, Julius Juukulius, GTA 6, Echidna, …), each with its own palette
+- 47 day/night character themes in accordion, alphabetical categories (Re:Zero, Shadow Slave, Monogatari, Other — Subaru, Ram, Rem, Beatrice, Otto Suwen, Emilia, Julius Juukulius, GTA 6, Echidna, …), each with its own palette
 - Emblem watermark, background aura glow, and themed animated particles — butterflies, petals, snow, and more (the app warns you if you enable particles while no theme is active)
 - The "Tsugi" theme: decorative stitching on cards and covers, and a tear effect beside the book being read
 - A bite effect on the covers of finished books
-- Secret themes unlockable with codes — `BEAKO` · `EMT` · `TEA` — plus themes unlocked by rank
+- Secret themes unlockable with codes — `BEAKO` · `EMT` · `TEA` · `ANA` · `NADE` — plus themes unlocked by rank
 - 47 character themes are spread over 75 rank steps up to 50,000 XP; unlocked themes never re-lock
 - Accent color with ready presets and a free HSV picker
 - Built-in Persian fonts (Vazirmatn, Koodak, …) + adding your own font with preview and search + tap-to-select from a list
@@ -139,26 +144,31 @@ Reading progress is measured in **XP**, not just finished books.
 - The book-completion bonus — `max(10, bookXp / 10)` — is paid only when the last section is credited and at least 90% of sections are credited; each book pays it once. Sections under 50 words (cover, table of contents, copyright, one-line pages) are exempt from both sides of the 90% — they still earn their own unit XP, but skipping them can no longer block the bonus.
 - Private-shelf books earn no XP.
 
-**12 titles, 5 stars each**
+**15 titles, 5 stars each**
+
+Daily and weekly quests and 10 achievements (3 hidden) grant extra XP; the profile frame and rank emblem evolve with every star and ascension, and theme-unlock/rank-up celebrations were redesigned.
 
 Stars are drawn fractionally and fill continuously with progress inside a title. Tapping the rank badge on the home screen opens the "View all ranks" dialog with every title, its progress, and its locks; the Settings progress card shows the current level, total XP, and the nearest locked theme.
 
 | # | Title | عنوان | Min XP |
 |:---:|---|---|---:|
 | 1 | Newcomer | تازه‌وارد | 0 |
-| 2 | Library Passerby | رهگذر کتابخانه | 25 |
-| 3 | Book Lover | کتاب‌باز | 100 |
-| 4 | Bookworm | کتاب‌خور | 300 |
-| 5 | Story Hunter | شکارچی داستان | 750 |
-| 6 | Librarian | کتابدار | 1500 |
-| 7 | Lost in Worlds | غرق‌شده در دنیاها | 3000 |
-| 8 | Keeper of the Forbidden Library | نگهبان کتابخانه‌ی ممنوعه | 5000 |
-| 9 | Library Legend | افسانه‌ی کتابخانه | 8000 |
-| 10 | Sage of Pleiades | دانای پلایادس | 12000 |
-| 11 | Monster of Pleiades | هیولای پلایادس | 18000 |
-| 12 | Devourer of Worlds | بلعنده‌ی جهان‌ها | 27000 |
+| 2 | Library Passerby | رهگذر کتابخانه | 50 |
+| 3 | Book Lover | کتاب‌باز | 150 |
+| 4 | Bookworm | کتاب‌خور | 400 |
+| 5 | Story Hunter | شکارچی داستان | 1000 |
+| 6 | Librarian | کتابدار | 2000 |
+| 7 | Lost in Worlds | غرق‌شده در دنیاها | 3500 |
+| 8 | Keeper of the Forbidden Library | نگهبان کتابخانه‌ی ممنوعه | 5750 |
+| 9 | Library Legend | افسانه‌ی کتابخانه | 9000 |
+| 10 | Sage of Pleiades | دانای پلایادس | 13000 |
+| 11 | Monster of Pleiades | هیولای پلایادس | 17500 |
+| 12 | Devourer of Worlds | بلعنده‌ی جهان‌ها | 23000 |
+| 13 | God of the Library | خدای کتابخانه | 29000 |
+| 14 | Keeper of Eternity | نگهبان ابدیت | 35000 |
+| 15 | Beyond the Story | فراتر از داستان | 40000 |
 
-**Eternity marks:** past the 27,000 XP cap, every 10,000 XP earns one eternity mark:
+**Eternity marks:** past the 50,000 XP cap (prestige), every 10,000 XP earns one eternity mark:
 
 | # | Mark | نشانه |
 |:---:|---|---|
@@ -264,7 +274,7 @@ cd android
 gradlew.bat assembleDebug
 ```
 
-> 📦 Package: `com.novelfa.reader` · ‎`minSdk 29` · ‎`targetSdk 35` · official 1.0.0.1 · beta vc33
+> 📦 Package: `com.novelfa.reader` · ‎`minSdk 29` · ‎`targetSdk 35` · official 2.0.0.0 (vc34)
 
 > ⚠️ Release outputs are **unsigned** unless a keystore is configured; never upload an unsigned APK to Play (guide: [`docs/PLAY-RELEASE.md`](docs/PLAY-RELEASE.md)).
 

@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/Platform-Android-3DDC84?logo=android&logoColor=white" alt="Platform"/>
   <img src="https://img.shields.io/badge/Android-Kotlin%202.0.20%20%7C%20Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white" alt="Android stack"/>
   <img src="https://img.shields.io/badge/Android-Min%20SDK%2029%20%7C%20Target%2035-3DDC84?logo=android&logoColor=white" alt="Android SDK"/>
-  <img src="https://img.shields.io/badge/Version-1.0.0.1-4C8DFF" alt="Version"/>
+  <img src="https://img.shields.io/badge/Version-2.0.0.0-4C8DFF" alt="Version"/>
   <img src="https://img.shields.io/badge/Status-Released-2EA043" alt="Status"/>
   <img src="https://img.shields.io/badge/UI-FA%20%7C%20EN-2EA043" alt="UI languages"/>
   <img src="https://img.shields.io/badge/License-GPL--3.0-4C8DFF" alt="License"/>
@@ -50,11 +50,13 @@
 | 🌐 **زبان رابط کاربری** | فارسی (راست‌به‌چپ) · انگلیسی (چپ‌به‌راست) |
 | 💾 **فایل پشتیبان** | ‎`.novelfabak` — قابل انتقال بین دستگاه‌ها |
 | ⭐ **سیستم پیشرفت** | XP و ۱۵ عنوان رتبه (۷۵ گام تا ۵۰٬۰۰۰ XP) + صعود و نشانه‌های ابدیت |
-| ✅ **وضعیت** | نسخه‌ی رسمی ۱٫۰٫۰٫۱ منتشر شده؛ بتای vc33 روی master — [دانلود APK](https://github.com/AsterLywin/Novelfa/releases/tag/v1.0.0.1) |
+| ✅ **وضعیت** | نسخه‌ی رسمی ۲٫۰٫۰٫۰ — [دانلود APK](https://github.com/AsterLywin/Novelfa/releases/tag/v2.0.0.0) |
 
 ### 📥 دانلود
 
-آخرین نسخه‌ی رسمی از [صفحه‌ی انتشارها](https://github.com/AsterLywin/Novelfa/releases) قابل دانلود است (اندروید ۹ به بالا، arm64 و armeabi-v7a).
+بخش بزرگی از باگ‌ها و لگ‌های نسخه‌ی ۱٫۰٫۰٫۱ در این نسخه فیکس شده‌اند؛ از کرش باز کردن کتاب‌ها و حذف و زوم گرفته تا کندی ریدرها و کتابخانه.
+
+نسخه‌ی ۲٫۰٫۰٫۰ از [صفحه‌ی انتشارها](https://github.com/AsterLywin/Novelfa/releases/tag/v2.0.0.0) قابل دانلود است (اندروید ۹ به بالا، arm64 و armeabi-v7a).
 
 ### فهرست
 
@@ -93,6 +95,8 @@
 - ورق‌زدن با کشیدن انگشت و با ضربه (ربع‌های کناری ورق می‌زنند، نیمه‌ی میانی خنثی است، لینک‌ها ورق نمی‌زنند) و بازیابی خودکار صفحه‌بندی در صورت خرابی
 - **نمایشگر بومی صفحه‌ای برای PDF و کمیک (CBZ/ZIP، CBR/RAR، CB7/7Z و CBT/TAR):** رندر بومی با PDFium — صفحه‌های اسکن‌شده به‌صورت تصویر، فهرست PDF، رمز PDF در خود نمایشگر پرسیده می‌شود (فقط همان جلسه، ذخیره نمی‌شود) و رمز ZIP هم همان‌جا باز می‌شود؛ آرشیوهای تو‌در‌تو (چپتر داخل چپتر) هم باز می‌شوند
 - حالت‌های نمایشگر بومی: ورق‌زدنی، نوار عمودی و افقی، دوصفحه‌ای با جلد جدا؛ زوم انگشتی برای همه‌ی صفحه‌ها (نه فقط صفحه‌ی جاری)، زوم دوبار ضربه با انیمیشن، برش دستی حاشیه، فیلترها (خاکستری/کنتراست/معکوس)، حالت شب سازگار با اسکن کاغذ بژ و چرخش صفحه
+- نوارهای همه‌ی ریدرها بعد از ۵ ثانیه خودکار محو می‌شوند و با لمس برمی‌گردند؛ تنظیمات PDF از کمیک جداست، انتخاب متن و برش و ذخیره‌ی صفحه در PDF هست و موقعیت خواندن دقیق ذخیره و بازیابی می‌شود
+- ریدر کتاب‌های تصویری: پروفایل اختصاصی هر سری، منوی کشویی، بندانگشتی، تاریخچه، تنظیم ناحیه‌ی لمس با پیش‌نمایش زنده، اسکرول خودکار، شمارنده‌ی صفحه، درصد زوم، روشن ماندن صفحه، قفل جهت، فاصله‌ی صفحه و کارت پایان بخش
 - کمیک‌های AVIF با دیکدر بومی خوانده می‌شوند؛ کتابخانه‌های ازپیش‌ساخته‌شده در ریپو هست، پس برای بیلد به NDK نیاز نیست
 
 ### 🗂️ کتابخانه و کالکشن‌ها
@@ -106,11 +110,12 @@
 - انتخاب چندتایی با «انتخاب همه» و حذف گروهی با امکان بازگردانی
 - کالکشن‌های شخصی: ساخت، تغییر نام، سنجاق‌کردن، آمار هر مجموعه و «ادامه‌ی مطالعه» در هر کالکشن
 - کارت «ادامه‌ی مطالعه» و آمار زنده‌ی کتابخانه در صفحه‌ی اصلی
+- پین کردن کتاب‌ها، وضعیت خواندن پنج‌حالته برای هر کتاب، باندل سندهای ZIP به‌صورت یک آیتم، ویجت ادامه‌ی خواندن، آمار مطالعه با نمودار هفته و ماه، برش آواتار و آیکون‌های تازه
 - راهنمای اول‌اجرا در ۵ صفحه (خوش‌آمد، افزودن کتاب، حالت‌های مطالعه، رتبه‌های XP، پشتیبان و تم‌ها) که از دیالوگ «درباره» هم دوباره باز می‌شود
 
 ### 🎨 تم و شخصی‌سازی
 
-- ۴۷ تم کاراکتری روز/شب در دسته‌های ری:زیرو، برده‌ی سایه، مونوگاتاری و دیگر (سوبارو، رام، رم، بیاتریس، اتو سوئن، امیلیا، جولیوس جوکولیوس، جی‌تی‌ای ۶، اکیدنا و…) با پالت اختصاصی هر شخصیت
+- ۴۷ تم کاراکتری روز/شب در دسته‌های آکاردئونی و الفبایی ری:زیرو، برده‌ی سایه، مونوگاتاری و سایر (سوبارو، رام، رم، بیاتریس، اتو سوئن، امیلیا، جولیوس جوکولیوس، جی‌تی‌ای ۶، اکیدنا و…) با پالت اختصاصی هر شخصیت
 - واترمارک نشان (Emblem)، هاله‌ی نور پس‌زمینه (Aura) و ذرات متحرک موضوعی — پروانه، گلبرگ، برف و… (اگر تم فعالی انتخاب نشده باشد، برنامه هنگام روشن‌کردن ذرات یادآوری می‌کند)
 - تم «تسوگی»: دوخت‌های تزئینی روی کارت‌ها و جلدها و افکت پارگی کنار کتابِ در حال مطالعه
 - افکت گازگرفتگی (Bite) روی جلد کتاب‌های تمام‌شده
@@ -141,26 +146,31 @@
 - جایزه‌ی پایان کتاب — `max(10, bookXp / 10)` — فقط وقتی داده می‌شود که آخرین بخش ثبت شده باشد و حداقل ۹۰٪ بخش‌ها XP گرفته باشند؛ هر کتاب فقط یک بار. بخش‌های زیر ۵۰ کلمه (جلد، فهرست، حق نشر، صفحه‌های تک‌خطی) از صورت و مخرج ۹۰٪ معاف‌اند — XP خودشان را می‌گیرند، ولی رد شدنشان بونوس را قفل نمی‌کند.
 - کتاب‌های قفسه‌ی خصوصی XP نمی‌دهند.
 
-**۱۲ عنوان، هر کدام ۵ ستاره**
+**۱۵ عنوان، هر کدام ۵ ستاره**
+
+مأموریت روزانه و هفتگی و ۱۰ دستاورد (۳ تای آن‌ها مخفی) XP اضافه می‌دهند؛ قاب پروفایل و نشان رتبه با هر ستاره و هر صعود تکامل پیدا می‌کنند و جشن‌های باز شدن تم و ارتقای رتبه از نو طراحی شده‌اند.
 
 ستاره‌ها به‌صورت کسری ترسیم می‌شوند و با پیشرفت داخل عنوان، پیوسته پر می‌شوند. با ضربه روی نشان رتبه در صفحه‌ی خانه، دیالوگ «مشاهده‌ی همه‌ی رنک‌ها» همه‌ی عنوان‌ها را با پیشرفت و قفل‌شان نشان می‌دهد؛ کارت پیشرفت در تنظیمات هم سطح فعلی، XP کل و نزدیک‌ترین تم قفل‌شده را نشان می‌دهد.
 
 | # | عنوان | Title | حداقل XP |
 |:---:|---|---|---:|
 | ۱ | تازه‌وارد | Newcomer | ۰ |
-| ۲ | رهگذر کتابخانه | Library Passerby | ۲۵ |
-| ۳ | کتاب‌باز | Book Lover | ۱۰۰ |
-| ۴ | کتاب‌خور | Bookworm | ۳۰۰ |
-| ۵ | شکارچی داستان | Story Hunter | ۷۵۰ |
-| ۶ | کتابدار | Librarian | ۱۵۰۰ |
-| ۷ | غرق‌شده در دنیاها | Lost in Worlds | ۳۰۰۰ |
-| ۸ | نگهبان کتابخانه‌ی ممنوعه | Keeper of the Forbidden Library | ۵۰۰۰ |
-| ۹ | افسانه‌ی کتابخانه | Library Legend | ۸۰۰۰ |
-| ۱۰ | دانای پلایادس | Sage of Pleiades | ۱۲۰۰۰ |
-| ۱۱ | هیولای پلایادس | Monster of Pleiades | ۱۸۰۰۰ |
-| ۱۲ | بلعنده‌ی جهان‌ها | Devourer of Worlds | ۲۷۰۰۰ |
+| ۲ | رهگذر کتابخانه | Library Passerby | ۵۰ |
+| ۳ | کتاب‌باز | Book Lover | ۱۵۰ |
+| ۴ | کتاب‌خور | Bookworm | ۴۰۰ |
+| ۵ | شکارچی داستان | Story Hunter | ۱۰۰۰ |
+| ۶ | کتابدار | Librarian | ۲۰۰۰ |
+| ۷ | غرق‌شده در دنیاها | Lost in Worlds | ۳۵۰۰ |
+| ۸ | نگهبان کتابخانه‌ی ممنوعه | Keeper of the Forbidden Library | ۵۷۵۰ |
+| ۹ | افسانه‌ی کتابخانه | Library Legend | ۹۰۰۰ |
+| ۱۰ | دانای پلایادس | Sage of Pleiades | ۱۳۰۰۰ |
+| ۱۱ | هیولای پلایادس | Monster of Pleiades | ۱۷۵۰۰ |
+| ۱۲ | بلعنده‌ی جهان‌ها | Devourer of Worlds | ۲۳۰۰۰ |
+| ۱۳ | خدای کتابخانه | God of the Library | ۲۹۰۰۰ |
+| ۱۴ | نگهبان ابدیت | Keeper of Eternity | ۳۵۰۰۰ |
+| ۱۵ | فراتر از داستان | Beyond the Story | ۴۰۰۰۰ |
 
-**نشانه‌های ابدیت:** بعد از سقف ۲۷٬۰۰۰ XP، به ازای هر ۱۰٬۰۰۰ XP یک نشانه‌ی ابدیت می‌گیری:
+**نشانه‌های ابدیت:** بعد از سقف ۵۰٬۰۰۰ XP (صعود)، به ازای هر ۱۰٬۰۰۰ XP یک نشانه‌ی ابدیت می‌گیری:
 
 | # | نشانه | Mark |
 |:---:|---|---|
@@ -266,7 +276,7 @@ cd android
 gradlew.bat assembleDebug
 ```
 
-> 📦 پکیج: `com.novelfa.reader` · ‎`minSdk 29` · ‎`targetSdk 35` · نسخه‌ی رسمی ۱٫۰٫۰٫۱ · بتای vc33
+> 📦 پکیج: `com.novelfa.reader` · ‎`minSdk 29` · ‎`targetSdk 35` · نسخه‌ی رسمی ۲٫۰٫۰٫۰ (vc34)
 
 > ⚠️ خروجی‌های Release بدون keystore **امضا نشده** هستند؛ هرگز APK امضانشده را در Play آپلود نکنید (راهنما: [`docs/PLAY-RELEASE.md`](docs/PLAY-RELEASE.md)).
 
@@ -278,7 +288,7 @@ gradlew.bat assembleDebug
 
 **Novelfa** is a complete book & story file reader for Android — novels and web novels, e-books, manga, manhwa and comics, documents and text files, in any language: Persian and Arabic with full RTL layout, English and other LTR languages, even CJK text. Each book's direction is detected automatically; the UI is Persian/English. This repository holds the native Kotlin / Jetpack Compose app (`minSdk 29`, `targetSdk 35`), developed by **AsterLywin**. It is based on **[NovelFaReader](https://github.com/ali1234536/NovelFaReader)**, the original Windows WPF app by **ali1234536**; the Windows app itself is not in this repository.
 
-Highlights: EPUB, PDF, CBZ/ZIP, CBR/RAR, TXT, Markdown, DOCX, FB2/FBZ and RTF; in-book search, highlights, notes and quote cards; series-folder import (a whole folder registered in place, no copying); a storage section showing cache size by kind with one-tap clear; a native page viewer for PDF and comics (PDFium rendering, global finger zoom, manual crop, filters, dual-page and strips); per-book reading settings, vertical & paged reading modes, collections, 7 day/night character themes with animated particles and emblem artwork, secret unlockable themes, an XP rank system (12 titles × 5 fractional stars, eternity marks past 27,000 XP), PIN lock, custom fonts, full FA/EN bilingual UI, and a validated backup format (`.novelfabak`) that carries fonts, avatar, total XP, secret themes and per-book reading records between devices — re-import a book and it resumes exactly where you left off.
+Highlights (2.0.0.0): EPUB, PDF, CBZ/ZIP, CBR/RAR, CB7/7Z, CBT/TAR, MOBI/AZW3, TXT, Markdown, DOCX, FB2/FBZ and RTF; in-book search, highlights, notes and quote cards; series-folder import (a whole folder registered in place, no copying); a storage section showing cache size by kind with one-tap clear; a native page viewer for PDF and comics (PDFium rendering, global finger zoom, manual crop, filters, dual-page and strips); per-book reading settings, vertical & paged reading modes, collections, 47 categorized day/night character themes with animated particles and emblem artwork, secret unlockable themes, an XP rank system (15 titles × 5 stars, 75 steps to 50,000 XP, daily/weekly quests, achievements and prestige), PIN lock, custom fonts, full FA/EN bilingual UI, and a validated backup format (`.novelfabak`) that carries fonts, avatar, total XP, secret themes and per-book reading records between devices — re-import a book and it resumes exactly where you left off.
 
 The full English version of this document is in [README.en.md](README.en.md).
 
