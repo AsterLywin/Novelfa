@@ -1743,6 +1743,14 @@ data class PdfSearchHit(val page: Int, val start: Int, val count: Int)
 /** Whole-document search result cap, same as the text reader's [ReaderSearchText.MAX_SEARCH_RESULTS]. */
 private const val PDF_SEARCH_MAX_HITS = 500
 
+/** Probe offsets (page points) for char lookup, nearest first. */
+internal val PDF_CHAR_PROBE_OFFSETS: List<Pair<Float, Float>> = listOf(
+    0f to 0f,
+    0f to 6f, 0f to -6f, 6f to 0f, -6f to 0f,
+    0f to 12f, 0f to -12f, 12f to 0f, -12f to 0f,
+    8f to 8f, -8f to 8f, 8f to -8f, -8f to -8f
+)
+
 /**
  * Pure next/prev navigation over an ordered hit list (document
  * order: page, then char offset). No wrapping — the ends clamp,
@@ -1934,9 +1942,22 @@ internal class PdfTextSearcher(pdfFile: File, password: CharArray? = null) : Clo
                 .getOrNull() ?: return@run -1
             val x = fracX.coerceIn(0f, 1f) * size.first
             val y = (1f - fracY.coerceIn(0f, 1f)) * size.second
-            runCatching {
-                PdfiumText.charIndexAtPos(doc, page, x.toDouble(), y.toDouble())
-            }.getOrDefault(-1)
+            // Native tolerance is only 2pt (~0.7mm): a finger
+            // landing between words/lines found nothing and
+            // long-press selection silently never started.
+            // Retry a small spiral of offsets (points) so the
+            // nearest word wins, like normal text selection.
+            var found = -1
+            for ((dx, dy) in PDF_CHAR_PROBE_OFFSETS) {
+                found = runCatching {
+                    PdfiumText.charIndexAtPos(
+                        doc, page,
+                        (x + dx).toDouble(), (y + dy).toDouble()
+                    )
+                }.getOrDefault(-1)
+                if (found >= 0) break
+            }
+            found
         }
     }
 

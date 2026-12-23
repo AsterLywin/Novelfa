@@ -499,7 +499,7 @@ internal fun NativeViewerContent(
             // as before; up to 64dp between pages.
             verticalArrangement = Arrangement.spacedBy(pageGapDp.dp)
         ) {
-            items(pageCount, key = { it }) { page ->
+            items(pageCount, key = { it }, contentType = { "page" }) { page ->
                 Box {
                     NativePageItem(
                         source = activeSource,
@@ -679,7 +679,7 @@ internal fun NativeViewerThumbsStrip(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    items(pageCount, key = { it }) { page ->
+                    items(pageCount, key = { it }, contentType = { "page" }) { page ->
                         val active = page == progressPage
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,

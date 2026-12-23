@@ -1,6 +1,7 @@
 package com.novelfa.reader.reader
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -95,6 +96,18 @@ class PdfTextSelectionTest {
         assertEquals(200f / 595f, r.right, 0.001f)
         assertEquals(70f / 842f, r.top, 0.001f)
         assertEquals(100f / 842f, r.bottom, 0.001f)
+    }
+
+    @Test
+    fun charProbeOffsets_nearestFirstAndCoverLineGap() {
+        // Long-press between words/lines must still find the
+        // nearest word: probes start at the finger and reach
+        // at least a line gap (12pt) in every direction.
+        assertEquals(0f to 0f, PDF_CHAR_PROBE_OFFSETS.first())
+        assertTrue(PDF_CHAR_PROBE_OFFSETS.any { it.second >= 12f })
+        assertTrue(PDF_CHAR_PROBE_OFFSETS.any { it.second <= -12f })
+        assertTrue(PDF_CHAR_PROBE_OFFSETS.any { it.first >= 12f })
+        assertTrue(PDF_CHAR_PROBE_OFFSETS.any { it.first <= -12f })
     }
 
     @Test

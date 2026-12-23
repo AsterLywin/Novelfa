@@ -2535,7 +2535,9 @@ fun NativeImageBookViewer(
                             } else {
                                 val dx = pos.x - downX
                                 val dy = pos.y - downY
-                                if (dx * dx + dy * dy > slop * slop) {
+                                if (dx * dx + dy * dy > slop * slop &&
+                                    autoScrollPlaying
+                                ) {
                                     autoScrollPlaying = false
                                 }
                                 if (nextChapter != null) {
@@ -2545,7 +2547,15 @@ fun NativeImageBookViewer(
                                     } else {
                                         0f
                                     }
-                                    pullNextPx = pull
+                                    // Only publish while actually
+                                    // pulling at the end: writing
+                                    // this state on every move
+                                    // event recomposed the whole
+                                    // viewer per frame and made
+                                    // touch-scroll stick.
+                                    if (pull > 0f || pullNextPx > 0f) {
+                                        pullNextPx = pull
+                                    }
                                 }
                             }
                             lastY = y

@@ -96,6 +96,14 @@ fun PdfReaderRoute(
     // changes — sources built over it must never close it
     // themselves (see SeekableEntryStore).
     var directPdf by remember { mutableStateOf(false) }
+    // Text-bridge file for the direct PDF route: rendering
+    // opens the content:// descriptor directly, but PDF
+    // search / page text / long-press selection ride the
+    // PdfiumText bridge, which opens a real File path.
+    // Without this the direct route silently had no
+    // selection at all (user report 2026-12-23). Resolved
+    // async below so first render never waits for the copy.
+    var directPdfTextFile by remember { mutableStateOf<File?>(null) }
     var directCbz by remember { mutableStateOf<SeekableZip?>(null) }
     var routeReady by remember { mutableStateOf(false) }
     DisposableEffect(directCbz) {
@@ -126,6 +134,7 @@ fun PdfReaderRoute(
         val found = book ?: return@LaunchedEffect
         routeReady = false
         directPdf = false
+        directPdfTextFile = null
         directCbz = null
         resolvedFile = null
         resolvedFormat = null
@@ -265,6 +274,19 @@ fun PdfReaderRoute(
     // resolved file exists: the real first page still replaces
     // the generated cover, from the descriptor / archive
     // directly instead of a working copy.
+    // Direct PDF: resolve the working-copy File in the
+    // background for the text bridge (search/selection).
+    // Rendering already started from the descriptor; when
+    // this lands, the viewer's searcher effect rebuilds and
+    // long-press selection arms itself.
+    LaunchedEffect(book, directPdf) {
+        val found = book ?: return@LaunchedEffect
+        if (!directPdf) return@LaunchedEffect
+        directPdfTextFile = withContext(Dispatchers.IO) {
+            runCatching { repo.resolveBookFile(context, found) }
+                .getOrNull()?.takeIf { it.isFile }
+        }
+    }
     LaunchedEffect(book, directPdf, directCbz) {
         val found = book ?: return@LaunchedEffect
         if (found.importMode != "IN_PLACE") return@LaunchedEffect
@@ -331,7 +353,8 @@ fun PdfReaderRoute(
                 },
                 loadingRes = R.string.pdf_native_loading,
                 errorRes = R.string.pdf_native_error,
-                isPdf = true
+                isPdf = true,
+                resolvedFile = directPdfTextFile
             )
         }
         directCbz != null -> {

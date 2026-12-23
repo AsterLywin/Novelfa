@@ -14,9 +14,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
@@ -439,14 +438,19 @@ internal fun NativeViewerSettingsSheet(
                     )
                 }
             }
-        Column(
+        // LazyColumn, not a scrolling Column: the sheet has
+        // 8 heavy sections (sliders, diagrams, switches) and
+        // composing/measuring ALL of them on every scroll
+        // frame was the settings scroll lag. Only visible
+        // sections compose now; keys keep their state.
+        LazyColumn(
             modifier = Modifier.fillMaxWidth()
                 .weight(1f, fill = false)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
+                .padding(horizontal = 20.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            item(key = "touchnav") {
             NativeSettingsTouchNavSection(
                 scope = scope,
                 prefs = prefs,
@@ -457,6 +461,8 @@ internal fun NativeViewerSettingsSheet(
                 longTapAction = longTapAction,
                 navigatePan = navigatePan
             )
+            }
+            item(key = "zoom") {
             NativeSettingsZoomSection(
                 scope = scope,
                 prefs = prefs,
@@ -465,6 +471,8 @@ internal fun NativeViewerSettingsSheet(
                 doubleTapZoomSpeed = doubleTapZoomSpeed,
                 zoomStartPosition = zoomStartPosition
             )
+            }
+            item(key = "display") {
             NativeSettingsDisplaySection(
                 scope = scope,
                 prefs = prefs,
@@ -472,6 +480,8 @@ internal fun NativeViewerSettingsSheet(
                 pageTransitions = pageTransitions,
                 showModeToast = showModeToast
             )
+            }
+            item(key = "layout") {
             NativeSettingsLayoutSection(
                 scope = scope,
                 prefs = prefs,
@@ -495,6 +505,8 @@ internal fun NativeViewerSettingsSheet(
                 onZoomIndexChange = onZoomIndexChange,
                 onAutoScrollPlayingChange = onAutoScrollPlayingChange
             )
+            }
+            item(key = "image") {
             NativeSettingsImageSection(
                 scope = scope,
                 prefs = prefs,
@@ -514,6 +526,8 @@ internal fun NativeViewerSettingsSheet(
                 filterInvert = filterInvert,
                 upscaleMode = upscaleMode
             )
+            }
+            item(key = "behavior") {
             NativeSettingsBehaviorSection(
                 scope = scope,
                 prefs = prefs,
@@ -524,6 +538,8 @@ internal fun NativeViewerSettingsSheet(
                 showStatusOverlay = showStatusOverlay,
                 orientationLock = orientationLock
             )
+            }
+            item(key = "profile") {
             NativeSettingsProfileSection(
                 scope = scope,
                 prefs = prefs,
@@ -534,12 +550,15 @@ internal fun NativeViewerSettingsSheet(
                 bookCollectionName = bookCollectionName,
                 bookTitle = bookTitle
             )
+            }
+            item(key = "actions") {
             NativeSettingsActionsSection(
                 onOpenCropSave = onOpenCropSave,
                 onOpenCropEditor = onOpenCropEditor,
                 onOpenOverview = onOpenOverview,
                 onOpenBookmarks = onOpenBookmarks
             )
+            }
         }
         }
     }

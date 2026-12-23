@@ -134,9 +134,9 @@ fun SettingsRoute(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item { ThemeSection(viewModel) }
-            item { AccentSection(viewModel) }
-            item { CharacterSection(viewModel) }
+            item(key = "theme") { ThemeSection(viewModel) }
+            item(key = "accent") { AccentSection(viewModel) }
+            item(key = "character") { CharacterSection(viewModel) }
             item {
                 ReaderDefaultsSection(
                     viewModel = viewModel,
@@ -144,30 +144,30 @@ fun SettingsRoute(
                     notify = { msg -> scope.launch { snackbar.showSnackbar(msg) } }
                 )
             }
-            item { SmartSection(viewModel) }
-            item { LanguageSection(viewModel) }
-            item { ImportSection(viewModel) }
-            item { LibrarySection(viewModel) }
+            item(key = "smart") { SmartSection(viewModel) }
+            item(key = "language") { LanguageSection(viewModel) }
+            item(key = "import") { ImportSection(viewModel) }
+            item(key = "library") { LibrarySection(viewModel) }
             item {
                 StorageSection(
                     notify = { msg -> scope.launch { snackbar.showSnackbar(msg) } }
                 )
             }
-            item { SupportSection(viewModel) }
+            item(key = "support") { SupportSection(viewModel) }
             item {
                 PinSection(
                     viewModel = viewModel,
                     notify = { msg -> scope.launch { snackbar.showSnackbar(msg) } }
                 )
             }
-            item { RankSection(viewModel) }
+            item(key = "rank") { RankSection(viewModel) }
             item {
                 BackupSection(
                     viewModel = viewModel,
                     notify = { msg -> scope.launch { snackbar.showSnackbar(msg) } }
                 )
             }
-            item { DiagLogSection(viewModel) }
+            item(key = "diag") { DiagLogSection(viewModel) }
             item {
                 TextButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.close))

@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -124,8 +125,29 @@ fun NovelfaApp(
     val paletteExtras = remember(baseExtras, emblem) {
         if (emblem == null) baseExtras else baseExtras.copy(emblemPath = emblem)
     }
+    // One language source for the whole UI: string resources,
+    // LocalConfiguration (fa/en name pairs) and layout
+    // direction all follow the IN-APP choice. Before this,
+    // resources resolved from the Activity configuration
+    // (mutated via deprecated updateConfiguration, reset by
+    // the system on config changes / Android 16) while
+    // direction and some names followed prefs — Persian and
+    // English mixed on the same screen.
+    val localizedContext = remember(appLang) {
+        val locale = java.util.Locale.forLanguageTag(
+            if (appLang.startsWith("en")) "en" else "fa"
+        )
+        val config = android.content.res.Configuration(
+            context.resources.configuration
+        )
+        config.setLocale(locale)
+        config.setLayoutDirection(locale)
+        context.createConfigurationContext(config)
+    }
     MaterialTheme(colorScheme = colorScheme, typography = rememberAppTypography()) {
         CompositionLocalProvider(
+            LocalContext provides localizedContext,
+            LocalConfiguration provides localizedContext.resources.configuration,
             LocalLayoutDirection provides layoutDirection,
             LocalAppPaletteExtras provides paletteExtras,
             // Bare texts drawn straight on the app background (empty states,

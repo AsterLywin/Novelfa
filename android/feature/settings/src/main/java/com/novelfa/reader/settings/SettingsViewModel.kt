@@ -213,13 +213,22 @@ class SettingsViewModel(
 
     companion object {
         fun applyLocale(context: Context, tag: String) {
-            val locale = Locale.forLanguageTag(tag)
+            val locale = Locale.forLanguageTag(
+                if (tag.startsWith("en")) "en" else "fa"
+            )
             Locale.setDefault(locale)
-            val res = context.resources
-            val config = res.configuration
-            config.setLocale(locale)
-            @Suppress("DEPRECATION")
-            res.updateConfiguration(config, res.displayMetrics)
+            // Activity AND application resources: snackbar /
+            // widget / service strings read the application
+            // context, and applying only to the Activity left
+            // those in the system language (fa/en mixing).
+            for (ctx in listOf(context, context.applicationContext)) {
+                val res = ctx.resources
+                val config = res.configuration
+                config.setLocale(locale)
+                config.setLayoutDirection(locale)
+                @Suppress("DEPRECATION")
+                res.updateConfiguration(config, res.displayMetrics)
+            }
         }
     }
 }
