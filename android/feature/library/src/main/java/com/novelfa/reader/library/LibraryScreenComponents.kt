@@ -76,6 +76,9 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
@@ -1589,6 +1592,18 @@ internal fun ProfileNameDialog(
     )
 }
 
+/** About line with only the name "Aster" in the theme accent color. */
+internal fun builtByAnnotated(text: String, accent: Color): AnnotatedString {
+    val name = "Aster"
+    val idx = text.indexOf(name)
+    if (idx < 0) return AnnotatedString(text)
+    return buildAnnotatedString {
+        append(text.substring(0, idx))
+        withStyle(SpanStyle(color = accent)) { append(name) }
+        append(text.substring(idx + name.length))
+    }
+}
+
 @Composable
 internal fun AboutDialog(onDismiss: () -> Unit, onShowGuide: () -> Unit) {
     val context = LocalContext.current
@@ -1620,7 +1635,10 @@ internal fun AboutDialog(onDismiss: () -> Unit, onShowGuide: () -> Unit) {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 Text(stringResource(R.string.about_body))
                 Text(
-                    stringResource(R.string.about_built_by),
+                    text = builtByAnnotated(
+                        stringResource(R.string.about_built_by),
+                        MaterialTheme.colorScheme.primary
+                    ),
                     modifier = Modifier.padding(top = 8.dp)
                 )
                 if (version.isNotBlank()) {
