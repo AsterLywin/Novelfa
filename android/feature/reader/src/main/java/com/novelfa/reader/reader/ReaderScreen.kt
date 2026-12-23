@@ -392,6 +392,7 @@ fun ReaderScreen(
     val smartAutoScrollPause by prefs.smartAutoScrollPause.collectAsState(initial = true)
     val smartEyeWarmth by prefs.smartEyeWarmth.collectAsState(initial = 0)
     val smartBrightness by prefs.smartBrightness.collectAsState(initial = 100)
+    val readerTopExtraPadding by prefs.readerTopExtraPadding.collectAsState(initial = 0)
     // Brightness slider draft: dragging updates local state (and
     // the eye-care overlay) only; the DataStore write happens
     // once, on release — a write per move event fanned out to
@@ -3126,6 +3127,10 @@ fun ReaderScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    // Top safe area: clear the selfie camera /
+                    // status bar automatically, plus the user's
+                    // extra top padding from reader settings.
+                    .topSafeAreaPadding(readerTopExtraPadding)
                     .onSizeChanged { footnoteAreaSize = it },
                 contentAlignment = Alignment.Center
             ) {

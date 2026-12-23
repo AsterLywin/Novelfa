@@ -262,6 +262,7 @@ fun NativeImageBookViewer(
     // Koma reader settings: keep screen on, page indicator,
     // immersive start, status overlay, orientation lock.
     val keepScreenOn by prefs.comicKeepScreenOn.collectAsState(initial = false)
+    val comicTopSafeArea by prefs.comicTopSafeArea.collectAsState(initial = false)
     val tapHintSeen by prefs.comicTapHintSeen.collectAsState(initial = true)
     val showPageNumbers by prefs.comicShowPageNumbers.collectAsState(initial = true)
     val immersiveMode by prefs.comicImmersiveMode.collectAsState(initial = false)
@@ -2654,6 +2655,13 @@ fun NativeImageBookViewer(
         // clickable), never on an ancestor listener here.
         Box(
             modifier = Modifier.fillMaxSize()
+                // Optional top safe area (default off: full-page
+                // manhwa unchanged); when on, pages clear the
+                // selfie camera / status bar.
+                .then(
+                    if (comicTopSafeArea) Modifier.topSafeAreaPadding(0)
+                    else Modifier
+                )
                 .focusRequester(volumeFocus)
                 .focusable()
                 .onPreviewKeyEvent { event ->
@@ -4000,6 +4008,7 @@ fun NativeImageBookViewer(
             zoomStartPosition = zoomStartPosition,
             pageTransitions = pageTransitions,
             showModeToast = showModeToast,
+            comicTopSafeArea = comicTopSafeArea,
             fitMode = fitMode,
             directionRtl = directionRtl,
             dualPage = dualPage,

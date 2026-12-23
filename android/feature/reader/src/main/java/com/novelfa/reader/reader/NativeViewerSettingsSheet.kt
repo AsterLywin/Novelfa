@@ -5,11 +5,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,6 +32,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.novelfa.reader.R
@@ -246,7 +248,7 @@ internal fun NativeSettingsSettingTitle(
     }
 }
 @Composable
-internal fun NativeSettingsTapZoneDiagram(
+fun NativeSettingsTapZoneDiagram(
     tapZoneLayout: String,
     isPaged: Boolean,
     effectiveRtl: Boolean,
@@ -257,10 +259,29 @@ internal fun NativeSettingsTapZoneDiagram(
     val nextColor = MaterialTheme.colorScheme.primary
         .copy(alpha = 0.55f)
     val menuColor = MaterialTheme.colorScheme.surfaceVariant
+    // Preview matches the device orientation (2026-12-23):
+    // it used to be a fixed wide landscape box even on a
+    // portrait phone, so the zones looked nothing like the
+    // real screen. Aspect follows the current configuration
+    // (recomposes live on rotation), clamped to sane bounds.
+    val config = LocalConfiguration.current
+    val portrait = config.screenHeightDp >= config.screenWidthDp
+    val aspect = (config.screenWidthDp.toFloat() /
+        config.screenHeightDp.coerceAtLeast(1))
+        .coerceIn(0.4f, 2.5f)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
         Canvas(
-            modifier = Modifier.fillMaxWidth()
-                .height(132.dp)
+            modifier = Modifier
+                .then(
+                    if (portrait) Modifier.width(150.dp)
+                    else Modifier.fillMaxWidth()
+                )
+                .aspectRatio(aspect)
+                .testTag("tapZoneDiagram")
                 .clip(RoundedCornerShape(12.dp))
                 .background(menuColor.copy(alpha = 0.5f))
                 .border(
@@ -269,8 +290,8 @@ internal fun NativeSettingsTapZoneDiagram(
                     RoundedCornerShape(12.dp)
                 )
         ) {
-            val cols = 36
-            val rows = 22
+            val rows = 36
+            val cols = (36 * aspect).toInt().coerceIn(12, 64)
             val cw = size.width / cols
             val ch = size.height / rows
             for (r in 0 until rows) {
@@ -296,6 +317,7 @@ internal fun NativeSettingsTapZoneDiagram(
                     }
                 }
             }
+        }
         }
         Row(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -356,6 +378,7 @@ internal fun NativeViewerSettingsSheet(
     zoomStartPosition: String,
     pageTransitions: Boolean,
     showModeToast: Boolean,
+    comicTopSafeArea: Boolean,
     fitMode: String,
     directionRtl: Boolean,
     dualPage: Boolean,
@@ -478,7 +501,8 @@ internal fun NativeViewerSettingsSheet(
                 prefs = prefs,
                 isPaged = isPaged,
                 pageTransitions = pageTransitions,
-                showModeToast = showModeToast
+                showModeToast = showModeToast,
+                comicTopSafeArea = comicTopSafeArea
             )
             }
             item(key = "layout") {

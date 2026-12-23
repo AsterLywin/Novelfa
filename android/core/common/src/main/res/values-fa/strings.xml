@@ -714,6 +714,10 @@
     <string name="reader_font_default">پیش‌فرض</string>
     <string name="reader_font_size">سایز فونت</string>
     <string name="reader_page_margin">حاشیه‌ی صفحه</string>
+    <string name="reader_top_padding">فاصله از بالای صفحه</string>
+    <string name="reader_top_padding_desc">علاوه بر فاصله‌ی خودکار دوربین و نوار وضعیت</string>
+    <string name="comic_top_safe_area">فاصله‌ی امن از بالا</string>
+    <string name="comic_top_safe_area_desc">صفحه زیر دوربین سلفی و نوار وضعیت نمی‌رود</string>
     <string name="reader_fullscreen">تمام‌صفحه</string>
     <string name="bundle_badge">بسته</string>
     <string name="bundle_badge_count">بسته · %1$d فایل</string>

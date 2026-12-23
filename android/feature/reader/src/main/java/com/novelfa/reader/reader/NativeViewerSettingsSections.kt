@@ -301,7 +301,8 @@ internal fun NativeSettingsDisplaySection(
     prefs: PrefsStore,
     isPaged: Boolean,
     pageTransitions: Boolean,
-    showModeToast: Boolean
+    showModeToast: Boolean,
+    comicTopSafeArea: Boolean
 ) {
     NativeSettingsSectionHeader(AppIconKind.Sparkle, R.string.comic_section_display)
     NativeSettingsMihonSwitch(
@@ -313,6 +314,13 @@ internal fun NativeSettingsDisplaySection(
         scope.launch { prefs.setComicPageTransitions(checked) }
     }
     if (!isPaged) NativeSettingsDimHint(R.string.comic_hint_paged_only)
+    NativeSettingsMihonSwitch(
+        R.string.comic_top_safe_area,
+        R.string.comic_top_safe_area_desc,
+        comicTopSafeArea
+    ) { checked ->
+        scope.launch { prefs.setComicTopSafeArea(checked) }
+    }
     NativeSettingsMihonSwitch(
         R.string.comic_show_mode_toast,
         R.string.comic_show_mode_toast_desc,

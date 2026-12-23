@@ -714,6 +714,10 @@
     <string name="reader_font_default">Default</string>
     <string name="reader_font_size">Font size</string>
     <string name="reader_page_margin">Page margins</string>
+    <string name="reader_top_padding">Top padding</string>
+    <string name="reader_top_padding_desc">On top of the automatic camera/status-bar clearance</string>
+    <string name="comic_top_safe_area">Top safe area</string>
+    <string name="comic_top_safe_area_desc">Keeps pages clear of the selfie camera and status bar</string>
     <string name="reader_fullscreen">Fullscreen</string>
     <string name="bundle_badge">Bundle</string>
     <string name="bundle_badge_count">Bundle · %1$d files</string>

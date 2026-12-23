@@ -26,10 +26,12 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -558,6 +560,47 @@ internal fun ReaderSettingsPanel(
                             }
                             onApplySettingsChange(v)
                         }
+                    )
+                }
+
+                // Top safe area extra padding (dp): the
+                // automatic camera/status-bar clearance always
+                // applies; this slider adds the user's own gap.
+                val topExtra by prefs.readerTopExtraPadding
+                    .collectAsState(initial = 0)
+                Column(
+                    modifier = Modifier.fillMaxWidth()
+                        .clip(MaterialTheme.shapes.large)
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            stringResource(R.string.reader_top_padding),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            topExtra.toString().localizedDigits(faUi),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.reader_top_padding_desc),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Slider(
+                        value = topExtra.toFloat(),
+                        onValueChange = { v ->
+                            scope.launch {
+                                prefs.setReaderTopExtraPadding(v.toInt())
+                            }
+                        },
+                        valueRange = 0f..64f,
+                        steps = 15
                     )
                 }
 

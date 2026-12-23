@@ -18,6 +18,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -145,6 +147,12 @@ fun NovelfaApp(
         context.createConfigurationContext(config)
     }
     MaterialTheme(colorScheme = colorScheme, typography = rememberAppTypography()) {
+        // The localized context is a wrapper, not the Activity:
+        // rememberLauncherForActivityResult casts LocalContext
+        // to an ActivityResultRegistryOwner and crashed the
+        // library (CI 2026-12-23). Re-provide the real owner.
+        val registryOwner = context as? ComponentActivity
+        val appContent: @Composable () -> Unit = {
         CompositionLocalProvider(
             LocalContext provides localizedContext,
             LocalConfiguration provides localizedContext.resources.configuration,
@@ -183,6 +191,14 @@ fun NovelfaApp(
                     onStatsConsumed = onStatsConsumed
                 )
             }
+        }
+        }
+        if (registryOwner != null) {
+            CompositionLocalProvider(
+                LocalActivityResultRegistryOwner provides registryOwner
+            ) { appContent() }
+        } else {
+            appContent()
         }
     }
 }

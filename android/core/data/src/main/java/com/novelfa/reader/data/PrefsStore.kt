@@ -130,6 +130,12 @@ class PrefsStore(private val context: Context) {
         // Native comic viewer page background: "dark" (default, the
         // old 0xFF1E1E1E letterbox), "black" or "white".
         val COMIC_BACKGROUND = stringPreferencesKey("comicBackground")
+        // Reader top safe area (2026-12-23): extra top padding
+        // (dp 0..64) on top of the automatic status-bar/cutout
+        // inset in the text reader; image reader opt-in toggle
+        // (default off so full-page manhwa is unchanged).
+        val READER_TOP_EXTRA_PADDING = intPreferencesKey("readerTopExtraPadding")
+        val COMIC_TOP_SAFE_AREA = booleanPreferencesKey("comicTopSafeArea")
         // Native comic viewer cut margin (default off): trim the
         // detected content box around each page at display time.
         val COMIC_CUT_MARGIN = booleanPreferencesKey("comicCutMargin")
@@ -457,6 +463,12 @@ class PrefsStore(private val context: Context) {
     /** Native comic viewer page background: "dark" (default), "black" or "white". */
     val comicBackground: Flow<String> =
         context.dataStore.data.map { it[COMIC_BACKGROUND] ?: "dark" }
+    /** Extra top padding (dp 0..64) beyond the automatic safe inset. */
+    val readerTopExtraPadding: Flow<Int> =
+        context.dataStore.data.map { (it[READER_TOP_EXTRA_PADDING] ?: 0).coerceIn(0, 64) }
+    /** Image reader top safe area (default off). */
+    val comicTopSafeArea: Flow<Boolean> =
+        context.dataStore.data.map { it[COMIC_TOP_SAFE_AREA] ?: false }
     /** Native comic viewer cut margin (default off). */
     val comicCutMargin: Flow<Boolean> =
         context.dataStore.data.map { it[COMIC_CUT_MARGIN] ?: false }
@@ -802,6 +814,14 @@ class PrefsStore(private val context: Context) {
 
     suspend fun setSmartDailyGoalMin(value: Int) {
         context.dataStore.edit { it[SMART_DAILY_GOAL_MIN] = value.coerceIn(5, 300) }
+    }
+
+    suspend fun setReaderTopExtraPadding(value: Int) {
+        context.dataStore.edit { it[READER_TOP_EXTRA_PADDING] = value.coerceIn(0, 64) }
+    }
+
+    suspend fun setComicTopSafeArea(value: Boolean) {
+        context.dataStore.edit { it[COMIC_TOP_SAFE_AREA] = value }
     }
 
     suspend fun setComicBackground(value: String) {
