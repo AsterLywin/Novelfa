@@ -1486,14 +1486,25 @@ class RarNativeSource(
     private val entriesByName: Map<String, RarEntry>
     private val delegate: CbzNativeSource
 
+    /** True when listing failed: header-encrypted or corrupt. */
+    val needsPassword: Boolean get() = pageNames.isEmpty()
+
     init {
         if (!RarNative.available) {
             throw IllegalStateException("RAR engine unavailable")
         }
-        val listed = RarEngine.listEntries(archiveFile)
-            ?: throw IllegalArgumentException(
-                "Cannot list RAR archive: ${archiveFile.name}"
+        val listed = RarEngine.listEntries(archiveFile, passwordString)
+        if (listed == null) {
+            // Header-encrypted (or corrupt): 0 pages +
+            // needsPassword, so the viewer asks for the password
+            // instead of the error screen — the 7z shape.
+            pageNames = emptyList()
+            entriesByName = emptyMap()
+            delegate = CbzNativeSource(
+                RarEntryStore(archiveFile, entriesByName, passwordString),
+                pageNames
             )
+        } else {
         // Nested containers count: a RAR of chapter ZIPs reads
         // as one flat book, in the same natural order as a flat
         // archive. The pages are served through the store's
@@ -1512,6 +1523,7 @@ class RarNativeSource(
             RarEntryStore(archiveFile, entriesByName, passwordString),
             pageNames
         )
+        }
     }
 
     /**

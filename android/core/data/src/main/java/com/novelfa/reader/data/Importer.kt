@@ -1137,6 +1137,27 @@ class Importer(
                         messageFa = context.getString(R.string.import_error_bad_structure)
                     )
                 }
+                // A RAR carrying documents (epub/pdf/txt...) instead
+                // of page images is a document bundle/single book,
+                // exactly like a ZIP — previously it was rejected
+                // as "no readable images" and would not open at all.
+                val rarListing = runCatching {
+                    DocumentBundle.list(
+                        destFile, File(context.cacheDir, "nested-archives")
+                    )
+                }.getOrNull()
+                if (rarListing != null && rarListing.entries.isNotEmpty() &&
+                    (rarListing.isBundle || rarListing.imageCount == 0)
+                ) {
+                    if (rarListing.isBundle) bundleListing = rarListing
+                    zipIsBook = true
+                    ParsedBook(
+                        title = File(displayName).nameWithoutExtension
+                            .takeIf { it.isNotBlank() } ?: displayName,
+                        chapters = emptyList(),
+                        coverFile = null
+                    )
+                } else {
                 val meta = try {
                     RarEngine.metadata(destFile, displayName, openCacheDir) {
                         ioCtx.ensureActive()
@@ -1155,6 +1176,7 @@ class Importer(
                 }
                 imageBookPages = meta.chapterCount
                 ParsedBook(title = meta.title, chapters = emptyList(), coverFile = meta.coverFile)
+                }
             } else if (format == BookFormat.CB7 || format == BookFormat.SEVEN_Z ||
                 format == BookFormat.CBT || format == BookFormat.TAR
             ) {

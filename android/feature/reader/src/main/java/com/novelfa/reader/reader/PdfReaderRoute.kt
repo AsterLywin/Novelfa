@@ -428,7 +428,38 @@ fun PdfReaderRoute(
         resolvedFormat == BookFormat.CBR ||
             resolvedFormat == BookFormat.RAR -> {
             val bookFile = resolvedFile!!
-            NativeImageBookViewer(
+            // A RAR carrying documents opens as a bundle list,
+            // like a document ZIP; page-image RARs keep the viewer.
+            var rarIsDocs by remember(book!!.id, bookFile) {
+                mutableStateOf<Boolean?>(null)
+            }
+            val rarContext = LocalContext.current
+            LaunchedEffect(book!!.id, bookFile) {
+                rarIsDocs = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val listing = DocumentBundle.list(
+                            bookFile,
+                            File(rarContext.cacheDir, "nested-archives")
+                        )
+                        listing.entries.isNotEmpty() &&
+                            (listing.isBundle || listing.imageCount == 0)
+                    }.getOrDefault(false)
+                }
+            }
+            if (rarIsDocs == true) {
+                BundleScreen(
+                    book = book!!,
+                    resolvedFile = bookFile,
+                    repo = repo,
+                    onOpenChild = onOpenChild,
+                    onClose = onClose
+                )
+            } else if (rarIsDocs == null) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) { CircularProgressIndicator() }
+            } else NativeImageBookViewer(
                 book = book!!,
                 repo = repo,
                 onClose = onClose,

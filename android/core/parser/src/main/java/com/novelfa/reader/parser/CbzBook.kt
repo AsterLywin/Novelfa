@@ -55,7 +55,7 @@ import java.util.zip.ZipFile
 object CbzBook {
 
     private val IMAGE_EXTENSIONS =
-        setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "avif")
+        setOf("jpg", "jpeg", "jfif", "png", "webp", "gif", "bmp", "avif")
 
     fun isImageEntry(name: String): Boolean {
         if (name.endsWith('/')) return false

@@ -321,10 +321,21 @@ object RarEngine : BookEngine {
      * caller treats it as an unreadable file, not a book with
      * no pages.
      */
-    fun listEntries(source: File): List<RarEntry>? {
+    fun listEntries(source: File, password: String? = null): List<RarEntry>? {
         if (!RarNative.available) return null
-        return runCatching { RarNative.nListEntries(source.absolutePath)?.toList() }.getOrNull()
+        return runCatching {
+            if (password == null) RarNative.nListEntries(source.absolutePath)?.toList()
+            else RarNative.nListEntriesPw(source.absolutePath, password)?.toList()
+        }.getOrNull()
     }
+
+    /** Document entry names (epub/pdf/txt/...), natural order — a
+     *  RAR carrying documents instead of page images. Pure. */
+    fun documentEntryNames(entries: List<RarEntry>): List<String> =
+        entries.filter {
+            !it.isDirectory &&
+                com.novelfa.reader.parser.DocumentBundle.documentFormatFor(it.name) != null
+        }.map { it.name }.sortedWith(CbzBook::compareNatural)
 
     override fun metadata(
         source: File,
@@ -343,7 +354,20 @@ object RarEngine : BookEngine {
             "Not a RAR archive: $displayName"
         )
         val entries = listEntries(source)
-            ?: throw IllegalArgumentException("Cannot list RAR archive: $displayName")
+        if (entries == null) {
+            // Header-encrypted RARs cannot list without the
+            // password (import carries none): import lazily with
+            // 0 pages, like header-encrypted 7z, and the viewer
+            // asks for the password at open. A truly corrupt
+            // archive lands on the same password/error surface
+            // there instead of failing import outright.
+            return EngineMetadata(
+                title = File(displayName).nameWithoutExtension
+                    .takeIf { it.isNotBlank() } ?: displayName,
+                chapterCount = 0,
+                coverFile = null
+            )
+        }
         // Nested containers count: a RAR of chapter ZIPs is a
         // comic with those chapters' pages, not an empty archive.
         val pages = nestedImageEntryNames(

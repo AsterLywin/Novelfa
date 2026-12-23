@@ -150,6 +150,15 @@ object DocumentBundle {
      * the file at all (not a ZIP / truncated beyond recovery).
      */
     private fun rawEntries(source: File): List<RawEntry> {
+        if (CbzBook.archiveKind(source) == "RAR") {
+            // A RAR carrying documents lists through the native
+            // bridge; no CRC is exposed, extraction verifies size.
+            val listed = com.novelfa.reader.parser.engine.RarEngine
+                .listEntries(source)
+                ?: throw IOException("Cannot list RAR archive: ${source.name}")
+            return listed.filter { !it.isDirectory }
+                .map { RawEntry(it.name, it.unpackedSize, -1L, ZipEntry.DEFLATED) }
+        }
         try {
             ZipFile(source).use { zip ->
                 return zip.entries().toList().map {
@@ -262,7 +271,16 @@ object DocumentBundle {
                 break
             }
             val file = runCatching {
-                NestedArchive.materialize(source, arc, cache)
+                if (CbzBook.archiveKind(source) == "RAR") {
+                    val entries = com.novelfa.reader.parser.engine.RarEngine
+                        .listEntries(source) ?: return@runCatching null
+                    val entry = entries.firstOrNull { it.name == arc }
+                        ?: return@runCatching null
+                    com.novelfa.reader.parser.engine.RarEngine
+                        .materializeNested(source, entry, cache)
+                } else {
+                    NestedArchive.materialize(source, arc, cache)
+                }
             }.getOrNull() ?: continue
             runCatching { scanLevel(file, "$arc/", seen, scan) }
                 .onFailure {
@@ -322,10 +340,45 @@ object DocumentBundle {
         ) {
             return destFile
         }
-        val stream = CbzBook.openEntryStream(
-            source, entry.entryName,
-            nestedCacheDir ?: NestedArchive.defaultCacheDir()
-        ) ?: throw IOException("Bundle entry cannot be opened: ${entry.entryName}")
+        val cacheDir = nestedCacheDir ?: NestedArchive.defaultCacheDir()
+        if (CbzBook.archiveKind(source) == "RAR" &&
+            !NestedArchive.isContainerPath(entry.entryName)
+        ) {
+            // Direct-to-disk native extraction: a document can be
+            // far larger than a comic page, never held in RAM.
+            val entries = com.novelfa.reader.parser.engine.RarEngine
+                .listEntries(source)
+                ?: throw IOException("Cannot list RAR archive: ${source.name}")
+            val rarEntry = entries.firstOrNull { it.name == entry.entryName }
+                ?: throw IOException("Bundle entry cannot be opened: ${entry.entryName}")
+            destFile.parentFile?.mkdirs()
+            val tmpFile = File(destFile.parentFile, destFile.name + ".tmp")
+            val rc = RarNative.nExtractEntryToFile(
+                source.absolutePath, null, rarEntry.name,
+                rarEntry.headerOffset, rarEntry.isSolid, tmpFile.absolutePath
+            )
+            if (rc != 0 || !tmpFile.isFile || tmpFile.length() == 0L ||
+                tmpFile.length() > ZipExtract.MAX_BYTES ||
+                (entry.sizeBytes >= 0 && tmpFile.length() != entry.sizeBytes)
+            ) {
+                runCatching { tmpFile.delete() }
+                throw IOException("Bundle entry is corrupt: ${entry.entryName}")
+            }
+            if (!tmpFile.renameTo(destFile)) {
+                tmpFile.copyTo(destFile, overwrite = true)
+                tmpFile.delete()
+            }
+            return destFile
+        }
+        val stream = if (CbzBook.archiveKind(source) == "RAR") {
+            val entries = com.novelfa.reader.parser.engine.RarEngine
+                .listEntries(source)
+                ?: throw IOException("Cannot list RAR archive: ${source.name}")
+            com.novelfa.reader.parser.engine.RarEngine
+                .openNestedEntry(source, entries, entry.entryName, cacheDir)
+        } else {
+            CbzBook.openEntryStream(source, entry.entryName, cacheDir)
+        } ?: throw IOException("Bundle entry cannot be opened: ${entry.entryName}")
         destFile.parentFile?.mkdirs()
         val tmp = File(destFile.parentFile, destFile.name + ".tmp")
         try {

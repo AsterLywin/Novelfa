@@ -252,4 +252,24 @@ class RarBookTest {
         val f = rarFile("comic.cbz", 0)
         assertEquals(BookFormat.CBZ, BookFormat.detect(f))
     }
+
+    @Test
+    fun documentEntries_rarCarryingDocuments() {
+        val entries = listOf(
+            entry("vol2.epub"), entry("vol1.pdf"), entry("notes.txt"),
+            entry("cover.jpg"), entry("setup.exe")
+        )
+        assertEquals(
+            listOf("notes.txt", "vol1.pdf", "vol2.epub"),
+            RarEngine.documentEntryNames(entries)
+        )
+    }
+
+    @Test
+    fun imageEntries_jfifCountsAsPage() {
+        assertEquals(
+            listOf("001.jfif"),
+            RarEngine.imageEntryNames(listOf(entry("001.jfif")))
+        )
+    }
 }

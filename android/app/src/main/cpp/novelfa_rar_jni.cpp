@@ -278,15 +278,16 @@ constexpr size_t kMaxEntryBytes = 512u * 1024u * 1024u;
 
 extern "C" {
 
-JNIEXPORT jobjectArray JNICALL
-Java_com_novelfa_reader_parser_RarNative_nListEntries(JNIEnv* env, jclass,
-                                                      jstring archivePath) {
+jobjectArray listEntriesImpl(JNIEnv* env, jstring archivePath,
+                             jstring password) {
     if (archivePath == nullptr) return nullptr;
     const std::string path = jstringToUtf8(env, archivePath);
     if (path.empty()) return nullptr;
+    const std::string passwordUtf8 =
+        password != nullptr ? jstringToUtf8(env, password) : std::string();
 
     int err = 0;
-    HANDLE h = openArchive(path, RAR_OM_LIST, std::string(), &err);
+    HANDLE h = openArchive(path, RAR_OM_EXTRACT, passwordUtf8, &err);
     if (h == nullptr) return nullptr;
 
     jclass entryClass =
@@ -367,6 +368,19 @@ Java_com_novelfa_reader_parser_RarNative_nListEntries(JNIEnv* env, jclass,
     closeArchive(h);
     if (failed) return nullptr;
     return result;
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_novelfa_reader_parser_RarNative_nListEntries(JNIEnv* env, jclass,
+                                                      jstring archivePath) {
+    return listEntriesImpl(env, archivePath, nullptr);
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_novelfa_reader_parser_RarNative_nListEntriesPw(JNIEnv* env, jclass,
+                                                        jstring archivePath,
+                                                        jstring password) {
+    return listEntriesImpl(env, archivePath, password);
 }
 
 JNIEXPORT jbyteArray JNICALL

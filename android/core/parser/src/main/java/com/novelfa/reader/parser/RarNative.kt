@@ -19,6 +19,8 @@ package com.novelfa.reader.parser
 object RarNative {
     val available: Boolean = runCatching { System.loadLibrary("novelfa_rar"); true }.getOrDefault(false)
     external fun nListEntries(archivePath: String): Array<RarEntry>?
+    /** Listing with a password: header-encrypted RARs cannot list without one. */
+    external fun nListEntriesPw(archivePath: String, password: String?): Array<RarEntry>?
     external fun nExtractEntryBytes(archivePath: String, password: String?, name: String, headerOffset: Long, solid: Boolean): ByteArray?
     external fun nExtractEntryToFile(archivePath: String, password: String?, name: String, headerOffset: Long, solid: Boolean, destPath: String): Int
     external fun nGetRarVersion(archivePath: String): Int // 4, 5, or 0 = unknown/not a RAR
